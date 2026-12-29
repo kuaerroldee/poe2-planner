@@ -1,0 +1,3667 @@
+<!--
+Topic: PoE 2 Build Planner & Trade Optimizer (POE2Planner)
+Version: v2 (Redraw) — Clean, calm modern dark-slate Electron desktop UI redesigned with Impeccable & Taste UX craft principles; self-contained HTML/CSS/JS, system fonts, zero external requests.
+What changed in v2:
+- Replaced cluttered light wireframe chrome, stacked pill bars, nested cards, and one-sided borders with a restrained dark obsidian-slate palette, single calm slate-blue accent, subtle semantic cues, crisp tabular numbers, and consistent 16px inline SVG iconography.
+- Consolidated top navigation + 5 scannable vitals (flagging only active deficits) + calm Unverified Local Changes strip; moved Target Build context into a clean page header and compacted Milestone Bundle into a single flat progress strip.
+- Decluttered Upgrade Queue rows to show only essential decision data at rest (slot/change, cost, gain, milestone/watch status) and introduced tabbed progressive disclosure inside expanded rows ("Best Acceptable Listings" full-width vs "Tune Filters & Watch") so nothing cramps at desktop or iframe widths.
+- Streamlined the collapsible Live Alerts drawer (responsive slide-over on narrower screens, clean docked rail on wide screens) and redesigned Setup Wizard into an approachable 3-step guided flow (League & PoB2 -> Optional POESESSID with illustrated DevTools guide -> Optional Discord Webhook & Done), plus unified Sync PoB2 / Paste Item / Guide Notes modal and secret-free Guide Preset modal.
+- Removed internal question IDs from visible UI labels so the prototype reads like a real shipping desktop tool.
+
+Questions reflected (all 18 answered; 0 open/assumed):
+- Q1 (B): Local dashboard + background trade watcher
+- Q2 (A): Current character imported via PoB2 share code / XML into timestamped Snapshot
+- Q3 (A): Hybrid Target Build (PoB2 export from poe.ninja/poe2/pob/31d08 + Mobalytics Immortal Version notes)
+- Q4 (A): Two-stage calculation (fast XML diff + optional local Headless PoB2 LuaJIT verifier + Copy to PoB2 fallback)
+- Q5 (A): Milestone-gated value-per-currency ranking (caps & Milestone Bundles first, then gain per currency)
+- Q6 (A): Direct Trade2 API on-demand scans + optional local POESESSID Live Search WebSockets (read-only alerting)
+- Q7 (A): Auto-generated hard floors + weighted-sum Trade2 query with editable inline sliders & Open on Trade2 escape hatch
+- Q8 (A): Instant Buyout (Ange) default with per-slot In-Person toggle, poe.ninja currency normalization, open rune socket credit
+- Q9 (A+B): In-dashboard Live Alerts drawer with audio chime + Discord webhook push embeds
+- Q10 (A): Capped concurrent watches (default 6, up to 12), price+score gated Discord alerts, dedup/cooldown, auto-pause on buy
+- Q11 (A): Optimistic local equip (Mark Bought or Ctrl+C paste) recalculates cross-slot deficits with Unverified banner until Snapshot sync
+- Q12 (A): TypeScript full-stack (Node 26 + React/Vite + node:sqlite)
+- Q13 (A): Unified efficiency queue ranking gear, gems/links, anoints, jewels, runes, and passives together
+- Q14 (A): Queue-first command center (persistent top vitals bar, expandable Upgrade Queue, collapsible right Live Alerts drawer)
+- Q15 (B): Packaged desktop app per friend (local IP, local DB, local secrets)
+- Q16 (A): Electron desktop shell (native tray watcher, OS safeStorage)
+- Q17 (A): Illustrated Setup Wizard with manual token entry (optional POESESSID + Discord webhook), live Test Connection, OS-encrypted storage
+- Q18 (A): OS AppData isolation, multi-profile support, and secret-free Guide Preset JSON export/import
+Assumed regions: None (all questions Q1-Q18 are answered).
+-->
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>POE2Planner — Build Planner &amp; Trade Optimizer</title>
+<style>
+  :root {
+    /* Disciplined dark neutral-slate palette (Operate mode, gaming ambient light) */
+    --bg: #0d1015;
+    --surface: #131720;
+    --surface-2: #191f2b;
+    --surface-3: #202736;
+    --surface-hover: #1b2230;
+    --border: rgba(255, 255, 255, 0.08);
+    --border-strong: rgba(255, 255, 255, 0.15);
+
+    /* Text hierarchy (all pass WCAG AA contrast on --surface / --bg) */
+    --text: #eef2f7;
+    --text-2: #9ea8ba;
+    --text-3: #7d889c;
+
+    /* Single calm slate-blue accent (no violet/lavender) */
+    --accent: #5294f8;
+    --accent-btn: #2d6fe0;
+    --accent-btn-hover: #3b7ef0;
+    --accent-soft: rgba(82, 148, 248, 0.13);
+    --accent-border: rgba(82, 148, 248, 0.30);
+
+    /* Restrained semantic status cues */
+    --ok: #3fc183;
+    --ok-soft: rgba(63, 193, 131, 0.12);
+    --ok-border: rgba(63, 193, 131, 0.28);
+    --warn: #e3a841;
+    --warn-soft: rgba(227, 168, 65, 0.12);
+    --warn-border: rgba(227, 168, 65, 0.28);
+    --bad: #ed6a6a;
+    --bad-soft: rgba(237, 106, 106, 0.13);
+    --bad-border: rgba(237, 106, 106, 0.30);
+
+    /* Typography & rhythm */
+    --sans: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    --r-sm: 6px;
+    --r-md: 8px;
+    --r-lg: 12px;
+    --r-pill: 999px;
+    --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+    --t: 160ms;
+  }
+
+  * { box-sizing: border-box; }
+
+  ::selection {
+    background: rgba(82, 148, 248, 0.28);
+    color: var(--text);
+  }
+
+  html, body {
+    margin: 0;
+    padding: 0;
+    height: 100%;
+    background: var(--bg);
+    color: var(--text);
+    font-family: var(--sans);
+    font-size: 13.5px;
+    line-height: 1.5;
+    letter-spacing: 0.005em;
+    -webkit-font-smoothing: antialiased;
+    color-scheme: dark;
+  }
+
+  /* Refined scrollbars matching the palette */
+  ::-webkit-scrollbar { width: 8px; height: 8px; }
+  ::-webkit-scrollbar-track { background: transparent; }
+  ::-webkit-scrollbar-thumb {
+    background: rgba(255, 255, 255, 0.11);
+    border-radius: 99px;
+    border: 2px solid transparent;
+    background-clip: content-box;
+  }
+  ::-webkit-scrollbar-thumb:hover { background: rgba(255, 255, 255, 0.2); background-clip: content-box; }
+
+  button, input, select, textarea {
+    font-family: inherit;
+    font-size: inherit;
+    color: inherit;
+    caret-color: var(--accent);
+  }
+
+  button:focus-visible,
+  input:focus-visible,
+  select:focus-visible,
+  textarea:focus-visible,
+  [tabindex="0"]:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+  }
+
+  .num { font-variant-numeric: tabular-nums; }
+  .mono { font-family: var(--mono); font-variant-numeric: tabular-nums; }
+  .sr-only {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    border: 0;
+  }
+
+  .ico {
+    width: 15px;
+    height: 15px;
+    flex-shrink: 0;
+    display: inline-block;
+    vertical-align: middle;
+  }
+  .ico-sm { width: 13px; height: 13px; }
+  .ico-lg { width: 18px; height: 18px; }
+
+  /* App Shell */
+  .app-shell {
+    display: flex;
+    flex-direction: column;
+    height: 100vh;
+    min-height: 580px;
+    overflow: hidden;
+  }
+
+  /* 1. Compact, Uncluttered Top Bar */
+  .topbar {
+    height: 54px;
+    padding: 0 20px;
+    background: var(--surface);
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    flex-shrink: 0;
+  }
+
+  .topbar-left, .topbar-right {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-width: 0;
+  }
+
+  .brand {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    font-weight: 600;
+    font-size: 14px;
+    letter-spacing: -0.01em;
+    color: var(--text);
+    flex-shrink: 0;
+  }
+  .brand-mark {
+    width: 24px;
+    height: 24px;
+    border-radius: var(--r-sm);
+    background: var(--accent-soft);
+    border: 1px solid var(--accent-border);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    color: var(--accent);
+  }
+
+  .v-sep {
+    width: 1px;
+    height: 20px;
+    background: var(--border-strong);
+    flex-shrink: 0;
+  }
+
+  .profile-select {
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+    border-radius: var(--r-sm);
+    padding: 5px 28px 5px 10px;
+    font-size: 13px;
+    font-weight: 500;
+    color: var(--text);
+    cursor: pointer;
+    max-width: 350px;
+    text-overflow: ellipsis;
+    appearance: none;
+    background-image: linear-gradient(45deg, transparent 50%, var(--text-3) 50%),
+                      linear-gradient(135deg, var(--text-3) 50%, transparent 50%);
+    background-position: calc(100% - 14px) 50%, calc(100% - 9px) 50%;
+    background-size: 5px 5px, 5px 5px;
+    background-repeat: no-repeat;
+    transition: border-color var(--t) var(--ease), background-color var(--t) var(--ease);
+  }
+  .profile-select:hover {
+    border-color: var(--border-strong);
+    background-color: var(--surface-3);
+  }
+
+  .rate-meta {
+    font-size: 12px;
+    color: var(--text-3);
+    white-space: nowrap;
+  }
+
+  /* Unified Button Vocabulary (3 clear tiers: primary, secondary, ghost) */
+  .btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    height: 32px;
+    padding: 0 12px;
+    border-radius: var(--r-sm);
+    border: 1px solid var(--border-strong);
+    background: var(--surface-2);
+    color: var(--text);
+    font-size: 12.5px;
+    font-weight: 500;
+    cursor: pointer;
+    white-space: nowrap;
+    transition: background-color var(--t) var(--ease), border-color var(--t) var(--ease), transform 80ms var(--ease);
+  }
+  .btn:hover:not(:disabled) {
+    background: var(--surface-3);
+    border-color: rgba(255, 255, 255, 0.22);
+  }
+  .btn:active:not(:disabled) { transform: translateY(1px); }
+  .btn:disabled { opacity: 0.42; cursor: not-allowed; }
+
+  .btn-primary {
+    background: var(--accent-btn);
+    border-color: transparent;
+    color: #ffffff;
+  }
+  .btn-primary:hover:not(:disabled) {
+    background: var(--accent-btn-hover);
+    border-color: transparent;
+  }
+
+  .btn-tint {
+    background: var(--accent-soft);
+    border-color: var(--accent-border);
+    color: var(--accent);
+  }
+  .btn-tint:hover:not(:disabled) {
+    background: rgba(82, 148, 248, 0.21);
+    border-color: rgba(82, 148, 248, 0.45);
+  }
+
+  .btn-ghost {
+    background: transparent;
+    border-color: transparent;
+    color: var(--text-2);
+  }
+  .btn-ghost:hover:not(:disabled) {
+    background: var(--surface-2);
+    color: var(--text);
+    border-color: transparent;
+  }
+  .btn-ghost.active {
+    background: var(--accent-soft);
+    color: var(--accent);
+    border-color: var(--accent-border);
+  }
+
+  .btn-sm {
+    height: 28px;
+    padding: 0 10px;
+    font-size: 12px;
+  }
+
+  .btn-icon {
+    width: 28px;
+    height: 28px;
+    padding: 0;
+  }
+
+  .count-chip {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 18px;
+    height: 18px;
+    padding: 0 5px;
+    border-radius: var(--r-pill);
+    background: var(--accent-soft);
+    color: var(--accent);
+    font-size: 11px;
+    font-weight: 600;
+  }
+
+  .live-dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: var(--ok);
+    flex-shrink: 0;
+  }
+  .live-dot.warn { background: var(--warn); }
+  .live-dot.muted { background: var(--text-3); }
+
+  /* 2. Calm Scannable Vitals Strip */
+  .vitals-strip {
+    background: #10141c;
+    border-bottom: 1px solid var(--border);
+    padding: 10px 20px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 14px;
+    flex-wrap: wrap;
+    flex-shrink: 0;
+  }
+
+  .vitals-row {
+    display: flex;
+    align-items: center;
+    gap: 18px;
+    flex-wrap: wrap;
+    min-width: 0;
+  }
+
+  .vital {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+  .vital-label {
+    font-size: 11.5px;
+    font-weight: 500;
+    color: var(--text-3);
+  }
+  .vital-val {
+    font-size: 14px;
+    font-weight: 600;
+    color: var(--text);
+    display: flex;
+    align-items: baseline;
+    gap: 6px;
+    white-space: nowrap;
+  }
+  .vital-sub {
+    font-size: 12px;
+    font-weight: 400;
+    color: var(--text-3);
+  }
+  .vital-delta {
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--ok);
+  }
+  .vital-delta.neg { color: var(--bad); }
+
+  .stat-inline {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    font-size: 13px;
+    flex-wrap: wrap;
+  }
+  .stat-pair {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    color: var(--text-2);
+    white-space: nowrap;
+  }
+  .stat-pair strong {
+    font-weight: 600;
+    color: var(--text);
+  }
+  .stat-pair.deficit {
+    color: var(--bad);
+    background: var(--bad-soft);
+    border: 1px solid var(--bad-border);
+    padding: 1px 7px;
+    border-radius: var(--r-sm);
+  }
+  .stat-pair.deficit strong { color: var(--bad); }
+  .stat-pair.caution {
+    color: var(--warn);
+    background: var(--warn-soft);
+    border: 1px solid var(--warn-border);
+    padding: 1px 7px;
+    border-radius: var(--r-sm);
+  }
+  .stat-pair.caution strong { color: var(--warn); }
+  .stat-pair.met strong { color: var(--ok); }
+
+  .vitals-right {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex-shrink: 0;
+  }
+
+  .snapshot-meta {
+    font-size: 12px;
+    color: var(--text-3);
+    white-space: nowrap;
+  }
+
+  /* Calm Unverified Local Changes Pill Bar */
+  .unverified-strip {
+    display: none;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 8px 20px;
+    background: rgba(227, 168, 65, 0.08);
+    border-bottom: 1px solid var(--warn-border);
+    flex-shrink: 0;
+    flex-wrap: wrap;
+  }
+  .unverified-strip.visible { display: flex; }
+  .unverified-msg {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 12.5px;
+    color: var(--text);
+    min-width: 0;
+  }
+  .unverified-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 2px 8px;
+    border-radius: var(--r-pill);
+    background: var(--warn-soft);
+    border: 1px solid var(--warn-border);
+    color: var(--warn);
+    font-size: 12px;
+    font-weight: 600;
+    white-space: nowrap;
+  }
+
+  /* Main Workspace */
+  .workspace {
+    display: flex;
+    flex: 1;
+    min-height: 0;
+    position: relative;
+    overflow: hidden;
+  }
+
+  .queue-pane {
+    flex: 1;
+    min-width: 0;
+    overflow-y: auto;
+    padding: 22px 24px 40px;
+  }
+
+  .queue-container {
+    max-width: 980px;
+    margin: 0 auto;
+  }
+
+  /* Page Header (no box, generous rhythm) */
+  .page-head {
+    display: flex;
+    align-items: flex-end;
+    justify-content: space-between;
+    gap: 16px;
+    margin-bottom: 18px;
+    flex-wrap: wrap;
+  }
+  .page-title {
+    margin: 0;
+    font-size: 19px;
+    font-weight: 600;
+    letter-spacing: -0.02em;
+    color: var(--text);
+    text-wrap: balance;
+  }
+  .page-sub {
+    margin: 3px 0 0;
+    font-size: 13px;
+    color: var(--text-2);
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  .inline-link {
+    background: none;
+    border: none;
+    padding: 0;
+    color: var(--accent);
+    font-size: inherit;
+    font-weight: 500;
+    cursor: pointer;
+    text-underline-offset: 3px;
+  }
+  .inline-link:hover { text-decoration: underline; }
+
+  /* Milestone Bundle Strip (full subtle border, NO one-sided bar, NO nested cards) */
+  .milestone-bar {
+    background: var(--surface);
+    border: 1px solid var(--warn-border);
+    border-radius: var(--r-lg);
+    padding: 14px 16px;
+    margin-bottom: 20px;
+    transition: border-color var(--t) var(--ease);
+  }
+  .milestone-bar.ready {
+    border-color: var(--ok-border);
+  }
+
+  .milestone-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    flex-wrap: wrap;
+  }
+  .milestone-heading {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 13.5px;
+    font-weight: 600;
+    color: var(--text);
+  }
+  .milestone-meta {
+    font-size: 12.5px;
+    color: var(--text-2);
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex-wrap: wrap;
+  }
+
+  .milestone-items {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 0;
+    margin-top: 12px;
+    padding-top: 12px;
+    border-top: 1px solid var(--border);
+  }
+  .milestone-piece {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 4px 12px;
+    border-right: 1px solid var(--border);
+    min-width: 0;
+  }
+  .milestone-piece:first-child { padding-left: 0; }
+  .milestone-piece:last-child { padding-right: 0; border-right: none; }
+
+  .piece-info {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+  }
+  .piece-name {
+    font-size: 12.5px;
+    font-weight: 500;
+    color: var(--text);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .piece-sub {
+    font-size: 11.5px;
+    color: var(--text-3);
+  }
+
+  /* Subtle semantic tags (used sparingly: max 1 per row) */
+  .tag {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 2px 7px;
+    border-radius: var(--r-sm);
+    font-size: 11.5px;
+    font-weight: 500;
+    background: var(--surface-3);
+    color: var(--text-2);
+    white-space: nowrap;
+  }
+  .tag-ok { background: var(--ok-soft); color: var(--ok); }
+  .tag-warn { background: var(--warn-soft); color: var(--warn); }
+  .tag-bad { background: var(--bad-soft); color: var(--bad); }
+  .tag-accent { background: var(--accent-soft); color: var(--accent); }
+
+  /* Queue Controls Toolbar */
+  .queue-toolbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    margin-bottom: 12px;
+    flex-wrap: wrap;
+  }
+
+  .segmented {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--r-md);
+    padding: 3px;
+  }
+  .seg-btn {
+    border: none;
+    background: transparent;
+    color: var(--text-2);
+    padding: 5px 11px;
+    border-radius: var(--r-sm);
+    font-size: 12.5px;
+    font-weight: 500;
+    cursor: pointer;
+    transition: background-color var(--t) var(--ease), color var(--t) var(--ease);
+  }
+  .seg-btn:hover { color: var(--text); }
+  .seg-btn.active {
+    background: var(--surface-3);
+    color: var(--text);
+  }
+  .seg-count {
+    color: var(--text-3);
+    margin-left: 3px;
+    font-size: 11.5px;
+  }
+  .seg-btn.active .seg-count { color: var(--text-2); }
+
+  .sort-note {
+    font-size: 12px;
+    color: var(--text-3);
+  }
+
+  /* Prioritized Upgrade Queue List */
+  .queue-list {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+
+  .queue-item {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--r-lg);
+    overflow: hidden;
+    transition: border-color var(--t) var(--ease), background-color var(--t) var(--ease);
+  }
+  .queue-item:hover {
+    border-color: var(--border-strong);
+  }
+  .queue-item.expanded {
+    border-color: var(--accent-border);
+  }
+  .queue-item.completed {
+    opacity: 0.62;
+  }
+
+  .queue-row {
+    width: 100%;
+    text-align: left;
+    background: transparent;
+    border: none;
+    display: grid;
+    grid-template-columns: 28px minmax(0, 1fr) 104px 128px 92px 20px;
+    align-items: center;
+    gap: 14px;
+    padding: 14px 16px;
+    cursor: pointer;
+    transition: background-color var(--t) var(--ease);
+  }
+  .queue-row:hover {
+    background: var(--surface-hover);
+  }
+
+  .row-rank {
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--text-3);
+    text-align: center;
+  }
+  .queue-item.completed .row-rank { color: var(--ok); }
+
+  .row-main { min-width: 0; }
+  .row-title-line {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  .row-title {
+    font-size: 14px;
+    font-weight: 600;
+    color: var(--text);
+  }
+  .row-sub {
+    font-size: 12.5px;
+    color: var(--text-2);
+    margin-top: 2px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .row-metric {
+    text-align: right;
+  }
+  .row-metric-primary {
+    font-size: 13.5px;
+    font-weight: 600;
+    color: var(--text);
+    white-space: nowrap;
+  }
+  .row-metric-primary.gain { color: var(--ok); }
+  .row-metric-sub {
+    font-size: 11.5px;
+    color: var(--text-3);
+    margin-top: 1px;
+    white-space: nowrap;
+  }
+
+  .row-status {
+    display: flex;
+    justify-content: flex-end;
+    align-items: center;
+  }
+  .watch-indicator {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 12px;
+    font-weight: 500;
+    color: var(--accent);
+  }
+  .watch-indicator.off { color: var(--text-3); }
+
+  .row-chevron {
+    color: var(--text-3);
+    transition: transform var(--t) var(--ease), color var(--t) var(--ease);
+  }
+  .queue-item.expanded .row-chevron {
+    transform: rotate(180deg);
+    color: var(--text);
+  }
+
+  /* Expanded Progressive Disclosure Area (Flat, Tabbed, Spacious) */
+  .queue-detail {
+    display: none;
+    border-top: 1px solid var(--border);
+    background: var(--surface-2);
+  }
+  .queue-item.expanded .queue-detail { display: block; }
+
+  .detail-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 0 18px;
+    border-bottom: 1px solid var(--border);
+    flex-wrap: wrap;
+  }
+
+  .detail-tabs {
+    display: flex;
+    align-items: center;
+    gap: 18px;
+  }
+  .detail-tab {
+    background: none;
+    border: none;
+    border-bottom: 2px solid transparent;
+    padding: 11px 2px 9px;
+    font-size: 13px;
+    font-weight: 500;
+    color: var(--text-2);
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    transition: color var(--t) var(--ease), border-color var(--t) var(--ease);
+  }
+  .detail-tab:hover { color: var(--text); }
+  .detail-tab.active {
+    color: var(--text);
+    border-bottom-color: var(--accent);
+  }
+
+  .detail-head-actions {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 7px 0;
+  }
+
+  .detail-body {
+    padding: 16px 18px 18px;
+  }
+
+  /* Tab A: Best Acceptable Listings */
+  .listings-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    margin-bottom: 12px;
+    flex-wrap: wrap;
+  }
+  .floors-inline {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+    font-size: 12px;
+    color: var(--text-3);
+  }
+
+  .listing-list {
+    display: flex;
+    flex-direction: column;
+    border: 1px solid var(--border);
+    border-radius: var(--r-md);
+    background: var(--surface);
+    overflow: hidden;
+  }
+
+  .listing-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 92px 116px auto;
+    align-items: center;
+    gap: 14px;
+    padding: 13px 16px;
+    border-bottom: 1px solid var(--border);
+    transition: background-color var(--t) var(--ease);
+  }
+  .listing-row:last-child { border-bottom: none; }
+  .listing-row:hover { background: var(--surface-hover); }
+
+  .listing-name-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  .listing-name {
+    font-size: 13.5px;
+    font-weight: 600;
+    color: var(--text);
+  }
+  .listing-mods {
+    font-size: 12.5px;
+    color: var(--text-2);
+    margin-top: 3px;
+    line-height: 1.45;
+  }
+  .socket-note {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    margin-top: 6px;
+    font-size: 11.5px;
+    color: var(--accent);
+    background: var(--accent-soft);
+    padding: 2px 8px;
+    border-radius: var(--r-sm);
+  }
+
+  .listing-price {
+    text-align: right;
+  }
+  .listing-price strong {
+    display: block;
+    font-size: 14px;
+    color: var(--text);
+  }
+  .listing-price span {
+    font-size: 11.5px;
+    color: var(--text-3);
+  }
+
+  .listing-impact {
+    text-align: right;
+  }
+  .listing-impact .gain-line {
+    font-size: 12.5px;
+    font-weight: 600;
+    color: var(--ok);
+  }
+  .listing-impact .score-line {
+    font-size: 11.5px;
+    color: var(--text-3);
+    margin-top: 2px;
+  }
+
+  .listing-actions {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    justify-content: flex-end;
+    flex-wrap: wrap;
+  }
+
+  .empty-state {
+    padding: 26px 20px;
+    text-align: center;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--r-md);
+  }
+  .empty-state p {
+    margin: 0 0 12px;
+    color: var(--text-2);
+    font-size: 13px;
+  }
+  .empty-actions {
+    display: flex;
+    justify-content: center;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+
+  /* Tab B: Tune Filters & Watch */
+  .tune-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 24px;
+  }
+  .tune-section-title {
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--text);
+    margin: 0 0 12px;
+  }
+
+  .slider-row {
+    margin-bottom: 14px;
+  }
+  .slider-row:last-child { margin-bottom: 0; }
+  .slider-top {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    font-size: 12.5px;
+    margin-bottom: 6px;
+  }
+  .slider-top span { color: var(--text-2); }
+  .slider-top strong { color: var(--text); font-weight: 600; }
+
+  input[type="range"] {
+    width: 100%;
+    height: 4px;
+    border-radius: 99px;
+    background: var(--surface-3);
+    accent-color: var(--accent);
+    cursor: pointer;
+    margin: 0;
+  }
+
+  /* Clean Toggle Switch */
+  .switch-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 14px;
+    padding: 10px 0;
+    border-bottom: 1px solid var(--border);
+  }
+  .switch-row:first-of-type { padding-top: 2px; }
+  .switch-row:last-of-type { border-bottom: none; }
+  .switch-label {
+    font-size: 13px;
+    font-weight: 500;
+    color: var(--text);
+  }
+  .switch-desc {
+    font-size: 12px;
+    color: var(--text-3);
+    margin-top: 2px;
+  }
+
+  .switch {
+    position: relative;
+    display: inline-flex;
+    width: 36px;
+    height: 20px;
+    flex-shrink: 0;
+    cursor: pointer;
+  }
+  .switch input {
+    opacity: 0;
+    width: 0;
+    height: 0;
+    position: absolute;
+  }
+  .switch-track {
+    width: 36px;
+    height: 20px;
+    border-radius: var(--r-pill);
+    background: var(--surface-3);
+    border: 1px solid var(--border-strong);
+    transition: background-color var(--t) var(--ease), border-color var(--t) var(--ease);
+    position: relative;
+  }
+  .switch-track::after {
+    content: "";
+    position: absolute;
+    top: 2px;
+    left: 2px;
+    width: 14px;
+    height: 14px;
+    border-radius: 50%;
+    background: var(--text-2);
+    transition: transform var(--t) var(--ease), background-color var(--t) var(--ease);
+  }
+  .switch input:checked + .switch-track {
+    background: var(--accent-btn);
+    border-color: var(--accent-btn);
+  }
+  .switch input:checked + .switch-track::after {
+    transform: translateX(16px);
+    background: #ffffff;
+  }
+  .switch input:focus-visible + .switch-track {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+  }
+  .switch input:disabled + .switch-track {
+    opacity: 0.4;
+    cursor: not-allowed;
+  }
+
+  /* Non-Gear Detail Layout */
+  .nongear-detail {
+    padding: 16px 18px 18px;
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 20px;
+    flex-wrap: wrap;
+  }
+  .step-list {
+    margin: 8px 0 0;
+    padding-left: 18px;
+    color: var(--text-2);
+    font-size: 13px;
+    max-width: 65ch;
+  }
+  .step-list li { margin-bottom: 5px; }
+  .step-list li strong { color: var(--text); font-weight: 500; }
+
+  /* 3. Collapsible Right Live Alerts Drawer */
+  .drawer-backdrop {
+    display: none;
+    position: fixed;
+    inset: 0;
+    background: rgba(5, 8, 13, 0.55);
+    z-index: 40;
+  }
+
+  .alerts-drawer {
+    width: 344px;
+    flex-shrink: 0;
+    background: var(--surface);
+    border-left: 1px solid var(--border);
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    transition: width 180ms var(--ease), transform 180ms var(--ease), opacity 160ms var(--ease);
+  }
+  .alerts-drawer.closed {
+    width: 0;
+    border-left-color: transparent;
+    overflow: hidden;
+    opacity: 0;
+    pointer-events: none;
+  }
+
+  .drawer-head {
+    padding: 14px 16px;
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  .drawer-title {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 14px;
+    font-weight: 600;
+  }
+
+  .drawer-status {
+    padding: 12px 16px;
+    border-bottom: 1px solid var(--border);
+    background: #10141c;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+  .drawer-stat-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    font-size: 12.5px;
+    color: var(--text-2);
+  }
+  .mini-select {
+    background: var(--surface-2);
+    border: 1px solid var(--border-strong);
+    border-radius: var(--r-sm);
+    padding: 2px 7px;
+    font-size: 12px;
+    color: var(--text);
+    cursor: pointer;
+  }
+
+  .drawer-feed {
+    flex: 1;
+    overflow-y: auto;
+    padding: 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+
+  .alert-card {
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+    border-radius: var(--r-md);
+    padding: 12px 13px;
+    transition: border-color var(--t) var(--ease);
+  }
+  .alert-card.fresh {
+    border-color: var(--accent-border);
+  }
+  .alert-card.gated {
+    background: #141822;
+    opacity: 0.78;
+  }
+
+  .alert-top {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    gap: 8px;
+  }
+  .alert-slot {
+    font-size: 11.5px;
+    color: var(--text-3);
+  }
+  .alert-name {
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--text);
+  }
+  .alert-age {
+    font-size: 11.5px;
+    color: var(--text-3);
+    white-space: nowrap;
+  }
+  .alert-mods {
+    font-size: 12px;
+    color: var(--text-2);
+    margin: 5px 0 8px;
+    line-height: 1.45;
+  }
+  .alert-numbers {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 8px;
+    font-size: 12px;
+    margin-bottom: 9px;
+    white-space: nowrap;
+  }
+  .alert-meta-row {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+    margin-bottom: 10px;
+  }
+  .alert-actions {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+
+  .discord-preview {
+    margin-top: 8px;
+    margin-bottom: 10px;
+    padding: 9px 11px;
+    border: 1px solid var(--border-strong);
+    border-radius: var(--r-sm);
+    background: var(--surface);
+    font-size: 11.5px;
+    color: var(--text-2);
+    line-height: 1.5;
+  }
+  .discord-preview strong { color: var(--text); }
+
+  /* 4. Modals (Setup Wizard, Sync PoB2 / Paste Item, Guide Preset) */
+  .modal-backdrop {
+    position: fixed;
+    inset: 0;
+    background: rgba(5, 8, 13, 0.72);
+    display: none;
+    align-items: center;
+    justify-content: center;
+    padding: 20px;
+    z-index: 100;
+  }
+  .modal-backdrop.open { display: flex; }
+
+  .modal {
+    background: var(--surface);
+    border: 1px solid var(--border-strong);
+    border-radius: var(--r-lg);
+    width: 100%;
+    max-width: 620px;
+    max-height: 88vh;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    box-shadow: 0 24px 60px rgba(0, 0, 0, 0.55);
+  }
+  .modal-head {
+    padding: 16px 20px;
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+  }
+  .modal-head h2 {
+    margin: 0;
+    font-size: 15.5px;
+    font-weight: 600;
+    letter-spacing: -0.01em;
+  }
+  .modal-body {
+    padding: 20px;
+    overflow-y: auto;
+    flex: 1;
+  }
+  .modal-foot {
+    padding: 14px 20px;
+    border-top: 1px solid var(--border);
+    background: #10141c;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    flex-wrap: wrap;
+  }
+
+  /* Stepped 1-2-3 Setup Wizard Progress */
+  .stepper {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 8px;
+    margin-bottom: 20px;
+  }
+  .step-pill {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    padding: 9px 11px;
+    border-radius: var(--r-md);
+    border: 1px solid var(--border);
+    background: var(--surface-2);
+    color: var(--text-2);
+    font-size: 12.5px;
+    font-weight: 500;
+    cursor: pointer;
+    text-align: left;
+    transition: border-color var(--t) var(--ease), background-color var(--t) var(--ease);
+  }
+  .step-pill:hover { border-color: var(--border-strong); color: var(--text); }
+  .step-pill.active {
+    border-color: var(--accent-border);
+    background: var(--accent-soft);
+    color: var(--text);
+  }
+  .step-pill.done {
+    border-color: var(--ok-border);
+    color: var(--text);
+  }
+  .step-num {
+    width: 22px;
+    height: 22px;
+    border-radius: 50%;
+    background: var(--surface-3);
+    color: var(--text-2);
+    font-size: 11.5px;
+    font-weight: 600;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+  }
+  .step-pill.active .step-num {
+    background: var(--accent-btn);
+    color: #ffffff;
+  }
+  .step-pill.done .step-num {
+    background: var(--ok-soft);
+    color: var(--ok);
+  }
+
+  .field { margin-bottom: 16px; }
+  .field:last-child { margin-bottom: 0; }
+  .field label {
+    display: block;
+    font-size: 13px;
+    font-weight: 500;
+    color: var(--text);
+    margin-bottom: 6px;
+  }
+  .field-opt {
+    font-weight: 400;
+    color: var(--text-3);
+    margin-left: 4px;
+  }
+  .input-row {
+    display: flex;
+    gap: 8px;
+  }
+  .input, textarea.input, select.input {
+    width: 100%;
+    padding: 8px 11px;
+    border-radius: var(--r-sm);
+    border: 1px solid var(--border-strong);
+    background: var(--bg);
+    color: var(--text);
+    font-size: 13px;
+    line-height: 1.45;
+  }
+  .input:focus {
+    border-color: var(--accent);
+    outline: none;
+    box-shadow: 0 0 0 2px rgba(82, 148, 248, 0.22);
+  }
+  .field-hint {
+    font-size: 12px;
+    color: var(--text-2);
+    margin-top: 6px;
+  }
+  .field-hint.ok { color: var(--ok); }
+  .field-hint.warn { color: var(--warn); }
+
+  .callout {
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+    border-radius: var(--r-md);
+    padding: 13px 15px;
+    margin-bottom: 16px;
+  }
+  .callout-title {
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--text);
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    margin-bottom: 6px;
+  }
+  .callout p {
+    margin: 0;
+    font-size: 12.5px;
+    color: var(--text-2);
+    max-width: 65ch;
+  }
+
+  /* Illustrated Browser DevTools Guide for POESESSID */
+  .devtools-mock {
+    margin-top: 10px;
+    border: 1px solid var(--border-strong);
+    border-radius: var(--r-sm);
+    background: var(--bg);
+    overflow: hidden;
+    font-size: 11.5px;
+  }
+  .devtools-bar {
+    display: flex;
+    gap: 14px;
+    padding: 6px 10px;
+    background: var(--surface-3);
+    border-bottom: 1px solid var(--border);
+    color: var(--text-3);
+  }
+  .devtools-bar .dt-active {
+    color: var(--accent);
+    font-weight: 600;
+  }
+  .devtools-body {
+    display: grid;
+    grid-template-columns: 155px 1fr;
+  }
+  .devtools-tree {
+    padding: 8px 10px;
+    border-right: 1px solid var(--border);
+    color: var(--text-2);
+  }
+  .devtools-table {
+    padding: 8px 10px;
+  }
+  .dt-highlight {
+    background: var(--warn-soft);
+    border: 1px solid var(--warn-border);
+    color: var(--warn);
+    padding: 1px 6px;
+    border-radius: 4px;
+    font-weight: 600;
+  }
+
+  .code-well {
+    margin-top: 8px;
+    padding: 10px 12px;
+    border-radius: var(--r-sm);
+    background: var(--bg);
+    border: 1px solid var(--border);
+    font-family: var(--mono);
+    font-size: 11.5px;
+    color: var(--text-2);
+    white-space: pre;
+    overflow-x: auto;
+    max-height: 190px;
+    line-height: 1.55;
+  }
+
+  .preset-split {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+    margin-bottom: 14px;
+  }
+  .preset-col {
+    padding: 12px 14px;
+    border-radius: var(--r-md);
+    border: 1px solid var(--border);
+    background: var(--surface-2);
+  }
+  .preset-col.inc { border-color: var(--ok-border); background: rgba(63, 193, 131, 0.06); }
+  .preset-col.exc { border-color: var(--bad-border); background: rgba(237, 106, 106, 0.06); }
+  .preset-col h3 {
+    margin: 0 0 6px;
+    font-size: 12.5px;
+    font-weight: 600;
+  }
+  .preset-col ul {
+    margin: 0;
+    padding-left: 16px;
+    font-size: 12px;
+    color: var(--text-2);
+  }
+  .preset-col li { margin-bottom: 3px; }
+
+  .summary-list {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+    margin-top: 14px;
+  }
+  .summary-item {
+    padding: 10px 12px;
+    border-radius: var(--r-sm);
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+    font-size: 12.5px;
+  }
+  .summary-item span {
+    display: block;
+    font-size: 11.5px;
+    color: var(--text-3);
+    margin-bottom: 2px;
+  }
+
+  /* Toast Feedback */
+  .toast {
+    position: fixed;
+    bottom: 18px;
+    left: 50%;
+    transform: translate(-50%, 8px);
+    background: #1f2636;
+    border: 1px solid var(--border-strong);
+    color: var(--text);
+    padding: 9px 15px;
+    border-radius: var(--r-md);
+    font-size: 12.5px;
+    opacity: 0;
+    pointer-events: none;
+    z-index: 200;
+    box-shadow: 0 12px 30px rgba(0, 0, 0, 0.45);
+    transition: opacity 160ms var(--ease), transform 160ms var(--ease);
+    max-width: min(92vw, 520px);
+  }
+  .toast.show {
+    opacity: 1;
+    transform: translate(-50%, 0);
+  }
+
+  /* Responsive Behavior (Comfortable at desktop AND narrower iframe viewports) */
+  @media (max-width: 1180px) {
+    .alerts-drawer {
+      position: fixed;
+      top: 54px;
+      right: 0;
+      bottom: 0;
+      z-index: 50;
+      width: 344px;
+      max-width: 92vw;
+      box-shadow: -14px 0 40px rgba(0, 0, 0, 0.5);
+    }
+    .alerts-drawer.closed {
+      width: 344px;
+      transform: translateX(100%);
+      opacity: 0;
+    }
+    .drawer-backdrop.open { display: block; }
+  }
+
+  @media (max-width: 920px) {
+    .topbar { padding: 0 14px; }
+    .rate-meta { display: none; }
+    .vitals-strip { padding: 10px 14px; }
+    .queue-pane { padding: 16px 14px 32px; }
+    .milestone-items { grid-template-columns: 1fr; gap: 8px; }
+    .milestone-piece { border-right: none; padding: 4px 0; }
+    .queue-row { grid-template-columns: 24px minmax(0, 1fr) 90px 110px 20px; gap: 10px; }
+    .queue-row .row-status { display: none; }
+    .listing-row { grid-template-columns: minmax(0, 1fr) auto; gap: 10px; }
+    .listing-price, .listing-impact { text-align: left; }
+    .tune-grid, .preset-split, .summary-list { grid-template-columns: 1fr; }
+    .stepper { grid-template-columns: 1fr; }
+    .devtools-body { grid-template-columns: 1fr; }
+    .devtools-tree { border-right: none; border-bottom: 1px solid var(--border); }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after { transition: none !important; animation: none !important; }
+  }
+</style>
+</head>
+<body>
+<div class="app-shell">
+
+  <!-- Top Header Bar -->
+  <header class="topbar">
+    <div class="topbar-left">
+      <div class="brand">
+        <span class="brand-mark" aria-hidden="true">
+          <svg class="ico" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M8 2L13.5 5.5V10.5L8 14L2.5 10.5V5.5L8 2Z"/>
+            <path d="M8 6V10M6 8H10"/>
+          </svg>
+        </span>
+        <span>POE2Planner</span>
+      </div>
+      <span class="v-sep" aria-hidden="true"></span>
+      <select id="profileSelect" class="profile-select" aria-label="Active character profile and league">
+        <option value="shadow">VexWhirl · Lv 89 Infiltrator · Dawn of the Hunt</option>
+        <option value="monk">KaelStorm · Lv 76 Invoker · Dawn of the Hunt</option>
+      </select>
+      <span class="rate-meta num" title="Normalized via poe.ninja economy feed">1 div = 185 ex</span>
+    </div>
+
+    <div class="topbar-right">
+      <button class="btn" id="openSyncBtn">
+        <svg class="ico ico-sm" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M13.5 8A5.5 5.5 0 0 1 4.1 11.9M2.5 8A5.5 5.5 0 0 1 11.9 4.1"/>
+          <path d="M12 2V4.5H9.5M4 14V11.5H6.5"/>
+        </svg>
+        <span>Sync PoB2</span>
+      </button>
+      <button class="btn btn-ghost" id="openPresetBtn" title="Export or import a secret-free Guide Preset JSON">
+        <svg class="ico ico-sm" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M8 10.5V2.5M5 5.5L8 2.5L11 5.5"/>
+          <path d="M2.5 10.5V12.5A1 1 0 0 0 3.5 13.5H12.5A1 1 0 0 0 13.5 12.5V10.5"/>
+        </svg>
+        <span>Preset</span>
+      </button>
+      <button class="btn btn-ghost" id="openWizardBtn" title="Configure league, optional POESESSID, Discord webhook, and Headless PoB2">
+        <svg class="ico ico-sm" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+          <circle cx="8" cy="8" r="2.2"/>
+          <path d="M8 2V3.3M8 12.7V14M2 8H3.3M12.7 8H14M3.8 3.8L4.7 4.7M11.3 11.3L12.2 12.2M12.2 3.8L11.3 4.7M4.7 11.3L3.8 12.2"/>
+        </svg>
+        <span>Setup</span>
+      </button>
+      <button class="btn btn-ghost active" id="toggleDrawerBtn" aria-expanded="true" aria-controls="alertsDrawer">
+        <span class="live-dot" id="headerWatchDot"></span>
+        <span>Alerts</span>
+        <span class="count-chip num" id="headerAlertCount">3</span>
+      </button>
+    </div>
+  </header>
+
+  <!-- Scannable Character Vitals Strip -->
+  <section class="vitals-strip" aria-label="Character vitals">
+    <div class="vitals-row">
+      <div class="vital">
+        <span class="vital-label">DPS</span>
+        <div class="vital-val num">
+          <span id="vitalDps">142.8k</span>
+          <span id="vitalDpsDelta" class="vital-delta"></span>
+          <span id="vitalDpsTarget" class="vital-sub">/ 268.4k</span>
+        </div>
+      </div>
+
+      <div class="vital">
+        <span class="vital-label">Effective HP</span>
+        <div class="vital-val num">
+          <span id="vitalEhp">28.5k</span>
+          <span id="vitalEhpDelta" class="vital-delta"></span>
+          <span id="vitalEhpTarget" class="vital-sub">/ 64.2k</span>
+        </div>
+      </div>
+
+      <div class="vital">
+        <span class="vital-label">Resistances</span>
+        <div class="stat-inline num" id="vitalResists"></div>
+      </div>
+
+      <div class="vital">
+        <span class="vital-label">Attributes</span>
+        <div class="stat-inline num" id="vitalAttrs"></div>
+      </div>
+
+      <div class="vital">
+        <span class="vital-label">Spirit</span>
+        <div class="stat-inline num" id="vitalSpirit"></div>
+      </div>
+    </div>
+
+    <div class="vitals-right">
+      <span class="snapshot-meta" id="snapshotAge">Snapshot 18m ago</span>
+      <button class="btn btn-sm" id="openPasteBtn">Paste Item</button>
+    </div>
+  </section>
+
+  <!-- Calm Unverified Local Changes Banner (appears only after optimistic local buys) -->
+  <div id="unverifiedStrip" class="unverified-strip" role="status">
+    <div class="unverified-msg">
+      <span class="unverified-pill">
+        <span class="live-dot warn"></span>
+        <span>Unverified local changes (<span id="localChangeCount" class="num">0</span>)</span>
+      </span>
+      <span id="localChangeSummary" style="color:var(--text-2);"></span>
+    </div>
+    <div style="display:flex; gap:8px; align-items:center;">
+      <button class="btn btn-sm btn-ghost" id="revertLocalBtn">Revert</button>
+      <button class="btn btn-sm btn-primary" id="reconcileBtn">Sync PoB2</button>
+    </div>
+  </div>
+
+  <!-- Main Command Center -->
+  <div class="workspace">
+    <main class="queue-pane">
+      <div class="queue-container">
+
+        <!-- Clean Page Header -->
+        <div class="page-head">
+          <div>
+            <h1 class="page-title">Upgrade Queue</h1>
+            <p class="page-sub">
+              <span id="targetName">Target: Peuget2 Immortal Whirling Blades</span>
+              <span aria-hidden="true">·</span>
+              <span class="mono" id="targetSource" style="font-size:12px; color:var(--text-3);">poe.ninja/poe2/pob/31d08</span>
+              <span aria-hidden="true">·</span>
+              <button class="inline-link" id="openNotesBtn">Guide notes</button>
+            </p>
+          </div>
+          <div style="font-size:12px; color:var(--text-3); display:flex; align-items:center; gap:12px;">
+            <span>Instant Buyout default</span>
+            <span aria-hidden="true">·</span>
+            <span class="num">Watching <strong style="color:var(--text);" id="mainWatchCount">3 / 6</strong> slots</span>
+          </div>
+        </div>
+
+        <!-- Milestone Bundle Strip -->
+        <section class="milestone-bar" id="milestoneBar" aria-label="Active Milestone Bundle">
+          <div class="milestone-top">
+            <div class="milestone-heading">
+              <svg id="milestoneIcon" class="ico" viewBox="0 0 16 16" fill="none" stroke="var(--warn)" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+                <rect x="3" y="7" width="10" height="7" rx="1.5"/>
+                <path d="M5.5 7V5a2.5 2.5 0 0 1 5 0v2"/>
+              </svg>
+              <span>Immortal Defensive Swap</span>
+              <span id="milestoneTag" class="tag tag-warn">Milestone Bundle · 1/3 ready</span>
+            </div>
+            <div class="milestone-meta">
+              <span>Equip together at 160 Spirit · Est. <strong class="num" style="color:var(--text);">485 ex</strong></span>
+            </div>
+          </div>
+          <div class="milestone-items" id="milestoneItems"></div>
+        </section>
+
+        <!-- Category Filters -->
+        <div class="queue-toolbar">
+          <div class="segmented" role="tablist" aria-label="Filter upgrades by category">
+            <button class="seg-btn active" role="tab" aria-selected="true" data-filter="all">All <span class="seg-count num" id="cntAll">7</span></button>
+            <button class="seg-btn" role="tab" aria-selected="false" data-filter="gear">Gear <span class="seg-count num" id="cntGear">3</span></button>
+            <button class="seg-btn" role="tab" aria-selected="false" data-filter="gems">Gems <span class="seg-count num" id="cntGems">1</span></button>
+            <button class="seg-btn" role="tab" aria-selected="false" data-filter="anoint">Anoint &amp; Jewels <span class="seg-count num" id="cntAnoint">2</span></button>
+            <button class="seg-btn" role="tab" aria-selected="false" data-filter="passives">Passives <span class="seg-count num" id="cntPassives">1</span></button>
+          </div>
+          <span class="sort-note">Sorted by cap floors, then gain per 10 ex</span>
+        </div>
+
+        <!-- Prioritized Upgrade Queue -->
+        <div class="queue-list" id="queueList"></div>
+
+      </div>
+    </main>
+
+    <!-- Slide-over Backdrop for Narrow Viewports -->
+    <div id="drawerBackdrop" class="drawer-backdrop"></div>
+
+    <!-- Collapsible Right Live Alerts Drawer -->
+    <aside id="alertsDrawer" class="alerts-drawer" aria-label="Live trade alerts">
+      <div class="drawer-head">
+        <div class="drawer-title">
+          <span class="live-dot"></span>
+          <span>Live Alerts</span>
+          <span class="count-chip num" id="drawerAlertCount">3</span>
+        </div>
+        <button class="btn btn-ghost btn-icon" id="closeDrawerBtn" aria-label="Close Live Alerts drawer">
+          <svg class="ico" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round">
+            <path d="M4 4l8 8M12 4l-8 8"/>
+          </svg>
+        </button>
+      </div>
+
+      <div class="drawer-status">
+        <div class="drawer-stat-row">
+          <span>Active watches: <strong class="num" style="color:var(--text);" id="drawerWatchCount">3 / 6</strong></span>
+          <label style="display:inline-flex; align-items:center; gap:6px; font-size:12px;">
+            <span>Safe cap</span>
+            <select id="watchCapSelect" class="mini-select" aria-label="Maximum concurrent watched slots">
+              <option value="4">4</option>
+              <option value="6" selected>6</option>
+              <option value="8">8</option>
+              <option value="12">12</option>
+            </select>
+          </label>
+        </div>
+
+        <div class="drawer-stat-row">
+          <span style="display:inline-flex; align-items:center; gap:6px;">
+            <span class="live-dot"></span>
+            <span id="drawerDiscordStatus">Discord webhook gated</span>
+          </span>
+          <label style="display:inline-flex; align-items:center; gap:6px; cursor:pointer; font-size:12px;">
+            <span>Chime</span>
+            <span class="switch" style="transform:scale(0.88); transform-origin:right center;">
+              <input type="checkbox" id="chimeToggle" checked>
+              <span class="switch-track"></span>
+            </span>
+          </label>
+        </div>
+
+        <button class="btn btn-sm" id="simulateHitBtn" style="width:100%;">
+          <svg class="ico ico-sm" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M8 3v10M3 8h10"/>
+          </svg>
+          <span>Simulate incoming live hit</span>
+        </button>
+      </div>
+
+      <div class="drawer-feed" id="alertsFeed"></div>
+    </aside>
+  </div>
+</div>
+
+<!-- MODAL 1: Approachable 3-Step Setup Wizard -->
+<div id="wizardModal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="wizardTitle">
+  <div class="modal">
+    <div class="modal-head">
+      <h2 id="wizardTitle">Setup Wizard</h2>
+      <button class="btn btn-ghost btn-icon" data-close="wizardModal" aria-label="Close Setup Wizard">
+        <svg class="ico" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round">
+          <path d="M4 4l8 8M12 4l-8 8"/>
+        </svg>
+      </button>
+    </div>
+
+    <div class="modal-body">
+      <div class="stepper" role="tablist" aria-label="Setup steps">
+        <button class="step-pill active" data-wstep="1">
+          <span class="step-num" data-step-num="1">1</span>
+          <span>League &amp; PoB2</span>
+        </button>
+        <button class="step-pill" data-wstep="2">
+          <span class="step-num" data-step-num="2">2</span>
+          <span>Live Alerts</span>
+        </button>
+        <button class="step-pill" data-wstep="3">
+          <span class="step-num" data-step-num="3">3</span>
+          <span>Discord &amp; Done</span>
+        </button>
+      </div>
+
+      <!-- Step 1: League, PoB2 Import & Local Isolation -->
+      <div data-wpane="1">
+        <div class="field">
+          <label for="leagueSelect">Active PoE 2 Trade league</label>
+          <select id="leagueSelect" class="input">
+            <option value="Dawn of the Hunt" selected>Dawn of the Hunt (Trade)</option>
+            <option value="Dawn of the Hunt Hardcore">Dawn of the Hunt Hardcore</option>
+            <option value="Standard">Standard</option>
+          </select>
+        </div>
+
+        <div class="field">
+          <label for="pobPathInput">Local Path of Building 2 folder <span class="field-opt">(optional exact verifier)</span></label>
+          <div class="input-row">
+            <input id="pobPathInput" type="text" class="input mono" value="C:\Users\Errol\AppData\Roaming\Path of Building Community (PoE2)">
+            <button class="btn" id="testPobBtn">Verify</button>
+          </div>
+          <div id="pobStatus" class="field-hint ok">LuaJIT 2.1 ready · Falls back to Copy to PoB2 if a patch lags.</div>
+        </div>
+
+        <div class="callout">
+          <div class="callout-title">
+            <svg class="ico ico-sm" viewBox="0 0 16 16" fill="none" stroke="var(--ok)" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M8 2L13 4V8C13 11.2 10.8 13.4 8 14.5C5.2 13.4 3 11.2 3 8V4L8 2Z"/>
+              <path d="M5.8 8.2L7.3 9.7L10.4 6.5"/>
+            </svg>
+            <span>Private to your computer</span>
+          </div>
+          <p>Character import uses PoB2's official GGG OAuth — no account credentials are needed to plan upgrades or run on-demand Trade2 searches. Your database and any optional tokens stay encrypted in your OS AppData folder.</p>
+        </div>
+      </div>
+
+      <!-- Step 2: Optional POESESSID with Illustrated Walkthrough -->
+      <div data-wpane="2" style="display:none;">
+        <div class="callout">
+          <div class="callout-title">
+            <svg class="ico ico-sm" viewBox="0 0 16 16" fill="none" stroke="var(--accent)" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="8" cy="8" r="6"/>
+              <path d="M8 7v4M8 5h.01"/>
+            </svg>
+            <span>Optional · Only needed for instant Live Search alerts</span>
+          </div>
+          <p>Skip this step if you only want on-demand upgrade searches. You never type your PoE password into POE2Planner — copy your session cookie from your own browser and it is stored encrypted via Windows DPAPI / macOS Keychain.</p>
+
+          <ol class="step-list" style="margin-top:10px; font-size:12.5px;">
+            <li>Sign in to <span class="mono">pathofexile.com</span> in your normal browser and press <kbd>F12</kbd>.</li>
+            <li>Open <strong>Application</strong> (Chrome/Edge) or <strong>Storage</strong> (Firefox), then expand <strong>Cookies</strong>.</li>
+            <li>Click <span class="mono">www.pathofexile.com</span> and copy the value of <span class="mono">POESESSID</span>.</li>
+          </ol>
+
+          <div class="devtools-mock" aria-label="Browser DevTools cookie illustration">
+            <div class="devtools-bar">
+              <span>Elements</span>
+              <span>Network</span>
+              <span class="dt-active">Application</span>
+            </div>
+            <div class="devtools-body">
+              <div class="devtools-tree">
+                <div>Cookies</div>
+                <div style="padding-left:10px; margin-top:3px; color:var(--accent); font-weight:600;">pathofexile.com</div>
+              </div>
+              <div class="devtools-table">
+                <div style="display:flex; justify-content:space-between; color:var(--text-3); border-bottom:1px solid var(--border); padding-bottom:4px; margin-bottom:5px;">
+                  <span>Name</span><span>Value</span>
+                </div>
+                <div style="display:flex; justify-content:space-between; align-items:center;">
+                  <span class="mono">POESESSID</span>
+                  <span class="mono dt-highlight">a9f4c8...e71b</span>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="field">
+          <label for="poesessidInput">POESESSID cookie <span class="field-opt">(optional · encrypted at rest)</span></label>
+          <div class="input-row">
+            <input id="poesessidInput" type="password" class="input mono" value="a9f4c82d10e9b71c4430fa2189cbe71b" placeholder="Paste cookie value or leave blank to skip">
+            <button class="btn" id="toggleSessVis">Show</button>
+            <button class="btn btn-primary" id="testSessBtn">Test Connection</button>
+          </div>
+          <div id="sessStatus" class="field-hint ok">Connected · Read-only Trade2 Live Search WebSocket verified.</div>
+        </div>
+      </div>
+
+      <!-- Step 3: Optional Discord Webhook & Summary -->
+      <div data-wpane="3" style="display:none;">
+        <div class="callout">
+          <div class="callout-title">
+            <svg class="ico ico-sm" viewBox="0 0 16 16" fill="none" stroke="var(--accent)" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M2.5 4.5A1.5 1.5 0 0 1 4 3h8a1.5 1.5 0 0 1 1.5 1.5v5.5A1.5 1.5 0 0 1 12 11.5H6l-3.5 2.5V4.5z"/>
+            </svg>
+            <span>Optional · Discord push notifications</span>
+          </div>
+          <p>In a private Discord channel, open <strong>Channel Settings → Integrations → Webhooks → New Webhook</strong> and paste its URL below. Alerts are strictly gated by your price cap and minimum score.</p>
+        </div>
+
+        <div class="field">
+          <label for="discordInput">Discord webhook URL <span class="field-opt">(optional · encrypted at rest)</span></label>
+          <div class="input-row">
+            <input id="discordInput" type="password" class="input mono" value="discord.com/api/webhooks/129400182/xK9pQ2_redacted" placeholder="Paste webhook URL or leave blank">
+            <button class="btn" id="toggleDiscordVis">Show</button>
+            <button class="btn btn-primary" id="testDiscordBtn">Send Test</button>
+          </div>
+          <div id="discordStatus" class="field-hint ok">Verified · Test embed delivered to #poe2-trade-alerts.</div>
+        </div>
+
+        <div class="summary-list" id="wizardSummary"></div>
+      </div>
+    </div>
+
+    <div class="modal-foot">
+      <span style="font-size:12px; color:var(--text-3); display:inline-flex; align-items:center; gap:6px;">
+        <svg class="ico ico-sm" viewBox="0 0 16 16" fill="none" stroke="var(--ok)" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+          <rect x="3" y="7" width="10" height="7" rx="1.5"/>
+          <path d="M5.5 7V5a2.5 2.5 0 0 1 5 0v2"/>
+        </svg>
+        <span>Encrypted via OS safeStorage</span>
+      </span>
+      <div style="display:flex; gap:8px;">
+        <button class="btn btn-ghost" id="wizBackBtn">Back</button>
+        <button class="btn btn-primary" id="wizNextBtn">Next</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- MODAL 2: Unified Sync PoB2 / Paste Item / Guide Notes -->
+<div id="syncModal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="syncTitle">
+  <div class="modal">
+    <div class="modal-head">
+      <h2 id="syncTitle">Sync Build &amp; Items</h2>
+      <button class="btn btn-ghost btn-icon" data-close="syncModal" aria-label="Close Sync dialog">
+        <svg class="ico" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round">
+          <path d="M4 4l8 8M12 4l-8 8"/>
+        </svg>
+      </button>
+    </div>
+
+    <div class="modal-body">
+      <div class="segmented" style="margin-bottom:18px;" role="tablist">
+        <button class="seg-btn active" role="tab" data-synctab="snapshot">Import PoB2 Snapshot</button>
+        <button class="seg-btn" role="tab" data-synctab="paste">Paste Item (Ctrl+C)</button>
+        <button class="seg-btn" role="tab" data-synctab="target">Target Build &amp; Notes</button>
+      </div>
+
+      <div data-syncpane="snapshot">
+        <p style="margin:0 0 12px; font-size:13px; color:var(--text-2);">
+          In desktop PoB2, import your character via GGG OAuth and paste the share code or XML below. Importing a fresh Snapshot reconciles any local purchases.
+        </p>
+        <div class="field">
+          <label for="snapshotInput">PoB2 share code or XML</label>
+          <textarea id="snapshotInput" rows="4" class="input mono">eNrtXWtzozgS_j5_haL22d2sZ0wgye2cqlk7E3dCCHk3M5tLp2VAbA9g2xhkMsn--7bEL8CQbMeZ2q3dS...</textarea>
+          <div class="field-hint">Stored locally in SQLite history. Never included when sharing Guide Presets.</div>
+        </div>
+      </div>
+
+      <div data-syncpane="paste" style="display:none;">
+        <p style="margin:0 0 12px; font-size:13px; color:var(--text-2);">
+          Bought an item in-game? Paste its <kbd>Ctrl+C</kbd> text to equip it optimistically and recalculate remaining slot resist, attribute, and Spirit floors right away.
+        </p>
+        <div class="field">
+          <label for="pasteItemInput">In-game clipboard item text</label>
+          <textarea id="pasteItemInput" rows="7" class="input mono">Item Class: Rings
+Rarity: Rare
+Bramble Coil
+Ruby Ring
+--------
++24% to Fire Resistance (implicit)
+--------
++18 to Strength
++64 to maximum Life
++26% to Fire Resistance
++19% to Chaos Resistance
+Adds 8 to 15 Physical Damage to Attacks</textarea>
+          <div class="field-hint">Marks character as Unverified until your next PoB2 Snapshot sync.</div>
+        </div>
+      </div>
+
+      <div data-syncpane="target" style="display:none;">
+        <div class="field">
+          <label for="targetPobInput">Target Build PoB2 export</label>
+          <input id="targetPobInput" class="input mono" value="poe.ninja/poe2/pob/31d08">
+        </div>
+        <div class="field">
+          <label for="guideNotesInput">Progression &amp; Milestone Bundle notes</label>
+          <textarea id="guideNotesInput" rows="5" class="input">Source: Mobalytics — Peuget2 Immortal Version
+1. Cap Elemental Resistances (75%) and hit 114 Str before red maps.
+2. Immortal Defensive Swap (Milestone Bundle): require 160 Spirit + EV/ES Spirit Body Armour + Str/Spirit Amulet + Life Recoup Jewel equipped together.
+3. Priority DPS wins: 5-link Whirling Blades (Greater Jeweller's Orb), Amulet Anoint (Subterfuge Mask), then high-pDPS Crit Dagger/Claw.</textarea>
+        </div>
+      </div>
+    </div>
+
+    <div class="modal-foot">
+      <span class="field-hint" style="margin:0;" id="syncFootHint">Reconciles optimistic buys into baseline</span>
+      <div style="display:flex; gap:8px;">
+        <button class="btn btn-ghost" data-close="syncModal">Cancel</button>
+        <button class="btn btn-primary" id="syncSubmitBtn">Import Snapshot</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- MODAL 3: Export / Import Secret-Free Guide Preset -->
+<div id="presetModal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="presetTitle">
+  <div class="modal">
+    <div class="modal-head">
+      <h2 id="presetTitle">Guide Preset</h2>
+      <button class="btn btn-ghost btn-icon" data-close="presetModal" aria-label="Close Guide Preset dialog">
+        <svg class="ico" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round">
+          <path d="M4 4l8 8M12 4l-8 8"/>
+        </svg>
+      </button>
+    </div>
+
+    <div class="modal-body">
+      <p style="margin:0 0 14px; font-size:13px; color:var(--text-2);">
+        Share your Target Build, Milestone Bundles, and tuned slot weights with friends as a clean JSON file. Personal tokens and character Snapshots are never exported.
+      </p>
+
+      <div class="preset-split">
+        <div class="preset-col inc">
+          <h3 style="color:var(--ok);">Included in Preset</h3>
+          <ul>
+            <li>Target Build PoB2 reference &amp; notes</li>
+            <li>Milestone Bundle swap rules</li>
+            <li>Tuned slot weights &amp; budget defaults</li>
+          </ul>
+        </div>
+        <div class="preset-col exc">
+          <h3 style="color:var(--bad);">Never Exported</h3>
+          <ul>
+            <li>POESESSID &amp; Discord webhook</li>
+            <li>Your personal character Snapshots</li>
+            <li>Local watch history &amp; alert logs</li>
+          </ul>
+        </div>
+      </div>
+
+      <div class="code-well" id="presetJsonPreview"></div>
+    </div>
+
+    <div class="modal-foot">
+      <button class="btn" id="importPresetBtn">Import Preset JSON</button>
+      <div style="display:flex; gap:8px;">
+        <button class="btn btn-ghost" data-close="presetModal">Close</button>
+        <button class="btn btn-primary" id="copyPresetBtn">Copy Preset JSON</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+<script>
+(function () {
+  const EX_PER_DIV = 185;
+
+  const ICONS = {
+    chevron: `<svg class="ico row-chevron" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6l4 4 4-4"/></svg>`,
+    check: `<svg class="ico ico-sm" viewBox="0 0 16 16" fill="none" stroke="var(--ok)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 8.5l3 3 6-6.5"/></svg>`,
+    circle: `<svg class="ico ico-sm" viewBox="0 0 16 16" fill="none" stroke="var(--text-3)" stroke-width="1.6"><circle cx="8" cy="8" r="5"/></svg>`,
+    external: `<svg class="ico ico-sm" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M6.5 3.5H3.5v9h9v-3M9.5 2.5h4v4M13.5 2.5L7.5 8.5"/></svg>`,
+    copy: `<svg class="ico ico-sm" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="5.5" y="5.5" width="8" height="8" rx="1.5"/><path d="M3.5 10.5h-.5a1 1 0 0 1-1-1v-6a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v.5"/></svg>`,
+    spark: `<svg class="ico ico-sm" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M8 2l1.6 4.4L14 8l-4.4 1.6L8 14l-1.6-4.4L2 8l4.4-1.6L8 2z"/></svg>`,
+    socket: `<svg class="ico ico-sm" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="8" cy="8" r="5"/><circle cx="8" cy="8" r="1.8"/></svg>`,
+    x: `<svg class="ico ico-sm" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="M4.5 4.5l7 7M11.5 4.5l-7 7"/></svg>`
+  };
+
+  const PROFILES = {
+    shadow: {
+      name: "VexWhirl · Lv 89 Infiltrator",
+      league: "Dawn of the Hunt",
+      targetName: "Target: Peuget2 Immortal Whirling Blades",
+      targetSource: "poe.ninja/poe2/pob/31d08",
+      snapshotAge: "Snapshot 18m ago",
+      baseVitals: {
+        dps: 142800,
+        targetDps: 268400,
+        ehp: 28450,
+        targetEhp: 64200,
+        res: { fire: 64, cold: 75, light: 78, chaos: 22 },
+        attrs: { str: 112, strReq: 114, dex: 198, dexReq: 185, int: 142, intReq: 140 },
+        spirit: 130,
+        spiritReq: 160
+      }
+    },
+    monk: {
+      name: "KaelStorm · Lv 76 Invoker",
+      league: "Dawn of the Hunt",
+      targetName: "Target: Tempest Flurry Invoker",
+      targetSource: "poe.ninja/poe2/pob/19a4f",
+      snapshotAge: "Snapshot 2h ago",
+      baseVitals: {
+        dps: 68200,
+        targetDps: 190000,
+        ehp: 19400,
+        targetEhp: 51000,
+        res: { fire: 75, cold: 61, light: 72, chaos: 10 },
+        attrs: { str: 78, strReq: 74, dex: 164, dexReq: 160, int: 132, intReq: 135 },
+        spirit: 100,
+        spiritReq: 120
+      }
+    }
+  };
+
+  function createInitialItems() {
+    return [
+      {
+        id: "ring2",
+        rank: 1,
+        category: "gear",
+        slot: "Ring 2",
+        title: "Ring 2 — Ruby / Prismatic Ring",
+        badge: "Deficit fix",
+        badgeTone: "bad",
+        summary: "Closes Fire Res (-11%) & Str (-2) floors while adding flat Phys and Chaos Res",
+        estEx: 28,
+        dpsPct: 4.2,
+        ehpPct: 14.8,
+        scorePer10Ex: 54.3,
+        watched: true,
+        bought: false,
+        boughtLabel: null,
+        pobVerified: false,
+        activeTab: "listings",
+        includeInPerson: false,
+        openSocketCredit: true,
+        budgetCap: 60,
+        minScore: 40,
+        weights: { res: 2.4, off: 1.5, def: 1.8 },
+        milestonePiece: false,
+        listings: [
+          {
+            id: "r1",
+            name: "Viper Band · Ruby Ring",
+            mods: "+24% Fire Res (impl) · +16 Str · +62 Life · +19% Chaos Res · 7–14 Phys",
+            openSockets: 0,
+            socketNote: "",
+            mode: "Instant Buyout",
+            priceEx: 28,
+            baseRes: 24,
+            baseOff: 14,
+            baseDef: 62,
+            dpsGain: 6100,
+            ehpGain: 4320,
+            effects: { dps: 6100, ehp: 4320, fire: 24, str: 16, chaos: 19 }
+          },
+          {
+            id: "r2",
+            name: "Dusk Loop · Prismatic Ring",
+            mods: "+10% All Ele Res · +14 Str · +11% Fire Res · +54 ES · 9–16 Phys",
+            openSockets: 0,
+            socketNote: "",
+            mode: "Instant Buyout",
+            priceEx: 38,
+            baseRes: 21,
+            baseOff: 18,
+            baseDef: 54,
+            dpsGain: 7400,
+            ehpGain: 3980,
+            effects: { dps: 7400, ehp: 3980, fire: 21, cold: 10, light: 10, str: 14 }
+          },
+          {
+            id: "r3",
+            name: "Gloom Twirl · Ruby Ring",
+            mods: "+22% Fire Res (impl) · +12 Str · +71 Life · 6–11 Phys (listed 9h ago)",
+            openSockets: 0,
+            socketNote: "",
+            mode: "In-Person",
+            priceEx: 20,
+            baseRes: 22,
+            baseOff: 11,
+            baseDef: 71,
+            dpsGain: 4800,
+            ehpGain: 4410,
+            effects: { dps: 4800, ehp: 4410, fire: 22, str: 12 }
+          }
+        ]
+      },
+      {
+        id: "anoint",
+        rank: 2,
+        category: "anoint",
+        slot: "Amulet Anoint",
+        title: "Amulet Anoint — Subterfuge Mask",
+        badge: "Non-gear",
+        badgeTone: "neutral",
+        summary: "Cheapest EHP & evasion jump, priced live from Distilled Emotions",
+        estEx: 28,
+        dpsPct: 3.1,
+        ehpPct: 11.2,
+        scorePer10Ex: 51.0,
+        watched: false,
+        bought: false,
+        boughtLabel: null,
+        nonGear: {
+          source: "poe.ninja Delirium feed",
+          steps: [
+            "Buy <strong>1× Distilled Paranoia</strong> (11 ex), <strong>1× Distilled Guilt</strong> (9 ex), and <strong>1× Distilled Despair</strong> (8 ex).",
+            "Right-click the Distilled Emotions in stash and instill onto your equipped Amulet.",
+            "Grants +2 Evasion per 1 Max ES on Helmet, pairing directly with the Immortal swap."
+          ],
+          effects: { dps: 4420, ehp: 3180 }
+        }
+      },
+      {
+        id: "gem5l",
+        rank: 3,
+        category: "gems",
+        slot: "Main Skill Links",
+        title: "Whirling Blades — 5th Support Socket",
+        badge: "Non-gear",
+        badgeTone: "neutral",
+        summary: "Greater Jeweller's Orb + Martial Tempo Lv 19 (20% qual) — highest DPS per Exalt",
+        estEx: 42,
+        dpsPct: 18.4,
+        ehpPct: 0.0,
+        scorePer10Ex: 43.8,
+        watched: false,
+        bought: false,
+        boughtLabel: null,
+        nonGear: {
+          source: "Alva Currency Exchange",
+          steps: [
+            "Buy <strong>1× Greater Jeweller's Orb</strong> (~38 ex) via Alva Currency Exchange.",
+            "Apply to Whirling Blades Lv 19 to unlock the 4th support socket (5-link).",
+            "Socket <strong>Martial Tempo</strong> (~4 ex) for +25% More Attack Speed."
+          ],
+          effects: { dps: 26275, ehp: 0 }
+        }
+      },
+      {
+        id: "jewel1",
+        rank: 4,
+        category: "anoint",
+        slot: "Jewel Socket #2",
+        title: "Emerald Jewel — Attack Speed, Crit & Recoup",
+        badge: "Milestone",
+        badgeTone: "warn",
+        summary: "Piece 3 of 3 for Immortal Defensive Swap · Weighted Trade2 search",
+        estEx: 58,
+        dpsPct: 6.8,
+        ehpPct: 5.4,
+        scorePer10Ex: 18.8,
+        watched: false,
+        bought: false,
+        boughtLabel: null,
+        pobVerified: false,
+        activeTab: "listings",
+        includeInPerson: false,
+        openSocketCredit: false,
+        budgetCap: 90,
+        minScore: 10,
+        weights: { res: 1.0, off: 2.2, def: 2.0 },
+        milestonePiece: true,
+        listings: [
+          {
+            id: "j1",
+            name: "Gale Prism · Emerald Jewel",
+            mods: "+6% Attack Speed · +14% Crit Chance · 8% Damage Taken Recouped as Life · +8% Chaos Res",
+            openSockets: 0,
+            socketNote: "",
+            mode: "Instant Buyout",
+            priceEx: 58,
+            baseRes: 8,
+            baseOff: 22,
+            baseDef: 18,
+            dpsGain: 9700,
+            ehpGain: 1620,
+            effects: { dps: 9700, ehp: 1620, chaos: 8 }
+          },
+          {
+            id: "j2",
+            name: "Foe Heart · Emerald Jewel",
+            mods: "+5% Attack Speed · +18% Crit Damage · 7% Damage Taken Recouped as Life",
+            openSockets: 0,
+            socketNote: "",
+            mode: "Instant Buyout",
+            priceEx: 74,
+            baseRes: 0,
+            baseOff: 25,
+            baseDef: 15,
+            dpsGain: 10900,
+            ehpGain: 1410,
+            effects: { dps: 10900, ehp: 1410 }
+          }
+        ]
+      },
+      {
+        id: "chest",
+        rank: 5,
+        category: "gear",
+        slot: "Body Armour",
+        title: "Body Armour — EV/ES Hybrid (+50 Spirit)",
+        badge: "Milestone",
+        badgeTone: "warn",
+        summary: "Closes Spirit (-30) requirement for Immortal Defensive Swap + open rune sockets",
+        estEx: 245,
+        dpsPct: 1.8,
+        ehpPct: 22.0,
+        scorePer10Ex: 9.2,
+        watched: true,
+        bought: false,
+        boughtLabel: null,
+        pobVerified: false,
+        activeTab: "listings",
+        includeInPerson: false,
+        openSocketCredit: true,
+        budgetCap: 320,
+        minScore: 10,
+        weights: { res: 1.6, off: 0.4, def: 2.8 },
+        milestonePiece: true,
+        listings: [
+          {
+            id: "c1",
+            name: "Mirage Shroud · Sleek Jacket",
+            mods: "+52 Spirit · 1,180 Evasion · 340 Energy Shield · +24% Fire Res",
+            openSockets: 2,
+            socketNote: "2 open sockets (+24% Ele Res credit)",
+            mode: "Instant Buyout",
+            priceEx: 245,
+            baseRes: 24,
+            baseOff: 4,
+            baseDef: 92,
+            dpsGain: 2550,
+            ehpGain: 6340,
+            effects: { dps: 2550, ehp: 6340, spirit: 52, fire: 24 }
+          },
+          {
+            id: "c2",
+            name: "Spectre Mantle · Waxed Jacket",
+            mods: "+46 Spirit · 1,040 Evasion · 310 ES · +19% Chaos Res",
+            openSockets: 1,
+            socketNote: "1 open socket (+12% Ele Res credit)",
+            mode: "Instant Buyout",
+            priceEx: 210,
+            baseRes: 19,
+            baseOff: 2,
+            baseDef: 84,
+            dpsGain: 1900,
+            ehpGain: 5710,
+            effects: { dps: 1900, ehp: 5710, spirit: 46, chaos: 19 }
+          },
+          {
+            id: "c3",
+            name: "Blight Coat · Sleek Jacket",
+            mods: "+54 Spirit · 1,220 Evasion · 365 ES · +28% Cold Res (listed 6h ago)",
+            openSockets: 2,
+            socketNote: "2 open sockets (+24% Ele Res credit)",
+            mode: "In-Person",
+            priceEx: 185,
+            baseRes: 28,
+            baseOff: 4,
+            baseDef: 96,
+            dpsGain: 2600,
+            ehpGain: 6600,
+            effects: { dps: 2600, ehp: 6600, spirit: 54, cold: 28 }
+          }
+        ]
+      },
+      {
+        id: "weapon",
+        rank: 6,
+        category: "gear",
+        slot: "Main Hand",
+        title: "Main Hand — High-pDPS Crit Dagger / Claw",
+        badge: null,
+        badgeTone: "neutral",
+        summary: "Largest single DPS upgrade once resists and Spirit floors are settled",
+        estEx: 335,
+        dpsPct: 26.5,
+        ehpPct: 0.0,
+        scorePer10Ex: 7.7,
+        watched: true,
+        bought: false,
+        boughtLabel: null,
+        pobVerified: false,
+        activeTab: "listings",
+        includeInPerson: false,
+        openSocketCredit: true,
+        budgetCap: 420,
+        minScore: 7,
+        weights: { res: 0.0, off: 3.0, def: 0.3 },
+        milestonePiece: false,
+        listings: [
+          {
+            id: "w1",
+            name: "Rapture Fang · Piercing Dagger",
+            mods: "348 pDPS · +19% Attack Speed · +3.4% Base Crit",
+            openSockets: 2,
+            socketNote: "2 open sockets (+40% Local Phys credit via Iron Runes)",
+            mode: "Instant Buyout",
+            priceEx: 335,
+            baseRes: 0,
+            baseOff: 96,
+            baseDef: 0,
+            dpsGain: 37840,
+            ehpGain: 0,
+            effects: { dps: 37840, ehp: 0 }
+          },
+          {
+            id: "w2",
+            name: "Dread Talon · Razortooth Claw",
+            mods: "326 pDPS · +16% Attack Speed · +2.9% Base Crit · +24 Dex",
+            openSockets: 1,
+            socketNote: "1 open socket (+20% Local Phys credit via Iron Rune)",
+            mode: "Instant Buyout",
+            priceEx: 270,
+            baseRes: 0,
+            baseOff: 88,
+            baseDef: 6,
+            dpsGain: 31400,
+            ehpGain: 400,
+            effects: { dps: 31400, ehp: 400, dex: 24 }
+          }
+        ]
+      },
+      {
+        id: "passives",
+        rank: 7,
+        category: "passives",
+        slot: "Passive Tree",
+        title: "Passive Tree — Swap 6 Nodes to Immortal Recoup",
+        badge: "Gold respec",
+        badgeTone: "neutral",
+        summary: "Apply alongside the Immortal Defensive Swap Milestone Bundle",
+        estEx: 0,
+        goldCost: "28.4k Gold",
+        dpsPct: -1.2,
+        ehpPct: 9.5,
+        scorePer10Ex: 99.0,
+        watched: false,
+        bought: false,
+        boughtLabel: null,
+        nonGear: {
+          source: "PoB2 PassiveTree Diff",
+          steps: [
+            "Refund 6 leveling damage nodes: Precision Salvo (4), Swift Blades (2).",
+            "Allocate 6 Immortal cluster nodes: Patient Barrier (3), Hale Heart Recoup (3).",
+            "Estimated Hooded One respec cost: <strong>28,400 Gold</strong> (0 Exalted)."
+          ],
+          effects: { dps: -1710, ehp: 2700 }
+        }
+      }
+    ];
+  }
+
+  let state = {
+    profileKey: "shadow",
+    items: createInitialItems(),
+    expandedId: "ring2",
+    filter: "all",
+    drawerOpen: window.innerWidth >= 1180,
+    watchCap: 6,
+    localChanges: [],
+    milestoneAmuletOwned: true,
+    wizardStep: 1,
+    syncTab: "snapshot",
+    alerts: [
+      {
+        id: "a1",
+        age: "14s ago",
+        slotId: "ring2",
+        slotName: "Ring 2",
+        itemName: "Viper Band · Ruby Ring",
+        mods: "+24% Fire Res · +16 Str · +62 Life · +19% Chaos Res",
+        priceEx: 28,
+        capEx: 60,
+        gainLabel: "+4.3% DPS · +15.2% EHP",
+        mode: "Instant Buyout",
+        discordSent: true,
+        gatedReason: null,
+        fresh: true,
+        showEmbed: false,
+        effects: { dps: 6100, ehp: 4320, fire: 24, str: 16, chaos: 19 }
+      },
+      {
+        id: "a2",
+        age: "4m ago",
+        slotId: "chest",
+        slotName: "Body Armour",
+        itemName: "Mirage Shroud · Sleek Jacket",
+        mods: "+52 Spirit · 1,180 EV / 340 ES · +24% Fire Res · 2 open sockets",
+        priceEx: 245,
+        capEx: 320,
+        gainLabel: "+1.8% DPS · +22.3% EHP",
+        mode: "Instant Buyout",
+        discordSent: true,
+        gatedReason: null,
+        fresh: false,
+        showEmbed: false,
+        effects: { dps: 2550, ehp: 6340, spirit: 52, fire: 24 }
+      },
+      {
+        id: "a3",
+        age: "9m ago",
+        slotId: "weapon",
+        slotName: "Main Hand",
+        itemName: "Foul Spike · Piercing Dagger",
+        mods: "312 pDPS · +14% Attack Speed · no crit roll",
+        priceEx: 390,
+        capEx: 420,
+        gainLabel: "+14.1% DPS",
+        mode: "Instant Buyout",
+        discordSent: false,
+        gatedReason: "Below min score — held in app (no Discord ping)",
+        fresh: false,
+        showEmbed: false,
+        effects: { dps: 20100, ehp: 0 }
+      }
+    ]
+  };
+
+  function fmtK(n) {
+    return n >= 1000 ? `${(n / 1000).toFixed(1)}k` : String(Math.round(n));
+  }
+  function fmtNum(n) {
+    return Math.round(n).toLocaleString("en-US");
+  }
+  function fmtPriceShort(ex) {
+    if (ex === 0) return "0 ex";
+    return ex >= EX_PER_DIV ? `${(ex / EX_PER_DIV).toFixed(2)} div` : `${ex} ex`;
+  }
+  function fmtPriceAlt(ex) {
+    if (ex === 0) return "free";
+    return ex >= EX_PER_DIV ? `${ex} ex` : `${(ex / EX_PER_DIV).toFixed(2)} div`;
+  }
+
+  function showToast(msg) {
+    const el = document.getElementById("toast");
+    el.textContent = msg;
+    el.classList.add("show");
+    clearTimeout(showToast._t);
+    showToast._t = setTimeout(() => el.classList.remove("show"), 3200);
+  }
+
+  function computeVitals() {
+    const base = PROFILES[state.profileKey].baseVitals;
+    const v = {
+      dps: base.dps,
+      ehp: base.ehp,
+      res: { ...base.res },
+      attrs: { ...base.attrs },
+      spirit: base.spirit,
+      spiritReq: base.spiritReq
+    };
+    state.localChanges.forEach((chg) => {
+      const e = chg.effects || {};
+      if (e.dps) v.dps += e.dps;
+      if (e.ehp) v.ehp += e.ehp;
+      if (e.fire) v.res.fire += e.fire;
+      if (e.cold) v.res.cold += e.cold;
+      if (e.light) v.res.light += e.light;
+      if (e.chaos) v.res.chaos += e.chaos;
+      if (e.str) v.attrs.str += e.str;
+      if (e.dex) v.attrs.dex += e.dex;
+      if (e.int) v.attrs.int += e.int;
+      if (e.spirit) v.spirit += e.spirit;
+    });
+    return v;
+  }
+
+  function activeWatchCount() {
+    return state.items.filter((i) => i.watched && !i.bought).length;
+  }
+
+  function scoreListing(item, l) {
+    const runeBonus = item.openSocketCredit ? l.openSockets * 12 : 0;
+    const w = item.weights;
+    const raw = (l.baseRes + runeBonus) * w.res + l.baseOff * w.off + l.baseDef * w.def;
+    return Math.round((raw / Math.max(15, l.priceEx)) * 100) / 10;
+  }
+
+  function getMatchingListings(item) {
+    if (!item.listings) return [];
+    return item.listings
+      .filter((l) => l.priceEx <= item.budgetCap)
+      .filter((l) => item.includeInPerson || l.mode === "Instant Buyout")
+      .map((l) => ({ ...l, weightedScore: scoreListing(item, l) }))
+      .filter((l) => l.weightedScore >= item.minScore)
+      .sort((a, b) => b.weightedScore - a.weightedScore);
+  }
+
+  function renderVitals() {
+    const prof = PROFILES[state.profileKey];
+    const base = prof.baseVitals;
+    const v = computeVitals();
+
+    document.getElementById("targetName").textContent = prof.targetName;
+    document.getElementById("targetSource").textContent = prof.targetSource;
+    document.getElementById("snapshotAge").textContent = prof.snapshotAge;
+
+    document.getElementById("vitalDps").textContent = fmtK(v.dps);
+    document.getElementById("vitalDpsTarget").textContent = `/ ${fmtK(base.targetDps)}`;
+    const dpsDiff = v.dps - base.dps;
+    const dpsDelta = document.getElementById("vitalDpsDelta");
+    dpsDelta.textContent = dpsDiff !== 0 ? `${dpsDiff > 0 ? "+" : ""}${fmtK(dpsDiff)}` : "";
+    dpsDelta.className = `vital-delta ${dpsDiff < 0 ? "neg" : ""}`;
+
+    document.getElementById("vitalEhp").textContent = fmtK(v.ehp);
+    document.getElementById("vitalEhpTarget").textContent = `/ ${fmtK(base.targetEhp)}`;
+    const ehpDiff = v.ehp - base.ehp;
+    const ehpDelta = document.getElementById("vitalEhpDelta");
+    ehpDelta.textContent = ehpDiff !== 0 ? `${ehpDiff > 0 ? "+" : ""}${fmtK(ehpDiff)}` : "";
+    ehpDelta.className = `vital-delta ${ehpDiff < 0 ? "neg" : ""}`;
+
+    const resItems = [
+      { label: "Fire", val: v.res.fire, cap: 75, hard: true },
+      { label: "Cold", val: v.res.cold, cap: 75, hard: true },
+      { label: "Light", val: v.res.light, cap: 75, hard: true },
+      { label: "Chaos", val: v.res.chaos, cap: 50, hard: false }
+    ];
+    document.getElementById("vitalResists").innerHTML = resItems.map((r) => {
+      const gap = r.val - r.cap;
+      if (gap < 0) {
+        const cls = r.hard ? "deficit" : "caution";
+        return `<span class="stat-pair ${cls}"><span>${r.label}</span> <strong>${r.val}% (${gap}%)</strong></span>`;
+      }
+      return `<span class="stat-pair"><span>${r.label}</span> <strong>${r.val}%</strong></span>`;
+    }).join("");
+
+    const attrItems = [
+      { label: "Str", val: v.attrs.str, req: v.attrs.strReq },
+      { label: "Dex", val: v.attrs.dex, req: v.attrs.dexReq },
+      { label: "Int", val: v.attrs.int, req: v.attrs.intReq }
+    ];
+    document.getElementById("vitalAttrs").innerHTML = attrItems.map((a) => {
+      const short = a.val < a.req;
+      return short
+        ? `<span class="stat-pair deficit"><span>${a.label}</span> <strong>${a.val}/${a.req}</strong></span>`
+        : `<span class="stat-pair"><span>${a.label}</span> <strong>${a.val}</strong></span>`;
+    }).join("");
+
+    const spMet = v.spirit >= v.spiritReq;
+    document.getElementById("vitalSpirit").innerHTML = spMet
+      ? `<span class="stat-pair met"><strong>${v.spirit}</strong> <span>/ ${v.spiritReq}</span></span>`
+      : `<span class="stat-pair caution"><strong>${v.spirit} / ${v.spiritReq}</strong> <span>(${v.spirit - v.spiritReq})</span></span>`;
+
+    // Calm Unverified Local Changes strip
+    const strip = document.getElementById("unverifiedStrip");
+    if (state.localChanges.length > 0) {
+      strip.classList.add("visible");
+      document.getElementById("localChangeCount").textContent = state.localChanges.length;
+      document.getElementById("localChangeSummary").textContent =
+        `${state.localChanges.map((c) => c.label).join(", ")} — cross-slot deficits updated locally.`;
+    } else {
+      strip.classList.remove("visible");
+    }
+
+    const wc = activeWatchCount();
+    document.getElementById("mainWatchCount").textContent = `${wc} / ${state.watchCap}`;
+    document.getElementById("drawerWatchCount").textContent = `${wc} / ${state.watchCap}`;
+    document.getElementById("headerWatchDot").className = wc > 0 ? "live-dot" : "live-dot muted";
+  }
+
+  function renderMilestone() {
+    const chest = state.items.find((i) => i.id === "chest");
+    const jewel = state.items.find((i) => i.id === "jewel1");
+    const v = computeVitals();
+    const pieces = [
+      { label: "Amulet (+30 Spirit, +Str)", owned: state.milestoneAmuletOwned, note: "Equipped", id: null },
+      { label: "EV/ES Spirit Body Armour", owned: chest.bought, note: chest.bought ? "Bought locally" : "Est. 245 ex", id: "chest" },
+      { label: "Recoup Emerald Jewel", owned: jewel.bought, note: jewel.bought ? "Bought locally" : "Est. 58 ex", id: "jewel1" }
+    ];
+    const ownedCount = pieces.filter((p) => p.owned).length;
+    const ready = ownedCount === 3 && v.spirit >= v.spiritReq;
+
+    const bar = document.getElementById("milestoneBar");
+    bar.classList.toggle("ready", ready);
+    document.getElementById("milestoneIcon").setAttribute("stroke", ready ? "var(--ok)" : "var(--warn)");
+
+    const tag = document.getElementById("milestoneTag");
+    tag.className = ready ? "tag tag-ok" : "tag tag-warn";
+    tag.textContent = ready
+      ? "Ready to equip together · 3/3"
+      : `Milestone Bundle · ${ownedCount}/3 ready`;
+
+    document.getElementById("milestoneItems").innerHTML = pieces.map((p) => `
+      <div class="milestone-piece">
+        <div class="piece-info">
+          ${p.owned ? ICONS.check : ICONS.circle}
+          <div style="min-width:0;">
+            <div class="piece-name">${p.label}</div>
+            <div class="piece-sub num">${p.note}</div>
+          </div>
+        </div>
+        ${p.id && !p.owned
+          ? `<button class="btn btn-sm btn-ghost" data-jump-slot="${p.id}">Inspect</button>`
+          : `<span class="tag tag-ok">Ready</span>`}
+      </div>
+    `).join("");
+  }
+
+  function renderHardFloors(item, vitals) {
+    const floors = [];
+    if (item.id === "ring2") {
+      const fireGap = Math.max(0, 75 - vitals.res.fire);
+      const strGap = Math.max(0, vitals.attrs.strReq - vitals.attrs.str);
+      floors.push(fireGap > 0
+        ? `<span class="tag tag-bad num">Fire Res ≥ ${fireGap}%</span>`
+        : `<span class="tag tag-ok">Fire Res capped</span>`);
+      floors.push(strGap > 0
+        ? `<span class="tag tag-bad num">Str ≥ ${strGap}</span>`
+        : `<span class="tag tag-ok">Str met</span>`);
+      floors.push(`<span class="tag num">Chaos Res ≥ 12%</span>`);
+    } else if (item.id === "chest") {
+      const spGap = Math.max(0, vitals.spiritReq - vitals.spirit);
+      floors.push(spGap > 0
+        ? `<span class="tag tag-warn num">Spirit ≥ ${spGap}</span>`
+        : `<span class="tag tag-ok">Spirit met</span>`);
+      floors.push(`<span class="tag num">EV ≥ 950 · ES ≥ 280</span>`);
+      if (item.openSocketCredit) floors.push(`<span class="tag tag-accent">+12% Res / open socket</span>`);
+    } else if (item.id === "weapon") {
+      floors.push(`<span class="tag num">pDPS ≥ 310</span>`);
+      floors.push(`<span class="tag num">Attack Speed ≥ 15%</span>`);
+      floors.push(`<span class="tag num">Base Crit ≥ +2.5%</span>`);
+    } else if (item.id === "jewel1") {
+      floors.push(`<span class="tag tag-warn num">Life Recoup ≥ 7%</span>`);
+      floors.push(`<span class="tag num">Attack Speed ≥ 5%</span>`);
+    }
+    return floors.join("");
+  }
+
+  function renderListingsTabHtml(item, vitals) {
+    const matches = getMatchingListings(item);
+    return `
+      <div class="listings-bar">
+        <div class="floors-inline">
+          <span>Hard floors:</span>
+          ${renderHardFloors(item, vitals)}
+        </div>
+        <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
+          <label style="display:inline-flex; align-items:center; gap:7px; font-size:12px; color:var(--text-2); cursor:pointer;">
+            <span>Include In-Person</span>
+            <span class="switch" style="transform:scale(0.86);">
+              <input type="checkbox" data-toggle-inperson="${item.id}" ${item.includeInPerson ? "checked" : ""}>
+              <span class="switch-track"></span>
+            </span>
+          </label>
+          ${item.pobVerified
+            ? `<span class="tag tag-ok">${ICONS.check} Headless PoB2 verified</span>`
+            : `<button class="btn btn-sm" data-verify-pob="${item.id}">${ICONS.spark}<span>Verify in Headless PoB2</span></button>`}
+        </div>
+      </div>
+
+      ${matches.length === 0
+        ? `<div class="empty-state">
+             <p>No acceptable listings under <strong class="num">${item.budgetCap} ex</strong>${item.includeInPerson ? "" : " with Instant Buyout only"} at min score <strong class="num">${item.minScore}</strong>.</p>
+             <div class="empty-actions">
+               <button class="btn btn-sm" data-raise-budget="${item.id}">Raise budget cap</button>
+               ${!item.includeInPerson ? `<button class="btn btn-sm" data-enable-inperson="${item.id}">Include In-Person listings</button>` : ""}
+             </div>
+           </div>`
+        : `<div class="listing-list">
+             ${matches.map((l, idx) => `
+               <div class="listing-row">
+                 <div style="min-width:0;">
+                   <div class="listing-name-row">
+                     <span class="listing-name">${l.name}</span>
+                     <span class="tag ${l.mode === "Instant Buyout" ? "tag-ok" : "tag-warn"}">${l.mode}</span>
+                   </div>
+                   <div class="listing-mods">${l.mods}</div>
+                   ${item.openSocketCredit && l.socketNote
+                     ? `<span class="socket-note">${ICONS.socket}<span>${l.socketNote}</span></span>`
+                     : ""}
+                 </div>
+
+                 <div class="listing-price num">
+                   <strong>${fmtPriceShort(l.priceEx)}</strong>
+                   <span>${fmtPriceAlt(l.priceEx)}</span>
+                 </div>
+
+                 <div class="listing-impact num">
+                   ${l.dpsGain ? `<div class="gain-line">+${fmtNum(l.dpsGain)} DPS</div>` : ""}
+                   ${l.ehpGain ? `<div class="gain-line">+${fmtNum(l.ehpGain)} EHP</div>` : ""}
+                   <div class="score-line">${item.pobVerified ? "PoB2 exact" : `Score ${l.weightedScore}`}</div>
+                 </div>
+
+                 <div class="listing-actions">
+                   <button class="btn btn-sm ${idx === 0 ? "btn-primary" : "btn-tint"}" data-buy-item="${item.id}" data-listing-id="${l.id}" ${item.bought ? "disabled" : ""}>
+                     ${item.bought ? "Bought" : "Mark Bought"}
+                   </button>
+                   <button class="btn btn-sm btn-icon" data-open-listing="${l.name}" title="Open on PoE 2 Trade" aria-label="Open ${l.name} on PoE 2 Trade">${ICONS.external}</button>
+                   <button class="btn btn-sm btn-ghost btn-icon" data-copy-whisper="${l.name}" title="Copy trade whisper" aria-label="Copy whisper for ${l.name}">${ICONS.copy}</button>
+                   <button class="btn btn-sm btn-ghost" data-copy-pob="${l.name}" title="Copy item text for desktop PoB2">PoB2</button>
+                 </div>
+               </div>
+             `).join("")}
+           </div>`}
+    `;
+  }
+
+  function renderTuneTabHtml(item) {
+    const wc = activeWatchCount();
+    const matchCount = getMatchingListings(item).length;
+    return `
+      <div class="tune-grid">
+        <div>
+          <h3 class="tune-section-title">Budget &amp; weighted-sum sliders</h3>
+
+          <div class="slider-row">
+            <div class="slider-top">
+              <span>Max budget cap</span>
+              <strong class="num" data-val="${item.id}-budgetCap">${item.budgetCap} ex (${(item.budgetCap / EX_PER_DIV).toFixed(2)} div)</strong>
+            </div>
+            <input type="range" min="15" max="500" step="5" value="${item.budgetCap}" data-slider="${item.id}" data-key="budgetCap">
+          </div>
+
+          <div class="slider-row">
+            <div class="slider-top">
+              <span>Min upgrade score (gates alerts)</span>
+              <strong class="num" data-val="${item.id}-minScore">${item.minScore}</strong>
+            </div>
+            <input type="range" min="0" max="80" step="2" value="${item.minScore}" data-slider="${item.id}" data-key="minScore">
+          </div>
+
+          <div class="slider-row">
+            <div class="slider-top">
+              <span>Resist &amp; utility weight</span>
+              <strong class="num" data-val="${item.id}-res">${item.weights.res.toFixed(1)}×</strong>
+            </div>
+            <input type="range" min="0" max="3" step="0.1" value="${item.weights.res}" data-slider="${item.id}" data-key="res">
+          </div>
+
+          <div class="slider-row">
+            <div class="slider-top">
+              <span>Offensive weight</span>
+              <strong class="num" data-val="${item.id}-off">${item.weights.off.toFixed(1)}×</strong>
+            </div>
+            <input type="range" min="0" max="3" step="0.1" value="${item.weights.off}" data-slider="${item.id}" data-key="off">
+          </div>
+
+          <div class="slider-row">
+            <div class="slider-top">
+              <span>Defensive / EHP weight</span>
+              <strong class="num" data-val="${item.id}-def">${item.weights.def.toFixed(1)}×</strong>
+            </div>
+            <input type="range" min="0" max="3" step="0.1" value="${item.weights.def}" data-slider="${item.id}" data-key="def">
+          </div>
+
+          <div style="margin-top:12px; font-size:12px; color:var(--text-3);" data-live-match-note="${item.id}">
+            Currently matching <strong class="num" style="color:var(--text);">${matchCount}</strong> of ${item.listings.length} cached listings.
+          </div>
+        </div>
+
+        <div>
+          <h3 class="tune-section-title">Trade &amp; Live Watch settings</h3>
+
+          <div class="switch-row">
+            <div>
+              <div class="switch-label">Watch slot with Live Search</div>
+              <div class="switch-desc num">${wc} of ${state.watchCap} safe slots active · auto-pauses when bought</div>
+            </div>
+            <label class="switch">
+              <input type="checkbox" data-toggle-watch="${item.id}" ${item.watched ? "checked" : ""} ${item.bought ? "disabled" : ""}>
+              <span class="switch-track"></span>
+            </label>
+          </div>
+
+          <div class="switch-row">
+            <div>
+              <div class="switch-label">Include In-Person listings</div>
+              <div class="switch-desc">Default searches Instant Buyout (Ange) only to avoid AFK sellers</div>
+            </div>
+            <label class="switch">
+              <input type="checkbox" data-toggle-inperson="${item.id}" ${item.includeInPerson ? "checked" : ""}>
+              <span class="switch-track"></span>
+            </label>
+          </div>
+
+          <div class="switch-row">
+            <div>
+              <div class="switch-label">Credit open rune sockets</div>
+              <div class="switch-desc">Counts empty sockets toward resist or local weapon phys floors</div>
+            </div>
+            <label class="switch">
+              <input type="checkbox" data-toggle-socket="${item.id}" ${item.openSocketCredit ? "checked" : ""}>
+              <span class="switch-track"></span>
+            </label>
+          </div>
+
+          <div style="margin-top:14px; display:flex; gap:8px; flex-wrap:wrap;">
+            <button class="btn btn-sm" data-open-trade="${item.id}">${ICONS.external}<span>Edit query on Trade2</span></button>
+            <button class="btn btn-sm btn-ghost" data-detail-tab="${item.id}" data-tab="listings">View matching listings</button>
+          </div>
+        </div>
+      </div>
+    `;
+  }
+
+  function renderQueue() {
+    const vitals = computeVitals();
+    const listEl = document.getElementById("queueList");
+    const filtered = state.items.filter((i) => state.filter === "all" || i.category === state.filter);
+
+    document.getElementById("cntAll").textContent = state.items.length;
+    document.getElementById("cntGear").textContent = state.items.filter((i) => i.category === "gear").length;
+    document.getElementById("cntGems").textContent = state.items.filter((i) => i.category === "gems").length;
+    document.getElementById("cntAnoint").textContent = state.items.filter((i) => i.category === "anoint").length;
+    document.getElementById("cntPassives").textContent = state.items.filter((i) => i.category === "passives").length;
+
+    listEl.innerHTML = filtered.map((item) => {
+      const expanded = state.expandedId === item.id;
+      const matches = item.listings ? getMatchingListings(item) : [];
+      const cheapestEx = item.bought && typeof item.boughtPriceEx === "number"
+        ? item.boughtPriceEx
+        : (item.listings && matches.length > 0 ? Math.min(...matches.map((m) => m.priceEx)) : item.estEx);
+
+      const costPrimary = item.goldCost ? item.goldCost : fmtPriceShort(cheapestEx);
+      const costSub = item.bought ? "bought" : (item.goldCost ? "0 ex" : (item.nonGear ? "poe.ninja" : fmtPriceAlt(cheapestEx)));
+
+      const gainParts = [];
+      if (item.dpsPct !== 0) gainParts.push(`${item.dpsPct > 0 ? "+" : ""}${item.dpsPct}% DPS`);
+      if (item.ehpPct > 0) gainParts.push(`+${item.ehpPct}% EHP`);
+      const gainPrimary = gainParts[0] || "Utility";
+      const gainSub = gainParts[1] ? gainParts[1] : (item.goldCost ? "Free respec" : `${item.scorePer10Ex.toFixed(1)} / 10ex`);
+
+      const rowTag = item.bought
+        ? `<span class="tag tag-ok">Bought</span>`
+        : item.badge
+          ? `<span class="tag ${item.badgeTone === "bad" ? "tag-bad" : item.badgeTone === "warn" ? "tag-warn" : ""}">${item.badge}</span>`
+          : "";
+
+      const statusCol = item.bought
+        ? `<span class="tag tag-ok">${ICONS.check} Done</span>`
+        : item.watched
+          ? `<span class="watch-indicator"><span class="live-dot"></span>Watching</span>`
+          : `<span class="watch-indicator off">${item.nonGear ? "Currency" : "Watch off"}</span>`;
+
+      let detailHtml = "";
+      if (item.nonGear) {
+        detailHtml = `
+          <div class="nongear-detail">
+            <div style="flex:1; min-width:240px;">
+              <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+                <strong style="font-size:13.5px;">Steps to apply</strong>
+                <span class="tag">${item.nonGear.source}</span>
+              </div>
+              <ol class="step-list">
+                ${item.nonGear.steps.map((s) => `<li>${s}</li>`).join("")}
+              </ol>
+            </div>
+            <div style="display:flex; flex-direction:column; align-items:flex-end; gap:8px;">
+              <div class="num" style="font-size:15px; font-weight:600;">${costPrimary}</div>
+              <button class="btn btn-primary" data-mark-nongear="${item.id}" ${item.bought ? "disabled" : ""}>
+                ${item.bought ? "Applied locally" : "Mark Applied"}
+              </button>
+            </div>
+          </div>
+        `;
+      } else {
+        detailHtml = `
+          <div class="detail-header">
+            <div class="detail-tabs" role="tablist">
+              <button class="detail-tab ${item.activeTab === "listings" ? "active" : ""}" role="tab" aria-selected="${item.activeTab === "listings"}" data-detail-tab="${item.id}" data-tab="listings">
+                <span>Best Acceptable Listings</span>
+                <span class="count-chip num" data-match-badge="${item.id}">${matches.length}</span>
+              </button>
+              <button class="detail-tab ${item.activeTab === "tune" ? "active" : ""}" role="tab" aria-selected="${item.activeTab === "tune"}" data-detail-tab="${item.id}" data-tab="tune">
+                <span>Tune Filters &amp; Watch</span>
+                <span style="font-size:11.5px; color:var(--text-3);" class="num" data-cap-badge="${item.id}">≤ ${item.budgetCap} ex</span>
+              </button>
+            </div>
+            <div class="detail-head-actions">
+              <button class="btn btn-sm btn-ghost" data-quick-watch="${item.id}" ${item.bought ? "disabled" : ""}>
+                <span class="live-dot ${item.watched ? "" : "muted"}"></span>
+                <span>${item.watched ? "Pause watch" : "Watch slot"}</span>
+              </button>
+              <button class="btn btn-sm" data-open-trade="${item.id}">${ICONS.external}<span>Open on Trade2</span></button>
+            </div>
+          </div>
+          <div class="detail-body" data-detail-body="${item.id}">
+            ${item.activeTab === "listings" ? renderListingsTabHtml(item, vitals) : renderTuneTabHtml(item)}
+          </div>
+        `;
+      }
+
+      return `
+        <article class="queue-item ${expanded ? "expanded" : ""} ${item.bought ? "completed" : ""}">
+          <button class="queue-row" type="button" aria-expanded="${expanded}" data-toggle-row="${item.id}">
+            <span class="row-rank num">${item.bought ? ICONS.check : item.rank}</span>
+            <div class="row-main">
+              <div class="row-title-line">
+                <span class="row-title">${item.title}</span>
+                ${rowTag}
+              </div>
+              <div class="row-sub">${item.bought && item.boughtLabel ? item.boughtLabel : item.summary}</div>
+            </div>
+            <div class="row-metric num">
+              <div class="row-metric-primary">${costPrimary}</div>
+              <div class="row-metric-sub">${costSub}</div>
+            </div>
+            <div class="row-metric num">
+              <div class="row-metric-primary ${item.dpsPct > 0 || item.ehpPct > 0 ? "gain" : ""}">${gainPrimary}</div>
+              <div class="row-metric-sub">${gainSub}</div>
+            </div>
+            <div class="row-status">${statusCol}</div>
+            ${ICONS.chevron}
+          </button>
+          <div class="queue-detail">${detailHtml}</div>
+        </article>
+      `;
+    }).join("");
+  }
+
+  function renderAlerts() {
+    const feed = document.getElementById("alertsFeed");
+    const count = state.alerts.length;
+    document.getElementById("headerAlertCount").textContent = count;
+    document.getElementById("drawerAlertCount").textContent = count;
+
+    if (count === 0) {
+      feed.innerHTML = `
+        <div class="empty-state" style="margin-top:8px;">
+          <p>No active alerts right now. Live Search watches notify here and via Discord when a match beats your price cap and score.</p>
+        </div>
+      `;
+      return;
+    }
+
+    feed.innerHTML = state.alerts.map((a) => `
+      <div class="alert-card ${a.fresh ? "fresh" : ""} ${!a.discordSent ? "gated" : ""}">
+        <div class="alert-top">
+          <div>
+            <div class="alert-slot">${a.slotName}</div>
+            <div class="alert-name">${a.itemName}</div>
+          </div>
+          <span class="alert-age num">${a.age}</span>
+        </div>
+
+        <div class="alert-mods">${a.mods}</div>
+
+        <div class="alert-numbers num">
+          <span><strong style="color:var(--text);">${a.priceEx} ex</strong> <span style="color:var(--text-3);">≤ ${a.capEx}</span></span>
+          <span style="color:var(--ok); font-weight:600;">${a.gainLabel}</span>
+        </div>
+
+        <div class="alert-meta-row">
+          <span class="tag tag-ok">${a.mode}</span>
+          ${a.discordSent
+            ? `<button class="inline-link" style="font-size:11.5px;" data-toggle-embed="${a.id}">${a.showEmbed ? "Hide Discord embed" : "Discord sent"}</button>`
+            : `<span class="tag tag-warn">Held in app</span>`}
+        </div>
+
+        ${a.gatedReason ? `<div style="font-size:11.5px; color:var(--warn); margin:-4px 0 9px;">${a.gatedReason}</div>` : ""}
+
+        ${a.showEmbed ? `
+          <div class="discord-preview">
+            <strong>Discord · #poe2-trade-alerts</strong><br>
+            <strong>[${a.slotName}] ${a.itemName}</strong> — ${a.priceEx} ex (${(a.priceEx / EX_PER_DIV).toFixed(2)} div)<br>
+            ${a.gainLabel} · ${a.mode}<br>
+            <span class="mono" style="color:var(--text-3);">pathofexile.com/trade2/search/DawnOfTheHunt/x9K2pL</span>
+          </div>
+        ` : ""}
+
+        <div class="alert-actions">
+          <button class="btn btn-sm btn-tint" data-alert-buy="${a.id}" style="flex:1;" ${state.items.find((x) => x.id === a.slotId)?.bought ? "disabled" : ""}>${state.items.find((x) => x.id === a.slotId)?.bought ? "Slot Bought" : "Mark Bought"}</button>
+          <button class="btn btn-sm btn-icon" data-open-listing="${a.itemName}" title="Open on Trade2" aria-label="Open ${a.itemName} on Trade2">${ICONS.external}</button>
+          <button class="btn btn-sm btn-ghost btn-icon" data-copy-whisper="${a.itemName}" title="Copy whisper" aria-label="Copy whisper for ${a.itemName}">${ICONS.copy}</button>
+          <button class="btn btn-sm btn-ghost btn-icon" data-alert-dismiss="${a.id}" aria-label="Dismiss alert">${ICONS.x}</button>
+        </div>
+      </div>
+    `).join("");
+  }
+
+  function renderDrawerState() {
+    const drawer = document.getElementById("alertsDrawer");
+    const backdrop = document.getElementById("drawerBackdrop");
+    const btn = document.getElementById("toggleDrawerBtn");
+    drawer.classList.toggle("closed", !state.drawerOpen);
+    backdrop.classList.toggle("open", state.drawerOpen && window.innerWidth <= 1180);
+    btn.classList.toggle("active", state.drawerOpen);
+    btn.setAttribute("aria-expanded", String(state.drawerOpen));
+  }
+
+  function renderPresetJson() {
+    const preset = {
+      schema: "poe2planner.guide-preset.v1",
+      secretsIncluded: false,
+      targetBuild: {
+        name: "Peuget2 Immortal Whirling Blades",
+        ascendancy: "Shadow (Infiltrator)",
+        pob2Source: "poe.ninja/poe2/pob/31d08",
+        guideNotes: "Mobalytics Immortal Version — equip Spirit Chest + Str/Spirit Amulet + Recoup Jewel together"
+      },
+      milestoneBundles: [
+        {
+          id: "immortal-defensive-swap",
+          minSpirit: 160,
+          slots: ["Body Armour", "Amulet", "Emerald Jewel"]
+        }
+      ],
+      slotWeights: Object.fromEntries(
+        state.items.filter((i) => i.weights).map((i) => [
+          i.slot,
+          { budgetCapEx: i.budgetCap, minScore: i.minScore, ...i.weights }
+        ])
+      )
+    };
+    document.getElementById("presetJsonPreview").textContent = JSON.stringify(preset, null, 2);
+  }
+
+  function renderWizardStep() {
+    const step = state.wizardStep;
+    document.querySelectorAll("[data-wstep]").forEach((btn) => {
+      const n = Number(btn.dataset.wstep);
+      btn.classList.toggle("active", n === step);
+      btn.classList.toggle("done", n < step);
+      const badge = btn.querySelector("[data-step-num]");
+      if (badge) badge.innerHTML = n < step ? ICONS.check : String(n);
+    });
+    document.querySelectorAll("[data-wpane]").forEach((p) => {
+      p.style.display = Number(p.dataset.wpane) === step ? "block" : "none";
+    });
+    document.getElementById("wizBackBtn").disabled = step === 1;
+    document.getElementById("wizNextBtn").textContent = step === 3 ? "Save & Finish" : "Next";
+
+    if (step === 3) {
+      const league = document.getElementById("leagueSelect").value;
+      const hasSess = Boolean(document.getElementById("poesessidInput").value.trim());
+      const hasDiscord = Boolean(document.getElementById("discordInput").value.trim());
+      document.getElementById("wizardSummary").innerHTML = `
+        <div class="summary-item"><span>Active League</span><strong>${league}</strong></div>
+        <div class="summary-item"><span>Secret Storage</span><strong style="color:var(--ok);">OS safeStorage encrypted</strong></div>
+        <div class="summary-item"><span>Live Search (POESESSID)</span><strong style="color:${hasSess ? "var(--ok)" : "var(--text-2)"};">${hasSess ? "Configured (read-only WS)" : "Skipped (on-demand only)"}</strong></div>
+        <div class="summary-item"><span>Discord Alerts</span><strong style="color:${hasDiscord ? "var(--ok)" : "var(--text-2)"};">${hasDiscord ? "Webhook ready (gated)" : "Skipped (in-app only)"}</strong></div>
+      `;
+    }
+  }
+
+  function setSyncTab(tab) {
+    state.syncTab = tab;
+    document.querySelectorAll("[data-synctab]").forEach((b) => {
+      b.classList.toggle("active", b.dataset.synctab === tab);
+    });
+    document.querySelectorAll("[data-syncpane]").forEach((p) => {
+      p.style.display = p.dataset.syncpane === tab ? "block" : "none";
+    });
+    const submit = document.getElementById("syncSubmitBtn");
+    const hint = document.getElementById("syncFootHint");
+    if (tab === "snapshot") {
+      submit.textContent = "Import Snapshot";
+      hint.textContent = "Reconciles optimistic buys into baseline";
+    } else if (tab === "paste") {
+      submit.textContent = "Equip Locally & Recalculate";
+      hint.textContent = "Marks build Unverified until next PoB2 sync";
+    } else {
+      submit.textContent = "Save Target Notes";
+      hint.textContent = "Included when exporting a Guide Preset";
+    }
+  }
+
+  function renderAll() {
+    renderVitals();
+    renderMilestone();
+    renderQueue();
+    renderAlerts();
+    renderDrawerState();
+  }
+
+  function markBoughtSlot(slotId, label, effects, priceEx) {
+    const item = state.items.find((i) => i.id === slotId);
+    if (!item || item.bought) return;
+    item.bought = true;
+    item.boughtLabel = `Equipped locally: ${label}`;
+    if (typeof priceEx === "number") item.boughtPriceEx = priceEx;
+    const wasWatched = item.watched;
+    item.watched = false;
+    state.localChanges.push({ slotId, label, effects });
+    renderAll();
+    showToast(
+      wasWatched
+        ? `Marked ${item.slot} bought · Deficits recalculated · Live Watch auto-paused`
+        : `Marked ${item.slot} applied · Cross-slot deficits recalculated`
+    );
+  }
+
+  function toggleWatch(slotId, nextVal) {
+    const item = state.items.find((i) => i.id === slotId);
+    if (!item || item.bought) return;
+    const target = typeof nextVal === "boolean" ? nextVal : !item.watched;
+    if (target && activeWatchCount() >= state.watchCap) {
+      showToast(`Watch cap reached (${state.watchCap}/${state.watchCap}). Pause a slot or raise the cap in Alerts.`);
+      renderAll();
+      return;
+    }
+    item.watched = target;
+    renderAll();
+    showToast(item.watched ? `Live Search enabled for ${item.slot}` : `Live Search paused for ${item.slot}`);
+  }
+
+  // Click delegation
+  document.addEventListener("click", (e) => {
+    const closeId = e.target.closest("[data-close]")?.dataset.close;
+    if (closeId) {
+      document.getElementById(closeId).classList.remove("open");
+      return;
+    }
+
+    // Close modal on backdrop click
+    if (e.target.classList.contains("modal-backdrop")) {
+      e.target.classList.remove("open");
+      return;
+    }
+
+    const rowToggle = e.target.closest("[data-toggle-row]");
+    if (rowToggle) {
+      const id = rowToggle.dataset.toggleRow;
+      state.expandedId = state.expandedId === id ? null : id;
+      renderQueue();
+      return;
+    }
+
+    const detailTab = e.target.closest("[data-detail-tab]");
+    if (detailTab) {
+      const item = state.items.find((i) => i.id === detailTab.dataset.detailTab);
+      if (item) {
+        item.activeTab = detailTab.dataset.tab;
+        renderQueue();
+      }
+      return;
+    }
+
+    const filterBtn = e.target.closest("[data-filter]");
+    if (filterBtn) {
+      state.filter = filterBtn.dataset.filter;
+      document.querySelectorAll("[data-filter]").forEach((b) => {
+        const active = b === filterBtn;
+        b.classList.toggle("active", active);
+        b.setAttribute("aria-selected", String(active));
+      });
+      renderQueue();
+      return;
+    }
+
+    const jumpBtn = e.target.closest("[data-jump-slot]");
+    if (jumpBtn) {
+      state.filter = "all";
+      state.expandedId = jumpBtn.dataset.jumpSlot;
+      document.querySelectorAll("[data-filter]").forEach((b) => {
+        const active = b.dataset.filter === "all";
+        b.classList.toggle("active", active);
+        b.setAttribute("aria-selected", String(active));
+      });
+      renderQueue();
+      return;
+    }
+
+    const quickWatch = e.target.closest("[data-quick-watch]");
+    if (quickWatch) {
+      toggleWatch(quickWatch.dataset.quickWatch);
+      return;
+    }
+
+    const buyBtn = e.target.closest("[data-buy-item]");
+    if (buyBtn) {
+      const item = state.items.find((i) => i.id === buyBtn.dataset.buyItem);
+      const listing = item?.listings.find((l) => l.id === buyBtn.dataset.listingId);
+      if (item && listing) {
+        markBoughtSlot(item.id, `${listing.name} (${listing.priceEx} ex)`, listing.effects, listing.priceEx);
+      }
+      return;
+    }
+
+    const nonGearBtn = e.target.closest("[data-mark-nongear]");
+    if (nonGearBtn) {
+      const item = state.items.find((i) => i.id === nonGearBtn.dataset.markNongear);
+      if (item && item.nonGear) {
+        markBoughtSlot(item.id, item.slot, item.nonGear.effects, item.estEx);
+      }
+      return;
+    }
+
+    const verifyBtn = e.target.closest("[data-verify-pob]");
+    if (verifyBtn) {
+      const item = state.items.find((i) => i.id === verifyBtn.dataset.verifyPob);
+      if (item) {
+        item.pobVerified = true;
+        renderQueue();
+        showToast(`Headless PoB2 verified exact DPS and EHP deltas for ${item.slot}`);
+      }
+      return;
+    }
+
+    const raiseBudget = e.target.closest("[data-raise-budget]");
+    if (raiseBudget) {
+      const item = state.items.find((i) => i.id === raiseBudget.dataset.raiseBudget);
+      if (item) {
+        item.budgetCap = Math.min(500, item.budgetCap + 100);
+        item.minScore = 0;
+        renderQueue();
+        showToast(`Raised ${item.slot} budget cap to ${item.budgetCap} ex`);
+      }
+      return;
+    }
+
+    const enableInPerson = e.target.closest("[data-enable-inperson]");
+    if (enableInPerson) {
+      const item = state.items.find((i) => i.id === enableInPerson.dataset.enableInperson);
+      if (item) {
+        item.includeInPerson = true;
+        renderQueue();
+      }
+      return;
+    }
+
+    const openTrade = e.target.closest("[data-open-trade]");
+    if (openTrade) {
+      const item = state.items.find((i) => i.id === openTrade.dataset.openTrade);
+      showToast(`Opened Trade2 weighted query for ${item.slot} (cap ${item.budgetCap} ex)`);
+      return;
+    }
+
+    const openListing = e.target.closest("[data-open-listing]");
+    if (openListing) {
+      showToast(`Opened "${openListing.dataset.openListing}" on PoE 2 Trade`);
+      return;
+    }
+
+    const copyWhisper = e.target.closest("[data-copy-whisper]");
+    if (copyWhisper) {
+      showToast(`Copied trade whisper for "${copyWhisper.dataset.copyWhisper}"`);
+      return;
+    }
+
+    const copyPob = e.target.closest("[data-copy-pob]");
+    if (copyPob) {
+      showToast(`Copied "${copyPob.dataset.copyPob}" for desktop PoB2 paste`);
+      return;
+    }
+
+    const embedBtn = e.target.closest("[data-toggle-embed]");
+    if (embedBtn) {
+      const al = state.alerts.find((a) => a.id === embedBtn.dataset.toggleEmbed);
+      if (al) { al.showEmbed = !al.showEmbed; renderAlerts(); }
+      return;
+    }
+
+    const alertBuy = e.target.closest("[data-alert-buy]");
+    if (alertBuy) {
+      const al = state.alerts.find((a) => a.id === alertBuy.dataset.alertBuy);
+      if (al) {
+        markBoughtSlot(al.slotId, `${al.itemName} (${al.priceEx} ex)`, al.effects, al.priceEx);
+        state.alerts = state.alerts.filter((x) => x.id !== al.id);
+        renderAlerts();
+      }
+      return;
+    }
+
+    const alertDismiss = e.target.closest("[data-alert-dismiss]");
+    if (alertDismiss) {
+      state.alerts = state.alerts.filter((x) => x.id !== alertDismiss.dataset.alertDismiss);
+      renderAlerts();
+      return;
+    }
+
+    const wstep = e.target.closest("[data-wstep]");
+    if (wstep) {
+      state.wizardStep = Number(wstep.dataset.wstep);
+      renderWizardStep();
+      return;
+    }
+
+    const syncTab = e.target.closest("[data-synctab]");
+    if (syncTab) {
+      setSyncTab(syncTab.dataset.synctab);
+    }
+  });
+
+  // Smooth live slider updates without destroying focus
+  document.addEventListener("input", (e) => {
+    const sl = e.target.closest("[data-slider]");
+    if (!sl) return;
+    const item = state.items.find((i) => i.id === sl.dataset.slider);
+    if (!item) return;
+    const key = sl.dataset.key;
+    const val = Number(sl.value);
+    const labelEl = document.querySelector(`[data-val="${item.id}-${key}"]`);
+
+    if (key === "budgetCap") {
+      item.budgetCap = val;
+      if (labelEl) labelEl.textContent = `${val} ex (${(val / EX_PER_DIV).toFixed(2)} div)`;
+      const capBadge = document.querySelector(`[data-cap-badge="${item.id}"]`);
+      if (capBadge) capBadge.textContent = `≤ ${val} ex`;
+    } else if (key === "minScore") {
+      item.minScore = val;
+      if (labelEl) labelEl.textContent = String(val);
+    } else {
+      item.weights[key] = val;
+      if (labelEl) labelEl.textContent = `${val.toFixed(1)}×`;
+    }
+
+    const count = getMatchingListings(item).length;
+    const matchBadge = document.querySelector(`[data-match-badge="${item.id}"]`);
+    if (matchBadge) matchBadge.textContent = String(count);
+    const liveNote = document.querySelector(`[data-live-match-note="${item.id}"]`);
+    if (liveNote) {
+      liveNote.innerHTML = `Currently matching <strong class="num" style="color:var(--text);">${count}</strong> of ${item.listings.length} cached listings.`;
+    }
+  });
+
+  // Checkbox / switch handlers
+  document.addEventListener("change", (e) => {
+    const inP = e.target.closest("[data-toggle-inperson]");
+    if (inP) {
+      const item = state.items.find((i) => i.id === inP.dataset.toggleInperson);
+      if (item) { item.includeInPerson = inP.checked; renderQueue(); }
+      return;
+    }
+    const sock = e.target.closest("[data-toggle-socket]");
+    if (sock) {
+      const item = state.items.find((i) => i.id === sock.dataset.toggleSocket);
+      if (item) { item.openSocketCredit = sock.checked; renderQueue(); }
+      return;
+    }
+    const watch = e.target.closest("[data-toggle-watch]");
+    if (watch) {
+      toggleWatch(watch.dataset.toggleWatch, watch.checked);
+    }
+  });
+
+  // Header & Drawer controls
+  document.getElementById("profileSelect").addEventListener("change", (e) => {
+    state.profileKey = e.target.value;
+    state.localChanges = [];
+    state.items = createInitialItems();
+    state.expandedId = "ring2";
+    renderAll();
+    showToast(`Switched profile to ${PROFILES[state.profileKey].name}`);
+  });
+
+  function setDrawer(open) {
+    state.drawerOpen = open;
+    renderDrawerState();
+  }
+  document.getElementById("toggleDrawerBtn").addEventListener("click", () => setDrawer(!state.drawerOpen));
+  document.getElementById("closeDrawerBtn").addEventListener("click", () => setDrawer(false));
+  document.getElementById("drawerBackdrop").addEventListener("click", () => setDrawer(false));
+
+  let lastWide = window.innerWidth >= 1180;
+  window.addEventListener("resize", () => {
+    const isWide = window.innerWidth >= 1180;
+    if (lastWide && !isWide && state.drawerOpen) {
+      state.drawerOpen = false;
+    }
+    lastWide = isWide;
+    renderDrawerState();
+  });
+
+  document.getElementById("watchCapSelect").addEventListener("change", (e) => {
+    state.watchCap = Number(e.target.value);
+    renderVitals();
+    renderQueue();
+    showToast(`Concurrent watch cap set to ${state.watchCap} slots`);
+  });
+
+  let simCount = 1;
+  document.getElementById("simulateHitBtn").addEventListener("click", () => {
+    const chime = document.getElementById("chimeToggle").checked;
+    state.alerts.unshift({
+      id: `sim-${simCount++}`,
+      age: "just now",
+      slotId: "weapon",
+      slotName: "Main Hand",
+      itemName: "Oath Fang · Piercing Dagger",
+      mods: "362 pDPS · +20% Attack Speed · +3.6% Base Crit · 2 open sockets",
+      priceEx: 295,
+      capEx: 420,
+      gainLabel: "+28.9% DPS",
+      mode: "Instant Buyout",
+      discordSent: true,
+      gatedReason: null,
+      fresh: true,
+      showEmbed: true,
+      effects: { dps: 41200, ehp: 0 }
+    });
+    renderAlerts();
+    showToast(chime ? "New live hit (chime played) · Discord embed sent" : "New live hit (muted) · Discord embed sent");
+  });
+
+  // Unverified banner controls
+  document.getElementById("revertLocalBtn").addEventListener("click", () => {
+    state.localChanges = [];
+    state.items = createInitialItems();
+    renderAll();
+    showToast("Reverted local changes back to last PoB2 Snapshot");
+  });
+  document.getElementById("reconcileBtn").addEventListener("click", () => {
+    setSyncTab("snapshot");
+    document.getElementById("syncModal").classList.add("open");
+  });
+
+  // Modal triggers
+  document.getElementById("openSyncBtn").addEventListener("click", () => {
+    setSyncTab("snapshot");
+    document.getElementById("syncModal").classList.add("open");
+  });
+  document.getElementById("openPasteBtn").addEventListener("click", () => {
+    setSyncTab("paste");
+    document.getElementById("syncModal").classList.add("open");
+  });
+  document.getElementById("openNotesBtn").addEventListener("click", () => {
+    setSyncTab("target");
+    document.getElementById("syncModal").classList.add("open");
+  });
+  document.getElementById("openPresetBtn").addEventListener("click", () => {
+    renderPresetJson();
+    document.getElementById("presetModal").classList.add("open");
+  });
+  document.getElementById("openWizardBtn").addEventListener("click", () => {
+    state.wizardStep = 1;
+    renderWizardStep();
+    document.getElementById("wizardModal").classList.add("open");
+  });
+
+  // Sync modal submit
+  document.getElementById("syncSubmitBtn").addEventListener("click", () => {
+    document.getElementById("syncModal").classList.remove("open");
+    if (state.syncTab === "snapshot") {
+      const prof = PROFILES[state.profileKey];
+      const v = computeVitals();
+      prof.baseVitals.dps = v.dps;
+      prof.baseVitals.ehp = v.ehp;
+      prof.baseVitals.res = { ...v.res };
+      prof.baseVitals.attrs = { ...v.attrs };
+      prof.baseVitals.spirit = v.spirit;
+      prof.snapshotAge = "Snapshot just now";
+      state.localChanges = [];
+      renderAll();
+      showToast("Imported PoB2 Snapshot · Local changes reconciled");
+    } else if (state.syncTab === "paste") {
+      markBoughtSlot("ring2", "Bramble Coil (pasted)", { dps: 5900, ehp: 4510, fire: 50, str: 18, chaos: 19 });
+    } else {
+      showToast("Saved Target Build and Milestone Bundle notes");
+    }
+  });
+
+  // Preset modal actions
+  document.getElementById("copyPresetBtn").addEventListener("click", () => {
+    showToast("Copied secret-free Guide Preset JSON to clipboard");
+  });
+  document.getElementById("importPresetBtn").addEventListener("click", () => {
+    document.getElementById("presetModal").classList.remove("open");
+    showToast("Imported Guide Preset · Personal tokens and Snapshots untouched");
+  });
+
+  // Setup Wizard controls
+  document.getElementById("wizBackBtn").addEventListener("click", () => {
+    if (state.wizardStep > 1) { state.wizardStep--; renderWizardStep(); }
+  });
+  document.getElementById("wizNextBtn").addEventListener("click", () => {
+    if (state.wizardStep < 3) {
+      state.wizardStep++;
+      renderWizardStep();
+    } else {
+      const hasDiscord = Boolean(document.getElementById("discordInput").value.trim());
+      document.getElementById("drawerDiscordStatus").textContent = hasDiscord
+        ? "Discord webhook gated"
+        : "Discord alerts off";
+      document.getElementById("wizardModal").classList.remove("open");
+      showToast("Setup saved · Optional credentials encrypted in OS safeStorage");
+    }
+  });
+
+  document.getElementById("toggleSessVis").addEventListener("click", () => {
+    const inp = document.getElementById("poesessidInput");
+    inp.type = inp.type === "password" ? "text" : "password";
+    document.getElementById("toggleSessVis").textContent = inp.type === "password" ? "Show" : "Hide";
+  });
+  document.getElementById("toggleDiscordVis").addEventListener("click", () => {
+    const inp = document.getElementById("discordInput");
+    inp.type = inp.type === "password" ? "text" : "password";
+    document.getElementById("toggleDiscordVis").textContent = inp.type === "password" ? "Show" : "Hide";
+  });
+
+  document.getElementById("testPobBtn").addEventListener("click", () => {
+    const el = document.getElementById("pobStatus");
+    el.className = "field-hint ok";
+    el.textContent = "Verified · HeadlessWrapper.lua responded in 140ms (LuaJIT 2.1).";
+    showToast("Headless PoB2 verifier check passed");
+  });
+
+  document.getElementById("testSessBtn").addEventListener("click", () => {
+    const val = document.getElementById("poesessidInput").value.trim();
+    const el = document.getElementById("sessStatus");
+    if (!val) {
+      el.className = "field-hint warn";
+      el.textContent = "Skipped · On-demand Trade2 search works; Live Search WebSockets disabled.";
+    } else {
+      el.className = "field-hint ok";
+      el.textContent = "Verified · Read-only Trade2 Live Search handshake succeeded.";
+      showToast("POESESSID connection verified");
+    }
+  });
+
+  document.getElementById("testDiscordBtn").addEventListener("click", () => {
+    const val = document.getElementById("discordInput").value.trim();
+    const el = document.getElementById("discordStatus");
+    if (!val) {
+      el.className = "field-hint warn";
+      el.textContent = "Skipped · Alerts will stay inside the app drawer.";
+    } else {
+      el.className = "field-hint ok";
+      el.textContent = "Delivered · Check #poe2-trade-alerts on Discord.";
+      showToast("Sent test Discord webhook embed");
+    }
+  });
+
+  // Escape key closes open modals or mobile drawer
+  document.addEventListener("keydown", (e) => {
+    if (e.key !== "Escape") return;
+    document.querySelectorAll(".modal-backdrop.open").forEach((m) => m.classList.remove("open"));
+    if (state.drawerOpen && window.innerWidth <= 1180) setDrawer(false);
+  });
+
+  renderAll();
+})();
+</script>
+</body>
+</html>
