@@ -1,11 +1,15 @@
 import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
 import { openPlannerWorkspace, resolveUserDataDir } from "../../src/main/workspace";
+import { WORKSPACE_SCHEMA_SQL } from "../../src/main/workspace/schema";
 import {
   createAltProfilePob2Xml,
+  createDiffSnapshotPob2Xml,
   createSamplePob2Xml,
+  createTargetBuildPob2Xml,
   encodePob2ShareCode
 } from "../fixtures/pob2-xml";
 
@@ -290,5 +294,245 @@ describe("openPlannerWorkspace", () => {
 
     ws.close();
     expect(() => ws.close()).not.toThrow();
+  });
+
+  it("migrates an existing #1 user_version=0 SQLite database to v2 without losing profiles or Snapshots, and rejects newer versions", async () => {
+    const userDataDir = createTempUserDataDir();
+    const dbPath = path.join(userDataDir, "poe2planner.sqlite");
+
+    // Seed a real #1 database (user_version = 0) with 2 profiles, active selection, and 1 Snapshot.
+    const legacyDb = new DatabaseSync(dbPath);
+    legacyDb.exec(WORKSPACE_SCHEMA_SQL);
+    legacyDb
+      .prepare(
+        "INSERT INTO profiles (id, name, league, created_at, updated_at) VALUES (?, ?, ?, ?, ?)"
+      )
+      .run("p-main", "Legacy Main", "Dawn of the Hunt", "2026-12-01T00:00:00.000Z", "2026-12-01T00:00:00.000Z");
+    legacyDb
+      .prepare(
+        "INSERT INTO profiles (id, name, league, created_at, updated_at) VALUES (?, ?, ?, ?, ?)"
+      )
+      .run("p-alt", "Legacy Alt", "Standard", "2026-12-02T00:00:00.000Z", "2026-12-02T00:00:00.000Z");
+    legacyDb
+      .prepare("INSERT INTO app_state (key, value) VALUES (?, ?)")
+      .run("active_profile_id", "p-alt");
+
+    // Import one real Snapshot via workspace v1 schema directly into p-alt using a parsed fixture.
+    const tempWsDir = createTempUserDataDir();
+    const seedWs = openPlannerWorkspace({
+      userDataDir: tempWsDir,
+      clock: () => new Date("2026-12-03T00:00:00.000Z")
+    });
+    const seedId = (await seedWs.getWorkspaceState()).activeProfileId;
+    await seedWs.importSnapshot(seedId, createDiffSnapshotPob2Xml());
+    seedWs.close();
+    const seedDb = new DatabaseSync(path.join(tempWsDir, "poe2planner.sqlite"));
+    const snapRow = seedDb.prepare("SELECT * FROM snapshots LIMIT 1").get() as Record<string, unknown>;
+    seedDb.close();
+
+    legacyDb
+      .prepare(
+        `INSERT INTO snapshots (
+           id, profile_id, imported_at, raw_xml, level, class_name, ascend_class_name, dps, ehp, parsed_json
+         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      )
+      .run(
+        "snap-legacy",
+        "p-alt",
+        String(snapRow.imported_at),
+        String(snapRow.raw_xml),
+        Number(snapRow.level),
+        String(snapRow.class_name),
+        String(snapRow.ascend_class_name),
+        Number(snapRow.dps),
+        Number(snapRow.ehp),
+        String(snapRow.parsed_json)
+      );
+    legacyDb.close();
+
+    const ws = openPlannerWorkspace({
+      userDataDir,
+      clock: () => new Date("2026-12-30T01:00:00.000Z")
+    });
+    const state = await ws.getWorkspaceState();
+    expect(state.profiles.map((p) => p.name)).toEqual(["Legacy Main", "Legacy Alt"]);
+    expect(state.activeProfileId).toBe("p-alt");
+    expect(state.activeSnapshot?.id).toBe("snap-legacy");
+    expect(state.activeTargetBuild).toBeNull();
+    expect(state.milestoneBundles).toEqual([]);
+    expect(state.upgradePlan).toBeNull();
+
+    const saved = await ws.saveTargetBuild("p-alt", {
+      rawInput: createTargetBuildPob2Xml(),
+      guideUrl: "https://poe.ninja/poe2/pob/31d08",
+      guideNotes: "Equip Immortal swap together."
+    });
+    expect(saved.ok).toBe(true);
+    if (saved.ok) {
+      expect(saved.state.upgradePlan?.queue.length).toBeGreaterThan(0);
+    }
+    ws.close();
+
+    const checkDb = new DatabaseSync(dbPath);
+    const versionRow = checkDb.prepare("PRAGMA user_version").get() as { user_version: number };
+    expect(versionRow.user_version).toBe(2);
+    checkDb.close();
+
+    const futureDir = createTempUserDataDir();
+    const futureDb = new DatabaseSync(path.join(futureDir, "poe2planner.sqlite"));
+    futureDb.exec("PRAGMA user_version = 99;");
+    futureDb.close();
+    expect(() => openPlannerWorkspace({ userDataDir: futureDir })).toThrow(/schema version/i);
+  });
+
+  it("persists hybrid Target Builds, allows metadata updates without re-pasting XML, isolates profiles, and preserves prior state on invalid input", async () => {
+    const userDataDir = createTempUserDataDir();
+    let now = new Date("2026-12-30T01:00:00.000Z");
+
+    const ws1 = openPlannerWorkspace({ userDataDir, clock: () => now });
+    const initial = await ws1.getWorkspaceState();
+    const shadowId = initial.activeProfileId;
+
+    const missingXml = await ws1.saveTargetBuild(shadowId, {
+      guideUrl: "https://poe.ninja/poe2/pob/31d08",
+      guideNotes: "No build yet"
+    });
+    expect(missingXml.ok).toBe(false);
+    if (!missingXml.ok) expect(missingXml.error.code).toBe("EMPTY_INPUT");
+
+    await ws1.importSnapshot(shadowId, createDiffSnapshotPob2Xml());
+    const saved = await ws1.saveTargetBuild(shadowId, {
+      rawInput: encodePob2ShareCode(createTargetBuildPob2Xml()),
+      guideUrl: "https://poe.ninja/poe2/pob/31d08",
+      guideNotes: "Immortal Version notes"
+    });
+    expect(saved.ok).toBe(true);
+    if (!saved.ok) return;
+    expect(saved.targetBuild.title).toBe("Peuget2 Immortal Whirling Blades");
+    expect(saved.targetBuild.guideUrl).toBe("https://poe.ninja/poe2/pob/31d08");
+    expect(saved.state.upgradePlan).not.toBeNull();
+
+    // Update guide URL and notes without re-pasting PoB2 XML
+    now = new Date("2026-12-30T01:10:00.000Z");
+    const updated = await ws1.saveTargetBuild(shadowId, {
+      title: "Peuget2 Whirling Blades v2",
+      guideUrl: "https://mobalytics.gg/poe-2/builds/pueget2-shadow-league-starter",
+      guideNotes: "Updated Immortal notes"
+    });
+    expect(updated.ok).toBe(true);
+    if (!updated.ok) return;
+    expect(updated.targetBuild.title).toBe("Peuget2 Whirling Blades v2");
+    expect(updated.targetBuild.guideNotes).toBe("Updated Immortal notes");
+    expect(updated.state.activeTargetBuild?.updatedAt).toBe("2026-12-30T01:10:00.000Z");
+
+    // Invalid share code leaves existing Target Build intact
+    const bad = await ws1.saveTargetBuild(shadowId, {
+      rawInput: "!!!invalid-target!!!",
+      guideUrl: "https://broken.example",
+      guideNotes: "Should not save"
+    });
+    expect(bad.ok).toBe(false);
+    if (!bad.ok) expect(bad.error.code).toBe("INVALID_SHARE_CODE");
+
+    const stillSaved = await ws1.getWorkspaceState();
+    expect(stillSaved.activeTargetBuild?.title).toBe("Peuget2 Whirling Blades v2");
+    expect(stillSaved.activeTargetBuild?.guideNotes).toBe("Updated Immortal notes");
+
+    // Profile isolation
+    const withAlt = await ws1.createProfile({ name: "Alt Monk", league: "Standard" });
+    expect(withAlt.activeTargetBuild).toBeNull();
+    expect(withAlt.upgradePlan).toBeNull();
+    ws1.close();
+
+    // Persists across restart
+    const ws2 = openPlannerWorkspace({ userDataDir, clock: () => now });
+    const reopened = await ws2.selectProfile(shadowId);
+    expect(reopened.activeTargetBuild?.title).toBe("Peuget2 Whirling Blades v2");
+    expect(reopened.upgradePlan?.queue.length).toBeGreaterThan(0);
+    ws2.close();
+  });
+
+  it("supports Milestone Bundle CRUD per profile and recomputes upgradePlan automatically", async () => {
+    const userDataDir = createTempUserDataDir();
+    const ws = openPlannerWorkspace({
+      userDataDir,
+      clock: () => new Date("2026-12-30T01:00:00.000Z")
+    });
+    const profileId = (await ws.getWorkspaceState()).activeProfileId;
+
+    await ws.importSnapshot(profileId, createDiffSnapshotPob2Xml({ spirit: 130 }));
+    await ws.saveTargetBuild(profileId, {
+      rawInput: createTargetBuildPob2Xml(),
+      guideUrl: "https://poe.ninja/poe2/pob/31d08",
+      guideNotes: "Immortal Defensive Swap"
+    });
+
+    const created = await ws.saveMilestoneBundle(profileId, {
+      name: "Immortal Defensive Swap",
+      notes: "Equip all three together at 160 Spirit.",
+      prerequisites: { minSpirit: 160 },
+      memberKeys: ["gear:Body Armour", "gear:Amulet", "jewel:26725", "gear:Amulet"]
+    });
+    expect(created.milestoneBundles).toHaveLength(1);
+    const bundle = created.milestoneBundles[0]!;
+    expect(bundle.memberKeys).toEqual(["gear:Body Armour", "gear:Amulet", "jewel:26725"]);
+    expect(created.upgradePlan?.milestoneBundles[0]?.status).toBe("locked");
+    expect(
+      created.upgradePlan?.queue.find((item) => item.key === "gear:Body Armour")?.bundleLocked
+    ).toBe(true);
+
+    // Edit bundle prerequisite downward to unlock
+    const edited = await ws.saveMilestoneBundle(profileId, {
+      id: bundle.id,
+      name: "Immortal Defensive Swap",
+      notes: "Unlocked early",
+      prerequisites: { minSpirit: 120 },
+      memberKeys: ["gear:Body Armour", "gear:Amulet", "jewel:26725"]
+    });
+    expect(edited.upgradePlan?.milestoneBundles[0]?.status).toBe("ready");
+    expect(
+      edited.upgradePlan?.queue.find((item) => item.key === "gear:Body Armour")?.bundleLocked
+    ).toBe(false);
+    expect(
+      edited.upgradePlan?.queue.find((item) => item.key === "gear:Body Armour")?.priorityTier
+    ).toBe("cap-fix");
+    expect(
+      edited.upgradePlan?.queue.find((item) => item.key === "jewel:26725")?.priorityTier
+    ).toBe("milestone-ready");
+
+    // Validation errors
+    await expect(
+      ws.saveMilestoneBundle(profileId, {
+        name: "   ",
+        notes: "",
+        prerequisites: {},
+        memberKeys: ["gear:Body Armour"]
+      })
+    ).rejects.toThrow(/name/i);
+    await expect(
+      ws.saveMilestoneBundle(profileId, {
+        name: "Empty",
+        notes: "",
+        prerequisites: {},
+        memberKeys: []
+      })
+    ).rejects.toThrow(/piece|member/i);
+
+    ws.close();
+
+    // Persistence across restart + delete
+    const ws2 = openPlannerWorkspace({
+      userDataDir,
+      clock: () => new Date("2026-12-30T01:05:00.000Z")
+    });
+    const afterReopen = await ws2.getWorkspaceState();
+    expect(afterReopen.milestoneBundles).toHaveLength(1);
+    const afterDelete = await ws2.deleteMilestoneBundle(profileId, bundle.id);
+    expect(afterDelete.milestoneBundles).toEqual([]);
+    expect(afterDelete.upgradePlan?.milestoneBundles).toEqual([]);
+    expect(
+      afterDelete.upgradePlan?.queue.find((item) => item.key === "gear:Body Armour")?.bundleId
+    ).toBeNull();
+    ws2.close();
   });
 });

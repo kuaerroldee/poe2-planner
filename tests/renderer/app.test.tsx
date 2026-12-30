@@ -9,7 +9,9 @@ import { openPlannerWorkspace, type PlannerWorkspace } from "../../src/main/work
 import { App } from "../../src/renderer/App";
 import {
   createAltProfilePob2Xml,
+  createDiffSnapshotPob2Xml,
   createSamplePob2Xml,
+  createTargetBuildPob2Xml,
   encodePob2ShareCode
 } from "../fixtures/pob2-xml";
 
@@ -213,5 +215,168 @@ describe("App", () => {
     const stored = await ws.getWorkspaceState();
     expect(stored.snapshotHistory).toHaveLength(1);
     expect(stored.activeSnapshot?.vitals.dps).toBe(142800);
+  });
+
+  it("loads a hybrid Target Build, rejects invalid Target exports without losing saved state, and opens Guide notes from the queue header", async () => {
+    const user = userEvent.setup();
+    const now = new Date("2026-12-30T01:00:00.000Z");
+    const { ws } = createTestWorkspace(() => now);
+
+    render(<App api={ws} now={() => now} />);
+    await screen.findByText("No Snapshot yet");
+
+    await importSnapshotViaModal(user, createDiffSnapshotPob2Xml());
+    expect(await screen.findByText("Load Target Build")).toBeInTheDocument();
+
+    // Open Sync modal and switch to Target Build & Notes tab
+    await user.click(screen.getAllByRole("button", { name: "Sync PoB2" })[0]!);
+    const syncDialog = screen.getByRole("dialog", { name: "Sync PoB2 Snapshot" });
+    await user.click(within(syncDialog).getByRole("tab", { name: "Target Build & Notes" }));
+
+    const targetDialog = screen.getByRole("dialog", { name: "Target Build & Notes" });
+    const targetInput = within(targetDialog).getByLabelText("Target Build PoB2 share code or XML");
+    await user.click(targetInput);
+    await user.paste(encodePob2ShareCode(createTargetBuildPob2Xml()));
+    await user.type(
+      within(targetDialog).getByLabelText("Guide URL"),
+      "https://poe.ninja/poe2/pob/31d08"
+    );
+    await user.type(
+      within(targetDialog).getByLabelText("Progression & Milestone Bundle notes"),
+      "Equip Spirit chest + amulet + recoup jewel together at 160 Spirit."
+    );
+    await user.click(within(targetDialog).getByRole("button", { name: "Save Target Build" }));
+
+    // Upgrade Queue renders with Target metadata and Guide notes trigger
+    expect(await screen.findByRole("heading", { name: "Upgrade Queue" })).toBeInTheDocument();
+    expect(within(screen.getByRole("main")).getByText("Target: Peuget2 Immortal Whirling Blades")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Guide notes" }));
+    const notesDialog = screen.getByRole("dialog", { name: "Guide Notes" });
+    expect(notesDialog).toHaveTextContent(
+      "Equip Spirit chest + amulet + recoup jewel together at 160 Spirit."
+    );
+    expect(within(notesDialog).getByRole("link", { name: "https://poe.ninja/poe2/pob/31d08" })).toHaveAttribute(
+      "href",
+      "https://poe.ninja/poe2/pob/31d08"
+    );
+    await user.click(within(notesDialog).getByRole("button", { name: "Close" }));
+
+    // Invalid Target Build keeps saved Target intact
+    await user.click(screen.getAllByRole("button", { name: "Sync PoB2" })[0]!);
+    const reopenDialog = screen.getByRole("dialog", { name: "Sync PoB2 Snapshot" });
+    await user.click(within(reopenDialog).getByRole("tab", { name: "Target Build & Notes" }));
+    const badInput = within(reopenDialog).getByLabelText("Target Build PoB2 share code or XML");
+    await user.clear(badInput);
+    await user.click(badInput);
+    await user.paste("!!!bad-target!!!");
+    await user.click(within(reopenDialog).getByRole("button", { name: "Save Target Build" }));
+    expect(await within(reopenDialog).findByRole("alert")).toHaveTextContent(/share code/i);
+
+    const state = await ws.getWorkspaceState();
+    expect(state.activeTargetBuild?.title).toBe("Peuget2 Immortal Whirling Blades");
+  });
+
+  it("creates a Milestone Bundle that gates locked pieces below general upgrades and unlocks when a higher-Spirit Snapshot is imported", async () => {
+    const user = userEvent.setup();
+    const now = new Date("2026-12-30T01:00:00.000Z");
+    const { ws } = createTestWorkspace(() => now);
+    const profileId = (await ws.getWorkspaceState()).activeProfileId;
+
+    await ws.importSnapshot(profileId, createDiffSnapshotPob2Xml({ spirit: 130, fireResist: 75, chaosResist: 50, str: 120, reqStr: 114 }));
+    await ws.saveTargetBuild(profileId, {
+      rawInput: createTargetBuildPob2Xml(),
+      guideUrl: "https://poe.ninja/poe2/pob/31d08",
+      guideNotes: "Immortal swap notes"
+    });
+
+    render(<App api={ws} now={() => now} />);
+    await screen.findByRole("heading", { name: "Upgrade Queue" });
+
+    await user.click(screen.getByRole("button", { name: "+ Milestone Bundle" }));
+    const bundleDialog = screen.getByRole("dialog", { name: "Create Milestone Bundle" });
+    await user.type(within(bundleDialog).getByLabelText("Bundle name"), "Immortal Defensive Swap");
+    await user.type(within(bundleDialog).getByLabelText("Min Spirit"), "160");
+    await user.click(within(bundleDialog).getByLabelText(/Body Armour — Immortal Shroud/i));
+    await user.click(within(bundleDialog).getByLabelText(/Amulet — Solar Pendant/i));
+    await user.click(within(bundleDialog).getByLabelText(/Jewel \(Node 26725\)/i));
+    await user.click(within(bundleDialog).getByRole("button", { name: "Save Bundle" }));
+
+    const bundleSection = await screen.findByRole("region", { name: "Milestone Bundles" });
+    expect(within(bundleSection).getByText("Immortal Defensive Swap")).toBeInTheDocument();
+    expect(within(bundleSection).getByText(/Locked · 0\/3 ready/)).toBeInTheDocument();
+    expect(within(bundleSection).getByText(/Requires: Spirit 130\/160/)).toBeInTheDocument();
+
+    const getQueueTitles = () =>
+      screen.getAllByTestId("queue-item-title").map((el) => el.textContent ?? "");
+
+    const lockedOrder = getQueueTitles();
+    const weaponIdxLocked = lockedOrder.findIndex((t) => t.includes("Weapon 1 — Nightfall Fang"));
+    const jewelIdxLocked = lockedOrder.findIndex((t) => t.includes("Jewel (Node 26725)"));
+    expect(jewelIdxLocked).toBeGreaterThan(weaponIdxLocked);
+
+    // Import Snapshot with 160 Spirit to unlock bundle
+    await importSnapshotViaModal(
+      user,
+      createDiffSnapshotPob2Xml({ spirit: 160, spiritUnreserved: 15, fireResist: 75, chaosResist: 50, str: 120, reqStr: 114 })
+    );
+
+    expect(await within(bundleSection).findByText(/Ready · 0\/3 ready/)).toBeInTheDocument();
+    const readyOrder = getQueueTitles();
+    const weaponIdxReady = readyOrder.findIndex((t) => t.includes("Weapon 1 — Nightfall Fang"));
+    const jewelIdxReady = readyOrder.findIndex((t) => t.includes("Jewel (Node 26725)"));
+    expect(jewelIdxReady).toBeLessThan(weaponIdxReady);
+  });
+
+  it("filters Upgrade Queue by category tabs with live counts and keyboard arrows, and expands rows on click", async () => {
+    const user = userEvent.setup();
+    const now = new Date("2026-12-30T01:00:00.000Z");
+    const { ws } = createTestWorkspace(() => now);
+    const profileId = (await ws.getWorkspaceState()).activeProfileId;
+
+    await ws.importSnapshot(profileId, createDiffSnapshotPob2Xml());
+    await ws.saveTargetBuild(profileId, {
+      rawInput: createTargetBuildPob2Xml(),
+      guideUrl: "",
+      guideNotes: ""
+    });
+
+    render(<App api={ws} now={() => now} />);
+    await screen.findByRole("heading", { name: "Upgrade Queue" });
+
+    const tablist = screen.getByRole("tablist", { name: "Filter upgrades by category" });
+    const allTab = within(tablist).getByRole("tab", { name: /All/ });
+    const gemsTab = within(tablist).getByRole("tab", { name: /Gems/ });
+    const passivesTab = within(tablist).getByRole("tab", { name: /Passives/ });
+
+    const state = await ws.getWorkspaceState();
+    const counts = state.upgradePlan!.categoryCounts;
+    expect(allTab).toHaveTextContent(String(counts.all));
+    expect(gemsTab).toHaveTextContent(String(counts.gems));
+    expect(passivesTab).toHaveTextContent(String(counts.passives));
+
+    // Arrow key navigation moves selection across tabs
+    allTab.focus();
+    await user.keyboard("{ArrowRight}");
+    expect(within(tablist).getByRole("tab", { name: /Gear/ })).toHaveAttribute("aria-selected", "true");
+
+    await user.click(gemsTab);
+    expect(gemsTab).toHaveAttribute("aria-selected", "true");
+    const panel = screen.getByRole("tabpanel", { name: /Gems/ });
+    const gemTitles = within(panel)
+      .getAllByTestId("queue-item-title")
+      .map((el) => el.textContent ?? "");
+    expect(gemTitles.length).toBe(counts.gems);
+    expect(gemTitles.some((t) => t.includes("Whirling Blades"))).toBe(true);
+
+    // Click row summary to expand detailed diff breakdown
+    const linkRowTitle = within(panel).getByText(/Whirling Blades — Upgrade to 5-link/);
+    const detailsEl = linkRowTitle.closest("details")!;
+    expect(detailsEl).not.toHaveAttribute("open");
+    await user.click(linkRowTitle);
+    expect(detailsEl).toHaveAttribute("open");
+    expect(
+      within(detailsEl).getByText(/Add sockets on Whirling Blades using Greater Jeweller's Orb/)
+    ).toBeInTheDocument();
   });
 });

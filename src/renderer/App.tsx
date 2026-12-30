@@ -1,7 +1,10 @@
 import { useCallback, useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from "react";
+import type { MilestoneBundleDefinition } from "../core/pob";
 import { DEFAULT_LEAGUE } from "../shared/constants";
 import type {
   PlannerApi,
+  SaveMilestoneBundleInput,
+  SaveTargetBuildInput,
   SnapshotHistoryEntry,
   SnapshotSummary,
   WorkspaceState
@@ -14,7 +17,11 @@ import {
   formatSnapshotAge,
   type VitalDisplayEntry
 } from "./format";
+import { MilestoneBundleModal } from "./MilestoneBundleModal";
 import { ModalDialog } from "./ModalDialog";
+import { SyncModal, type SyncModalTab } from "./SyncModal";
+import { isSafeHttpUrl } from "./ui-helpers";
+import { UpgradeQueueView } from "./UpgradeQueueView";
 
 export interface AppProps {
   api: PlannerApi;
@@ -264,9 +271,13 @@ export function App({ api, now = () => new Date() }: AppProps) {
   const selectSeqRef = useRef(0);
 
   const [syncOpen, setSyncOpen] = useState(false);
-  const [syncInput, setSyncInput] = useState("");
-  const [syncError, setSyncError] = useState<string | null>(null);
-  const [syncBusy, setSyncBusy] = useState(false);
+  const [syncTab, setSyncTab] = useState<SyncModalTab>("snapshot");
+
+  const [notesOpen, setNotesOpen] = useState(false);
+  const [showSnapshotDetails, setShowSnapshotDetails] = useState(false);
+
+  const [bundleModalOpen, setBundleModalOpen] = useState(false);
+  const [editingBundle, setEditingBundle] = useState<MilestoneBundleDefinition | null>(null);
 
   const [profileOpen, setProfileOpen] = useState(false);
   const [profileName, setProfileName] = useState("");
@@ -274,9 +285,7 @@ export function App({ api, now = () => new Date() }: AppProps) {
   const [profileError, setProfileError] = useState<string | null>(null);
   const [profileBusy, setProfileBusy] = useState(false);
 
-  const syncTitleId = useId();
-  const syncInputId = useId();
-  const syncFormId = useId();
+  const notesTitleId = useId();
   const profileTitleId = useId();
   const profileNameId = useId();
   const profileLeagueId = useId();
@@ -308,14 +317,13 @@ export function App({ api, now = () => new Date() }: AppProps) {
     };
   }, []);
 
-  const openSyncModal = useCallback(() => {
-    setSyncError(null);
+  const openSyncModal = useCallback((initialTab: SyncModalTab = "snapshot") => {
+    setSyncTab(initialTab);
     setSyncOpen(true);
   }, []);
 
   const closeSyncModal = useCallback(() => {
     setSyncOpen(false);
-    setSyncError(null);
   }, []);
 
   const openProfileModal = useCallback(() => {
@@ -335,6 +343,7 @@ export function App({ api, now = () => new Date() }: AppProps) {
       const nextState = await api.selectProfile(profileId);
       if (seq === selectSeqRef.current) {
         setState(nextState);
+        setShowSnapshotDetails(false);
       }
     } catch (err: unknown) {
       if (seq === selectSeqRef.current) {
@@ -356,6 +365,7 @@ export function App({ api, now = () => new Date() }: AppProps) {
       setProfileName("");
       setProfileLeague(DEFAULT_LEAGUE);
       setProfileOpen(false);
+      setShowSnapshotDetails(false);
     } catch (err: unknown) {
       setProfileError(err instanceof Error ? err.message : "Failed to create profile.");
     } finally {
@@ -363,24 +373,44 @@ export function App({ api, now = () => new Date() }: AppProps) {
     }
   };
 
-  const handleImportSubmit = async (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
+  const handleImportSnapshot = async (
+    rawInput: string
+  ): Promise<{ ok: true } | { ok: false; message: string }> => {
+    if (!state) return { ok: false, message: "Workspace is still loading." };
+    const result = await api.importSnapshot(state.activeProfileId, rawInput);
+    if (!result.ok) {
+      return { ok: false, message: result.error.message };
+    }
+    setState(result.state);
+    return { ok: true };
+  };
+
+  const handleSaveTargetBuild = async (
+    input: SaveTargetBuildInput
+  ): Promise<{ ok: true } | { ok: false; message: string }> => {
+    if (!state) return { ok: false, message: "Workspace is still loading." };
+    const result = await api.saveTargetBuild(state.activeProfileId, input);
+    if (!result.ok) {
+      return { ok: false, message: result.error.message };
+    }
+    setState(result.state);
+    return { ok: true };
+  };
+
+  const handleSaveBundle = async (input: SaveMilestoneBundleInput): Promise<void> => {
     if (!state) return;
-    setSyncBusy(true);
-    setSyncError(null);
+    const nextState = await api.saveMilestoneBundle(state.activeProfileId, input);
+    setState(nextState);
+  };
+
+  const handleDeleteBundle = async (bundleId: string): Promise<void> => {
+    if (!state) return;
+    setActionError(null);
     try {
-      const result = await api.importSnapshot(state.activeProfileId, syncInput);
-      if (!result.ok) {
-        setSyncError(result.error.message);
-        return;
-      }
-      setState(result.state);
-      setSyncInput("");
-      setSyncOpen(false);
+      const nextState = await api.deleteMilestoneBundle(state.activeProfileId, bundleId);
+      setState(nextState);
     } catch (err: unknown) {
-      setSyncError(err instanceof Error ? err.message : "Failed to import PoB2 Snapshot.");
-    } finally {
-      setSyncBusy(false);
+      setActionError(err instanceof Error ? err.message : "Failed to remove Milestone Bundle.");
     }
   };
 
@@ -389,6 +419,8 @@ export function App({ api, now = () => new Date() }: AppProps) {
   const currentTime = now();
   const loading = state === null && !loadError;
   const snapshot = state?.activeSnapshot ?? null;
+  const targetBuild = state?.activeTargetBuild ?? null;
+  const upgradePlan = state?.upgradePlan ?? null;
 
   return (
     <div className="app-shell">
@@ -442,7 +474,7 @@ export function App({ api, now = () => new Date() }: AppProps) {
             type="button"
             className="btn btn-primary"
             disabled={loading || !state}
-            onClick={openSyncModal}
+            onClick={() => openSyncModal("snapshot")}
           >
             Sync PoB2
           </button>
@@ -474,12 +506,62 @@ export function App({ api, now = () => new Date() }: AppProps) {
             <section className="empty-state">
               <h1>Loading workspace…</h1>
             </section>
+          ) : snapshot && targetBuild && upgradePlan ? (
+            <>
+              <UpgradeQueueView
+                targetBuild={targetBuild}
+                upgradePlan={upgradePlan}
+                milestoneBundles={state?.milestoneBundles ?? []}
+                onOpenGuideNotes={() => setNotesOpen(true)}
+                onEditTarget={() => openSyncModal("target")}
+                onCreateBundle={() => {
+                  setEditingBundle(null);
+                  setBundleModalOpen(true);
+                }}
+                onEditBundle={(bundle) => {
+                  setEditingBundle(bundle);
+                  setBundleModalOpen(true);
+                }}
+                onDeleteBundle={(bundleId) => {
+                  void handleDeleteBundle(bundleId);
+                }}
+                onToggleSnapshotDetails={() => setShowSnapshotDetails((prev) => !prev)}
+                showingSnapshotDetails={showSnapshotDetails}
+              />
+              {showSnapshotDetails ? (
+                <div className="snapshot-details-divider">
+                  <SnapshotOverview
+                    snapshot={snapshot}
+                    history={state?.snapshotHistory ?? []}
+                    now={currentTime}
+                  />
+                </div>
+              ) : null}
+            </>
           ) : snapshot ? (
-            <SnapshotOverview
-              snapshot={snapshot}
-              history={state?.snapshotHistory ?? []}
-              now={currentTime}
-            />
+            <>
+              <section className="target-callout" aria-label="Target Build setup">
+                <div>
+                  <strong>No Target Build loaded</strong>
+                  <p className="target-callout-sub">
+                    Add a Target Build PoB2 export plus guide URL and notes to generate your
+                    milestone-gated Upgrade Queue.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  className="btn"
+                  onClick={() => openSyncModal("target")}
+                >
+                  Load Target Build
+                </button>
+              </section>
+              <SnapshotOverview
+                snapshot={snapshot}
+                history={state?.snapshotHistory ?? []}
+                now={currentTime}
+              />
+            </>
           ) : (
             <section className="empty-state">
               <h1>Import your PoB2 Snapshot</h1>
@@ -487,60 +569,103 @@ export function App({ api, now = () => new Date() }: AppProps) {
                 In desktop Path of Building 2, import your character via GGG OAuth, then paste the
                 share code or raw XML to track vitals and Snapshot history locally.
               </p>
-              <button type="button" className="btn btn-primary" onClick={openSyncModal}>
-                Sync PoB2
-              </button>
+              <div className="modal-actions">
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  onClick={() => openSyncModal("snapshot")}
+                >
+                  Sync PoB2
+                </button>
+                <button
+                  type="button"
+                  className="btn"
+                  onClick={() => openSyncModal("target")}
+                >
+                  Load Target Build
+                </button>
+              </div>
             </section>
           )}
         </div>
       </main>
 
-      <ModalDialog
+      <SyncModal
         open={syncOpen}
-        titleId={syncTitleId}
-        title="Sync PoB2 Snapshot"
+        initialTab={syncTab}
+        activeTargetBuild={targetBuild}
+        disabled={!state}
         onClose={closeSyncModal}
+        onImportSnapshot={handleImportSnapshot}
+        onSaveTargetBuild={handleSaveTargetBuild}
+      />
+
+      <MilestoneBundleModal
+        open={bundleModalOpen}
+        editingBundle={editingBundle}
+        availableUpgrades={upgradePlan?.queue ?? []}
+        onClose={() => {
+          setBundleModalOpen(false);
+          setEditingBundle(null);
+        }}
+        onSave={handleSaveBundle}
+      />
+
+      <ModalDialog
+        open={notesOpen}
+        titleId={notesTitleId}
+        title="Guide Notes"
+        onClose={() => setNotesOpen(false)}
         footer={
           <>
-            <span className="field-hint">Stored locally in OS AppData SQLite</span>
+            <span className="field-hint">Target: {targetBuild?.title ?? "—"}</span>
             <div className="modal-actions">
-              <button type="button" className="btn btn-ghost" onClick={closeSyncModal}>
-                Cancel
-              </button>
               <button
-                type="submit"
-                form={syncFormId}
-                className="btn btn-primary"
-                disabled={syncBusy || !state}
+                type="button"
+                className="btn btn-ghost"
+                onClick={() => {
+                  setNotesOpen(false);
+                  openSyncModal("target");
+                }}
               >
-                {syncBusy ? "Importing…" : "Import Snapshot"}
+                Edit Target
+              </button>
+              <button type="button" className="btn btn-primary" onClick={() => setNotesOpen(false)}>
+                Close
               </button>
             </div>
           </>
         }
       >
-        <form id={syncFormId} onSubmit={handleImportSubmit}>
+        {targetBuild?.guideUrl ? (
           <div className="field">
-            <label htmlFor={syncInputId}>PoB2 share code or XML</label>
-            <textarea
-              id={syncInputId}
-              className="input mono"
-              rows={5}
-              value={syncInput}
-              onChange={(event) => setSyncInput(event.target.value)}
-              placeholder="Paste URL-safe Base64 share code or <PathOfBuilding2> XML"
-              data-initial-focus=""
-            />
-            <span className="field-hint">
-              Character import uses PoB2&apos;s official GGG OAuth — no account cookies required.
-            </span>
+            <span className="notes-label">Guide URL</span>
+            {isSafeHttpUrl(targetBuild.guideUrl) ? (
+              <a
+                href={targetBuild.guideUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="guide-link mono"
+              >
+                {targetBuild.guideUrl}
+              </a>
+            ) : (
+              <span className="mono">{targetBuild.guideUrl}</span>
+            )}
           </div>
-          {syncError ? (
-            <div className="error-banner" role="alert">
-              {syncError}
-            </div>
-          ) : null}
-        </form>
+        ) : null}
+        <div className="field">
+          <span className="notes-label">Progression &amp; Milestone Bundle notes</span>
+          <p className="muted-note notes-body">
+            {targetBuild?.guideNotes || "No progression notes saved for this Target Build."}
+          </p>
+        </div>
+        {targetBuild?.notes ? (
+          <div className="field">
+            <span className="notes-label">PoB2 embedded notes</span>
+            <p className="muted-note notes-body">{targetBuild.notes}</p>
+          </div>
+        ) : null}
       </ModalDialog>
 
       <ModalDialog

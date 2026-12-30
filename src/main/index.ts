@@ -1,6 +1,6 @@
 import os from "node:os";
 import path from "node:path";
-import { app, BrowserWindow, ipcMain, session } from "electron";
+import { app, BrowserWindow, ipcMain, session, shell } from "electron";
 import { registerPlannerIpcHandlers } from "./ipc";
 import {
   openPlannerWorkspace,
@@ -16,6 +16,15 @@ let mainWindow: BrowserWindow | null = null;
 
 function getDevServerUrl(): string | undefined {
   return !app.isPackaged ? process.env.VITE_DEV_SERVER_URL : undefined;
+}
+
+function isSafeExternalUrl(rawUrl: string): boolean {
+  try {
+    const parsed = new URL(rawUrl);
+    return parsed.protocol === "https:" || parsed.protocol === "http:";
+  } catch {
+    return false;
+  }
 }
 
 function createMainWindow(): BrowserWindow {
@@ -34,7 +43,12 @@ function createMainWindow(): BrowserWindow {
     }
   });
 
-  window.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
+  window.webContents.setWindowOpenHandler(({ url }) => {
+    if (isSafeExternalUrl(url)) {
+      void shell.openExternal(url);
+    }
+    return { action: "deny" };
+  });
 
   const devServerUrl = getDevServerUrl();
   window.webContents.on("will-navigate", (event, targetUrl) => {
