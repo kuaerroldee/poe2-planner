@@ -1,5 +1,5 @@
 # Project Progress
-Last updated: 2026-12-30 02:42 UTC (2026-12-30 10:42 PHT)
+Last updated: 2026-12-30 07:20 UTC (2026-12-30 15:20 PHT)
 
 ## Goal
 
@@ -16,7 +16,7 @@ Reference docs:
 
 ## Current Status
 
-Issue `#1` is merged and closed on `main` (PR `#10`, commit `744ef74`). Issue `#2` is implemented, two-axis code-reviewed, fixed, and verified (typecheck, 5 test files / 43 tests, production build) on branch `feat/2-target-build-milestone-queue`, pushed to `origin` and ready to be gated into a PR with `/no-mistakes` locally on T3.
+Issue `#1` is merged and closed on `main` (PR `#10`, commit `744ef74`). Issue `#2` is implemented, code-reviewed, and fixed (5 test files / 47 tests) on branch `feat/2-target-build-milestone-queue`, in the `/no-mistakes` gate pipeline.
 
 ## Completed
 
@@ -35,8 +35,8 @@ Issue `#1` is merged and closed on `main` (PR `#10`, commit `744ef74`). Issue `#
   - Versioned SQLite migrations & workspace APIs: `src/main/workspace/schema.ts` (`CURRENT_SCHEMA_VERSION = 2`, `BEGIN IMMEDIATE` `runInTransaction`, `PRAGMA user_version` `0 → 1 → 2` adding `target_builds` and `milestone_bundles` while preserving `#1` profiles and Snapshots), `src/main/workspace/workspace.ts` (`saveTargetBuild` with optional PoB2 input on metadata updates, `saveMilestoneBundle`, `deleteMilestoneBundle`, live `upgradePlan` computation).
   - Shared constants, IPC, preload, safe external links: `src/shared/constants.ts` (`PREREQ_KEYS`, bounds, `isSafeHttpUrl`), `src/shared/ipc-channels.ts`, `src/shared/planner-api.ts`, `src/main/ipc.ts` (bounds & finite checks), `src/preload/index.ts`, `src/main/index.ts` (`shell.openExternal` for `http:`/`https:` only with `.catch()`).
   - Renderer UI: `src/renderer/ui-helpers.ts`, `src/renderer/SyncModal.tsx` (Snapshot + Target Build & Notes tabs with focus restoration), `src/renderer/MilestoneBundleModal.tsx` (zero-floor support, persistent editing checkboxes), `src/renderer/UpgradeQueueView.tsx` (Milestone Bundle bar with `notes` and `matched` counts, clickable truncated header Guide URL, scrollable `role="tablist"` category filters with live counts & arrow keys, expandable `<details>`/`<summary>` rows), `src/renderer/App.tsx` (pre-Snapshot Target Build callout, Target summary in Guide Notes modal, stale profile-switch guards), `src/renderer/styles.css` (WCAG AA locked-row contrast, `summary`/`a` `:focus-visible`, token cleanup).
-  - Tests (43/43 passing): `tests/fixtures/pob2-xml.ts` (paired diff fixtures), `tests/core/pob-diff.test.ts` (6), `tests/core/pob-codec.test.ts` (13), `tests/main/ipc.test.ts` (1), `tests/main/workspace.test.ts` (13, including v0→v2 migration and `user_version = 99` rejection), `tests/renderer/app.test.tsx` (10).
-  - Addressed parallel Standards (24 findings, 17 resolved) and Spec (12 findings, 10 resolved) code-review reports in a follow-up fix commit on the feature branch.
+  - Tests (5 files / 47 tests): `tests/fixtures/pob2-xml.ts` (paired diff fixtures), `tests/core/pob-diff.test.ts` (9), `tests/core/pob-codec.test.ts` (13), `tests/main/ipc.test.ts` (1), `tests/main/workspace.test.ts` (13, including v0→v2 migration and `user_version = 99` rejection), `tests/renderer/app.test.tsx` (11).
+  - Addressed parallel Standards (24 findings, 17 resolved) and Spec (12 findings, 10 resolved) code-review reports in `f6a8a57`, and fixed `/no-mistakes` review round 1 findings (unconditional `links:` `targetKeys`, weapon rune alias payload guard, post-lock summary derivation with shared `BASE_SCORES`, `handleCreateProfileSubmit` stale-switch guard, and clearing Target title on XML replacement) with regression tests in `08e9d04`.
 - **Note on `#1` label:** Issue `#1` is `CLOSED`; the leftover `ready-for-agent` label is harmless triage history (open-issue queries filter by `--state open`).
 
 ## In Progress

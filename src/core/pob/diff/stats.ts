@@ -32,7 +32,7 @@ function zeroStats(): StatContribution {
 
 function addRuneAliasContribution(line: string, stats: StatContribution): void {
   const lower = line.toLowerCase();
-  // Skip lines that already carry explicit numeric stat values (parsed above).
+  // Skip lines with explicit stat payloads (numeric stats parsed above, or payloads like "Adds N").
   if (
     lower.includes("%") ||
     /\+\d+\s+to\b/i.test(line) ||
