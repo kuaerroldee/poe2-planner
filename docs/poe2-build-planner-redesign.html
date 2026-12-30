@@ -1,0 +1,782 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Upgrade plan · PoE 2 Planner · Design preview</title>
+<style>
+@font-face {
+  font-family: Inter;
+  src: url("redesign/inter-latin.woff2") format("woff2");
+  font-weight: 400 600;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Source Serif 4";
+  src: url("redesign/source-serif-4-500-latin.woff2") format("woff2");
+  font-weight: 500;
+  font-display: swap;
+}
+:root {
+  color-scheme: dark;
+  --base: #101216;
+  --header: #14171c;
+  --panel: #1a1d23;
+  --line: #2d3139;
+  --edge: #414650;
+  --ink: #f2f0eb;
+  --body: #c3c6ce;
+  --muted: #9fa5b0;
+  --gold: #e8c48a;
+  --mint: #8dd7b4;
+  --spring: #f4d6a4;
+  --ease: cubic-bezier(.2,.75,.2,1);
+  font: 14px/1.5 Inter, "Segoe UI", sans-serif;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink);
+  background: var(--base);
+  accent-color: var(--gold);
+  caret-color: var(--gold);
+  scrollbar-color: var(--edge) var(--header);
+}
+* { box-sizing: border-box }
+body, h1, h2, h3, p, dl, dd { margin: 0 }
+h1, h2, .brand, .feature-title {
+  font: 500 2.45rem/1.16 "Source Serif 4", Georgia, serif;
+  letter-spacing: -.025em;
+  text-wrap: balance;
+}
+h2 { font-size: 1.86rem }
+h3 { font-size: 1.08rem; font-weight: 600 }
+button, select, input { font: inherit; color: inherit }
+button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 0;
+  background: none;
+  border: 0;
+  cursor: pointer;
+  font-weight: 500;
+  transition: background-color .15s, color .15s, border-color .15s;
+}
+button:disabled { color: var(--muted); cursor: default }
+b, strong { font-weight: 600 }
+:focus-visible { outline: 2px solid var(--gold); outline-offset: 3px }
+::selection { background: #e8c48a40; color: white }
+svg { display: block; flex: none }
+.icon { width: 18px; height: 18px; stroke: currentColor; stroke-width: 1.65; fill: none; stroke-linecap: round; stroke-linejoin: round }
+.line { display: flex; align-items: center; gap: 12px }
+.spread { justify-content: space-between }
+.muted, small { color: var(--muted); font-size: .93rem; font-weight: 400 }
+.positive { color: var(--mint) }
+.gold { color: var(--gold) }
+.action, .quiet {
+  padding: 0 15px;
+  min-height: 38px;
+  border-radius: 7px;
+  border: 1px solid var(--edge);
+  font-size: .95rem;
+  background: var(--header);
+}
+.quiet:hover, select:hover { border-color: #686d78; background: #20242a }
+.action {
+  min-height: 42px;
+  color: #251f16;
+  background: var(--gold);
+  font-weight: 600;
+  font-size: 1rem;
+  border-color: transparent;
+  gap: 13px;
+}
+.action:hover { background: var(--spring) }
+.text { color: var(--gold); min-height: 32px }
+.text:hover { text-decoration: underline; text-underline-offset: 4px }
+.icon-btn { width: 36px; height: 36px; border-radius: 6px; color: var(--body); position: relative }
+.icon-btn:hover { color: var(--ink); background: var(--line) }
+.bar { background: var(--header); border-bottom: 1px solid var(--line) }
+.header-inner { max-width: 1380px; margin: auto; min-height: 68px; padding: 0 4%; gap: clamp(24px,5vw,72px) }
+.brand { font-size: 1.48rem; gap: 10px; white-space: nowrap }
+.mark { width: 33px; height: 38px; color: var(--gold) }
+nav { display: flex; align-self: stretch; gap: 30px }
+nav button { color: var(--muted); position: relative }
+nav button:hover { color: var(--ink) }
+nav [aria-current] { color: var(--gold) }
+nav [aria-current]::after { content: ""; position: absolute; bottom: -1px; left: 0; right: 0; height: 2px; background: var(--gold) }
+.tools { margin-left: auto; gap: 6px }
+.tools .icon { width: 20px; height: 20px }
+.identity { margin-right: 8px; padding-right: 21px; border-right: 1px solid var(--edge); font-size: .96rem; gap: 8px }
+.unread::after { content: ""; width: 6px; height: 6px; border: 2px solid var(--header); border-radius: 50%; background: var(--gold); position: absolute; right: 5px; top: 6px }
+
+main { width: min(1016px, 90%); margin: 38px auto 26px }
+.heading { margin-bottom: 20px }
+.sync { gap: 16px }
+.mobile-context { display: none }
+.notice { color: var(--gold); padding: 0 0 18px; flex-wrap: wrap; gap: 5px 12px }
+.notice .text { color: var(--ink); text-decoration: underline; text-underline-offset: 4px }
+.feature {
+  display: grid;
+  position: relative;
+  isolation: isolate;
+  align-items: center;
+  grid-template-columns: 22% minmax(0,1fr) auto;
+  min-height: 204px;
+  padding: 26px 36px 26px 0;
+  border: 1px solid #524638;
+  border-radius: 14px;
+  overflow: hidden;
+  background: radial-gradient(ellipse 42% 150% at 9% 48%, #3a2c23 0%, #242224 39%, transparent 90%), #1b1d22;
+}
+.art {
+  position: relative;
+  display: block;
+  flex: none;
+  width: 46px;
+  aspect-ratio: 1;
+  overflow: hidden;
+  filter: drop-shadow(0 3px 3px #0005);
+}
+.art img { display: block; width: 300%; max-width: none; position: absolute; top: 0; left: 0 }
+.amulet img, .armour img { left: -100% }
+.gem img, .jewel img { left: -200% }
+.dagger img, .armour img, .jewel img { top: -100% }
+.showcase { position: relative; display: grid; place-items: center; align-self: stretch; margin-right: 14px }
+.showcase .art { width: min(58%, 126px); filter: drop-shadow(0 9px 10px #080503aa) }
+.orbits { position: absolute; width: 296px; height: 296px; color: #dfaf6e; z-index: -1; mask-image: radial-gradient(circle,black 56%,transparent 71%) }
+.feature-title { font-size: 2rem; letter-spacing: -.02em }
+.slot { font-size: 1rem; color: var(--muted); border-left: 1px solid #504b45; padding-left: 14px }
+.reason { color: var(--body); margin-top: 7px; text-wrap: pretty; max-width: 52ch }
+.changes { display: flex; flex-wrap: wrap; gap: 12px 32px; margin-top: 22px }
+.changes dd { display: flex; align-items: center; gap: 9px; font-size: 1.16rem; margin-top: 2px; font-weight: 500 }
+.changes dt { color: var(--muted); font-size: .93rem }
+.changes .icon { width: 17px; color: var(--muted) }
+.offer { text-align: center; padding-left: 24px }
+.offer .action { min-width: 164px }
+.price { display: flex; align-items: baseline; justify-content: center; gap: 7px; margin-bottom: 12px; color: var(--body) }
+.price strong { font-size: 1.55rem; letter-spacing: -.025em; color: var(--ink) }
+.queue { margin-top: 34px }
+.section-head { margin-bottom: 13px }
+.filter { position: relative; gap: 7px; border-radius: 6px; color: var(--body) }
+.filter .icon { width: 16px; position: absolute; left: 8px; pointer-events: none }
+.filter .icon:last-child { left: auto; right: 7px }
+select { background: transparent; border: 1px solid transparent; cursor: pointer; border-radius: 6px; appearance: none; padding: 7px 27px 7px 32px; font-size: .94rem; field-sizing: content }
+option { background: var(--panel); color: var(--ink) }
+.grid { display: grid; grid-template-columns: minmax(0, 1fr) 160px 120px 32px; column-gap: 22px; align-items: center; width: 100%; text-align: left; padding: 0 12px }
+.column-names { min-height: 38px; font-size: .89rem; color: var(--muted); border-bottom: 1px solid var(--line) }
+.column-names span:not(:first-child), .numeric { text-align: right }
+.entry { min-height: 80px; border-bottom: 1px solid var(--line); padding-block: 12px }
+.entry:hover, .choice:hover { background-color: #ffffff06 }
+.entry:hover > .icon, .choice:hover > .icon { color: var(--gold) }
+.entry > .icon { justify-self: end; color: var(--muted); width: 16px }
+.item { gap: 18px; min-width: 0 }
+.item strong { display: block; font-size: 1.055rem; line-height: 1.45 }
+.item small { display: block; margin-top: 3px }
+.gain { color: var(--mint); font-weight: 500 }
+.gain span { font-size: .94rem; display: inline-block; color: var(--body); width: 35px }
+.lock { color: var(--muted); display: inline-flex; align-items: center; justify-self: end; gap: 6px; font-size: .94rem }
+.lock .icon { width: 15px }
+.empty { color: var(--muted); padding: 28px 12px; text-align: center }
+footer { padding: 20px 0 0; display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; color: var(--muted); font-size: .9rem }
+footer button { min-height: 32px; color: var(--body) }
+footer button:hover { color: var(--gold) }
+footer .icon { width: 16px }
+
+/* Supporting views use the same reading width and row rhythm. */
+.detail { max-width: 720px; margin: 0 auto }
+.detail p, dialog p, li { color: var(--body); max-width: 65ch; text-wrap: pretty }
+.detail h2, dialog h3 { margin: 26px 0 10px }
+.fields { margin: 16px 0 }
+.fields > div, .choice, .option { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 15px 0; border-bottom: 1px solid var(--line) }
+.fields dt { color: var(--body) }
+.fields dd { text-align: right; font-weight: 500 }
+.choice { width: 100%; text-align: left; padding-inline: 4px }
+.choice > .icon { color: var(--muted) }
+.choice small { display: block; margin-top: 3px }
+.choice .numeric { margin-left: auto; white-space: nowrap }
+.callout { margin-top: 22px; color: var(--body) }
+.option { cursor: pointer }
+input[type=checkbox], input[type=radio] { width: 17px; height: 17px; flex: none; margin: 0 }
+input[type=number] { width: 94px; border: 1px solid var(--edge); border-radius: 5px; padding: 6px 9px; background: var(--base) }
+dialog {
+  position: fixed; inset: 0 0 0 auto;
+  width: min(480px,100%); height: 100%; max-height: none; max-width: none;
+  margin: 0; background: var(--header); color: var(--ink); border: 0;
+  border-left: 1px solid var(--line); padding: 0 28px 28px;
+  box-shadow: -12px 16px 56px #0005;
+  overscroll-behavior: contain;
+}
+dialog[open] { animation: reveal .18s var(--ease) }
+dialog::backdrop { background: #05070bc4 }
+body:has(dialog[open]) { overflow: hidden }
+@keyframes reveal { from { transform: translateX(24px); opacity: .65 } }
+.panel-head { background: var(--header); position: sticky; z-index: 1; top: 0; padding: 22px 0 16px; margin-bottom: 22px; border-bottom: 1px solid var(--line) }
+.panel-head .icon-btn { flex: none }
+.panel-head h2 { margin-right: auto }
+.panel-bottom { margin-top: 24px; display: grid; gap: 12px }
+.listing { display: flex; align-items: flex-start; cursor: pointer; gap: 12px; padding: 18px 0; border-bottom: 1px solid var(--line) }
+.listing input { margin-top: 3px }
+.listing > span { flex: 1 }
+.listing small { display: block; margin-top: 6px; line-height: 1.65 }
+.listing:has(:checked) strong { color: var(--gold) }
+details { margin: 20px 0 }
+summary { color: var(--gold); cursor: pointer; font-weight: 500; padding: 5px 0 }
+li { padding: 6px 0 6px 3px }
+ol { padding-left: 20px }
+li::marker { color: var(--gold); font-weight: 600 }
+dialog p + p, details p { margin-top: 12px }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%) }
+
+@media (max-width: 1050px) {
+  main { width: 92%; margin-top: 28px }
+  .feature { min-height: 185px; padding: 22px 25px 22px 0; grid-template-columns: 20% minmax(0,1fr) auto }
+  .orbits { width: 238px; height: 238px }
+  .entry { min-height: 73px }
+  .queue { margin-top: 26px }
+  .changes { margin-top: 16px; column-gap: 22px }
+  .offer { padding-left: 16px }
+  .header-inner { gap: 32px }
+  nav { gap: 22px }
+}
+@media (max-width: 830px) {
+  .identity { display: none }
+  .header-inner { gap: 24px }
+  .feature { grid-template-columns: 23% minmax(0,1fr); padding-block: 24px }
+  .showcase { grid-row: span 2 }
+  .showcase .art { width: 72% }
+  .offer { grid-column: 2; display: flex; align-items: center; text-align: left; gap: 20px; margin-top: 20px; padding: 0 }
+  .price { margin-bottom: 0 }
+  .price strong { font-size: 1.3rem }
+  .grid { grid-template-columns: minmax(0,1fr) 105px 72px 20px; column-gap: 14px; padding-inline: 5px }
+  .item { gap: 12px }
+  .item strong { font-size: 1rem }
+  .changes { column-gap: 30px }
+  .heading h1 { font-size: 2.1rem }
+}
+@media (max-width: 640px) {
+  .header-inner { flex-wrap: wrap; gap: 0; padding: 9px 5% 0 }
+  nav { order: 3; width: 100%; height: 46px; gap: 26px; margin-top: 3px }
+  .brand { font-size: 1.3rem }
+  .mark { width: 28px }
+  main { width: 90%; margin-top: 22px }
+  .heading { margin-bottom: 16px; flex-wrap: wrap }
+  .heading h1 { font-size: 1.87rem }
+  .sync .muted { display: none }
+  .mobile-context { display: block; margin: -10px 0 15px; font-size: .88rem }
+  .sync .quiet { font-size: .9rem; padding-inline: 10px; min-height: 36px; gap: 6px }
+  .feature { display: block; padding: 21px 19px; background: radial-gradient(ellipse 50% 78% at 96% 8%, #382b23, transparent), #1b1d22 }
+  .showcase { float: right; width: 72px; height: 77px; margin: 0 -4px 10px 8px }
+  .showcase .art { width: 100% }
+  .orbits { width: 147px; height: 147px; opacity: .65 }
+  .feature-title { font-size: 1.55rem }
+  .feature-heading { flex-wrap: wrap; column-gap: 9px; row-gap: 3px }
+  .slot { border: 0; padding: 0; font-size: .92rem }
+  .reason { font-size: .95rem }
+  .changes { clear: both; gap: 12px }
+  .changes > div { flex: 1 0 max-content }
+  .changes dd { gap: 6px; font-size: 1.04rem }
+  .offer { justify-content: space-between; gap: 8px; flex-wrap: wrap }
+  .offer .action { min-width: 0; gap: 9px; font-size: .94rem; padding: 0 13px }
+  .price { font-size: .92rem; gap: 4px }
+  .price strong { font-size: 1.21rem }
+  .section-head { margin-bottom: 6px }
+  h2 { font-size: 1.64rem }
+  .grid { grid-template-columns: minmax(0,1fr) auto 14px; column-gap: 10px; padding-inline: 0 }
+  .column-names { display: none }
+  .entry { border-block: 1px solid var(--line); margin-top: -1px; min-height: 84px; row-gap: 3px }
+  .entry .item { grid-row: 1 / 3; gap: 9px }
+  .entry .art { width: 34px }
+  .item small, .entry .lock, .gain, .gain span { font-size: .86rem }
+  .item strong { font-size: .95rem }
+  .entry > .icon { grid-column: 3; grid-row: 1 / 3 }
+  .entry .numeric:not(.gain) { grid-column: 2; grid-row: 1; align-self: end }
+  .entry .gain, .entry .lock { grid-column: 2; grid-row: 2; align-self: start }
+  .gain span { width: auto }
+  dialog { padding-inline: 20px }
+  footer { justify-content: center; gap: 2px 20px }
+}
+@media (prefers-reduced-motion: reduce) {
+  dialog[open] { animation: none }
+  button { transition: none }
+}
+</style>
+</head>
+<body>
+<div class="planner">
+  <header class="bar">
+    <div class="line header-inner">
+      <div class="brand line">
+        <svg class="mark" aria-hidden="true" viewBox="0 0 36 42" fill="none" stroke="currentColor">
+          <circle cx="18" cy="21" r="13.75"/>
+          <path d="M18 1 24 15 35 21 24 26 18 41 12 26 1 21 12 15Z" stroke-width="1.4"/>
+          <path d="m18 2 1 16 15 3-14 1-2 18-1-17-15-2 14-2Z" fill="currentColor"/>
+          <path d="M18 12 23 21 18 30 13 21Z" stroke-width="1.3" fill="#14171c"/>
+          <path d="M18 17 20 21 18 25 16 21Z" fill="currentColor" stroke="none"/>
+        </svg>
+        PoE 2 Planner
+      </div>
+      <nav aria-label="Planner views">
+        <button data-view="plan" aria-current="page">Upgrade plan</button>
+        <button data-view="character">Character</button>
+        <button data-view="guide">Guide</button>
+      </nav>
+      <div class="tools line">
+        <span class="identity line">VexWhirl <span class="muted">Lv. 89</span></span>
+        <button class="icon-btn unread" data-panel="alerts" aria-label="Alerts, new matches" title="Alerts"></button>
+        <button class="icon-btn" data-panel="settings" aria-label="Settings" title="Settings"></button>
+      </div>
+    </div>
+  </header>
+  <main id="page"></main>
+  <dialog aria-labelledby="panel-title"></dialog>
+  <div role="status" class="sr" id="status"></div>
+</div>
+<script>
+const paths = {
+  arrow: 'M4 12h16m-6-6 6 6-6 6',
+  next: 'm9 5 7 7-7 7',
+  back: 'm11 5-7 7 7 7M4 12h16',
+  down: 'm6 9 6 6 6-6',
+  sync: 'M20 11a8 8 0 0 0-14-4L4 9m0-5v5h5M4 13a8 8 0 0 0 14 4l2-2m0 5v-5h-5',
+  filter: 'M3 7h9m4 0h5M3 17h4m4 0h10M16 7a2 2 0 1 0-4 0 2 2 0 1 0 4 0M11 17a2 2 0 1 0-4 0 2 2 0 1 0 4 0',
+  lock: 'M5 10h14v11H5zM8 10V7a4 4 0 0 1 8 0v3M12 15v2',
+  close: 'M5 5l14 14M19 5 5 19',
+  check: 'm4 12 5 5 11-11',
+  book: 'M12 6C9 4 6 4 2 5v14c4-1 7-1 10 1 3-2 6-2 10-1V5c-4-1-7-1-10 1v14',
+  bell: 'M6 10a6 6 0 1 1 12 0c0 5 2.5 5 2.5 7.5h-17C3.5 15 6 15 6 10ZM10 20a2.4 2.4 0 0 0 4 0M12 2v2',
+  settings: 'M9.5 3 10 1.8h4L15 5l2 .9 3-.6 2 3.5-2.2 2.4v2L22 15.5 20 19l-3.2-.7-1.8 1-1 3h-4l-1-3-1.8-1L4 19l-2-3.5 2.2-2.3v-2L2 8.8l2-3.5 3 .6L9 5Z M15.5 12a3.5 3.5 0 1 0-7 0 3.5 3.5 0 1 0 7 0'
+};
+const icon = name => `<svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="${paths[name]}"/></svg>`;
+const art = name => `<span class="art ${name}" aria-hidden="true"><img src="redesign/items.png" alt=""></span>`;
+const page = document.querySelector('#page');
+const dialog = document.querySelector('dialog');
+const bell = document.querySelector('[data-panel=alerts]');
+bell.innerHTML = icon('bell');
+document.querySelector('[data-panel=settings]').innerHTML = icon('settings');
+
+// The three orbit marks echo the planner emblem without encoding a second status.
+const orbits = `<svg class="orbits" viewBox="-170 -170 340 340" fill="none" stroke="currentColor" aria-hidden="true">
+  <g opacity=".22" stroke-width=".8">
+    <circle r="86"/><circle r="94"/><circle r="131"/>
+    <circle r="90" stroke-dasharray="1 7.57" stroke-width="3"/>
+    <path d="M-158 0h316M0-170v340M-97-97 97 97M97-97-97 97" opacity=".6"/>
+  </g>
+  <g fill="currentColor" stroke="none" opacity=".65">
+    <path d="M-94-6l4 6-4 6-4-6zm188 0 4 6-4 6-4-6zM0-100l4 6-4 6-4-6zM0 88l4 6-4 6-4-6z"/>
+    <circle cx="-66.5" cy="-66.5" r="2"/><circle cx="66.5" cy="66.5" r="2"/>
+    <circle cx="-66.5" cy="66.5" r="2"/><circle cx="66.5" cy="-66.5" r="2"/>
+  </g></svg>`;
+
+// This fixed scenario is for reviewing the interaction. No account or network access.
+const upgrades = {
+  ring: {
+    name: 'Ruby Ring', slot: 'Ring 2', type: 'Gear', cost: 28,
+    why: 'Caps fire resistance and meets the 114 Strength requirement.',
+    changes: [['Fire resistance','64%','75%'], ['Strength',112,128]]
+  },
+  amulet: {
+    name: 'Subterfuge Mask', slot: 'Amulet anoint', type: 'Anoints', cost: 28,
+    why: 'Improve evasion without replacing your amulet.',
+    gains: ['ehp', 'dps'],
+    steps: ['Collect Distilled Paranoia (11 ex), Guilt (9 ex) and Despair (8 ex).',
+            'Instill Subterfuge Mask on your equipped amulet.'],
+    stats: { ehp: 3180, dps: 4420 }
+  },
+  gem: {
+    name: 'Martial Tempo', slot: 'Whirling Blades support', type: 'Skills', cost: 42,
+    why: 'Add a support socket to increase Whirling Blades damage.',
+    changes: [['Support sockets',3,4]], gains: ['dps'],
+    steps: ["Get a Greater Jeweller’s Orb (38 ex) and Martial Tempo (4 ex).",
+            'Add a support socket to Whirling Blades, then socket Martial Tempo.'],
+    stats: { dps: 26275 }
+  },
+  dagger: {
+    name: 'Piercing Dagger', slot: 'Main hand', type: 'Gear', cost: 335,
+    why: 'Raise physical damage and attack speed without losing a resistance.',
+    gains: ['dps'],
+    stats: { dps: 37840 }
+  }
+};
+const rings = [
+  { name: 'Viper Band', base: 'Ruby Ring', cost: 28, fire: 24, str: 16, extra: '+62 Life, +19% chaos resistance',
+    stats: { fire: 24, str: 16, chaos: 19, dps: 6100, ehp: 4320 } },
+  { name: 'Dusk Loop', base: 'Prismatic Ring', cost: 38, fire: 21, str: 14, extra: '+54 Energy Shield, +10% cold and lightning resistance',
+    stats: { fire: 21, str: 14, cold: 10, lightning: 10, dps: 7400, ehp: 3980 } }
+];
+const pieces = {
+  armour: { name: 'Mirage Shroud', slot: 'Body armour · +52 Spirit', cost: 245 },
+  jewel: { name: 'Gale Prism', slot: 'Emerald jewel · Life recoup', cost: 58 }
+};
+const swapStats = { spirit: 52, fire: 24, chaos: 8, dps: 2550 + 9700 - 1710, ehp: 6340 + 1620 + 2700 };
+const baseStats = { fire: 64, cold: 75, lightning: 78, chaos: 22, str: 112, dex: 198, int: 142, spirit: 130, dps: 142800, ehp: 28450 };
+const pageNames = { plan: 'Next upgrade', character: 'Character', guide: 'Build guide' };
+let view = 'plan', category = 'All types', changesLog = [], synced = 0;
+let unread = true, watching = true, selected = 0, budget = 60, refreshed = false;
+const has = id => changesLog.some(change => change.id === id);
+function openUpgrades() {
+  const ids = Object.keys(upgrades).filter(id => !has(id));
+  if (!has('swap')) {
+    if (milestone().ready) ids.unshift('swap');
+    else ids.push('swap');
+  }
+  return ids;
+}
+function stats() {
+  const totals = { ...baseStats };
+  for (const change of changesLog) {
+    for (const [stat, gain] of Object.entries(change.stats || {})) totals[stat] += gain;
+  }
+  return totals;
+}
+function milestone() {
+  const missing = Object.keys(pieces).filter(id => !has(id));
+  const cost = missing.reduce((sum,id) => sum + pieces[id].cost, 0);
+  const projected = baseStats.spirit + (has('armour') ? swapStats.spirit : 0);
+  const ready = !missing.length && projected >= 160 && has('ring');
+  return { count: 3 - missing.length, cost, projected, ready };
+}
+const action = (id, text) => `<button class="action" data-do="${id}">${text}</button>`;
+const fields = rows => `<dl class="fields">${rows.map(([key,value]) =>
+  `<div><dt>${key}</dt><dd>${value}</dd></div>`).join('')}</dl>`;
+const summary = (id, name, slot) => `<span class="line item">${art(id)}<span><strong>${name}</strong><small>${slot}</small></span></span>`;
+const syncButton = `<button class="quiet" data-panel="sync">${icon('sync')} Sync PoB2</button>`;
+const categories = ['All types','Gear','Anoints','Skills','Milestones'];
+function projectedChanges(item) {
+  const current = stats();
+  const projected = (item.gains || []).map(stat => [
+    stat === 'ehp' ? 'Effective HP' : 'Damage per second',
+    current[stat].toLocaleString('en-US'),
+    (current[stat] + item.stats[stat]).toLocaleString('en-US')
+  ]);
+  return [...(item.changes || []), ...projected];
+}
+function recommendation(id) {
+  if (!id) return '<p class="positive">All sample upgrades complete. Check your character for the updated stats.</p>';
+  if (id === 'swap') {
+    const { cost, ready } = milestone();
+    return `<section class="feature" aria-label="Defensive swap">
+      <div class="showcase">${orbits}${art('armour')}</div>
+      <div><h2 class="feature-title">Immortal defensive swap</h2>
+        <p class="reason">${ready ? 'All three pieces are ready. Switch the six passives with the set to keep your defences intact.' :
+          'Collect the missing pieces before changing your passives. The full set needs 160 Spirit.'}</p></div>
+      <div class="offer"><div class="price"><strong>${cost ? cost + ' ex left' : '28,400 gold'}</strong></div>
+        <button class="action" data-panel="swap">Review set ${icon('arrow')}</button></div>
+    </section>`;
+  }
+  const item = upgrades[id];
+  const overBudget = id === 'ring' && budget < item.cost;
+  return `<section class="feature" aria-label="Recommended upgrade">
+    <div class="showcase">${orbits}${art(id)}</div>
+    <div>
+      <div class="line feature-heading"><h2 class="feature-title">${item.name}</h2><span class="slot">${item.slot}</span></div>
+      <p class="reason">${item.why}</p>
+      <dl class="changes">${projectedChanges(item).map(([key,from,to]) => `<div>
+        <dt>${key}</dt><dd>${from}${icon('arrow')}<span class="sr">to</span><strong class="positive">${to}</strong></dd>
+      </div>`).join('')}</dl>
+    </div>
+    <div class="offer">
+      <div class="price">${item.steps ? 'Est.' : 'From'} <strong>${item.cost} ex</strong></div>
+      <button class="action" data-panel="${id}">${overBudget ? 'Adjust budget' : item.steps ? 'View steps' : id === 'ring' ? 'View listings' : 'View listing'} ${icon('arrow')}</button>
+      ${overBudget ? `<p class="muted">Over your ${budget} ex limit</p>` : ''}
+    </div>
+  </section>`;
+}
+function queueRows() {
+  let rows = '';
+  for (const id of openUpgrades().slice(1)) {
+    if (id === 'swap') {
+      if (!['All types','Milestones'].includes(category)) continue;
+      const { count, cost } = milestone();
+      rows += `<button class="grid entry" data-panel="swap">
+        ${summary('armour', 'Immortal defensive swap', `${count} of 3 pieces · Requires 160 Spirit`)}
+        <span class="lock">${icon('lock')} Locked</span>
+        <span class="numeric">${cost ? cost + ' ex' : 'Collected'}</span>${icon('next')}</button>`;
+      continue;
+    }
+    const item = upgrades[id];
+    if (category !== 'All types' && item.type !== category) continue;
+    const stat = item.gains[0];
+    const gain = (100 * item.stats[stat] / stats()[stat]).toFixed(1);
+    rows += `<button class="grid entry" data-panel="${id}">
+      ${summary(id, item.name, item.slot)}
+      <span class="numeric gain">+${gain}% <span>${stat.toUpperCase()}</span></span>
+      <span class="numeric">${item.cost} ex</span>${icon('next')}</button>`;
+  }
+  return rows || '<p class="empty">No more upgrades of this type. <button class="text" data-do="clear">Show all types</button></p>';
+}
+function plan() {
+  const [next, ...others] = openUpgrades();
+  return recommendation(next) + (!others.length ? '' : `
+    <section class="queue" aria-label="Remaining upgrades">
+      <div class="line spread section-head">
+        <h2>Up next</h2>
+        <label class="filter line">${icon('filter')}
+          <select id="category" aria-label="Filter remaining upgrades">${categories.map(name =>
+            `<option ${category === name ? 'selected' : ''}>${name}</option>`).join('')}</select>
+          ${icon('down')}
+        </label>
+      </div>
+      <div class="column-names grid" aria-hidden="true"><span>Upgrade</span><span>Est. gain</span><span>Cost</span></div>
+      <div id="rows">${queueRows()}</div>
+    </section>`);
+}
+function character() {
+  const v = stats();
+  const cap = n => Math.min(n,75) + '%';
+  return `<p>VexWhirl · Level 89 Infiltrator · Dawn of the Hunt</p>
+    <h2>Requirements</h2>
+    ${fields([['Fire resistance',cap(v.fire) + ' / 75%'],['Strength',v.str + ' / 114'],
+      ['Spirit for the defensive swap',v.spirit + ' / 160'],['Cold resistance',cap(v.cold)],
+      ['Lightning resistance',cap(v.lightning)],['Chaos resistance',cap(v.chaos) + ' / 50% goal'],
+      ['Dexterity',v.dex + ' / 185'],['Intelligence',v.int + ' / 140']])}
+    <h2>Estimated performance</h2>
+    ${fields([['Damage per second',v.dps.toLocaleString('en-US')],['Effective HP',v.ehp.toLocaleString('en-US')]])}
+    <button class="text" data-view="plan">Back to upgrade plan ${icon('arrow')}</button>`;
+}
+function guide() {
+  return `<h2>Immortal Whirling Blades</h2>
+    <p>Peuget2 · Shadow · Infiltrator</p>
+    <h3 class="callout">Progression notes</h3>
+    <p>Reach 75% fire resistance and 114 Strength. Then improve evasion and Whirling Blades before spending on a weapon.</p>
+    <p class="callout">Collect the armour and jewel first. Change the six passive nodes with the whole set once it supplies at least 160 Spirit.</p>
+    <button class="choice" data-panel="swap">${summary('armour','Immortal defensive swap',has('swap') ? 'Complete' : milestone().count + ' of 3 pieces collected')}${icon('next')}</button>
+    <details><summary>Target Build and Guide Preset</summary>
+    <p>Sample target from poe.ninja/poe2/pob/31d08, paired with the Immortal Version guide notes.</p>
+    <p>A shared preset includes the target, guide notes, milestones and stat weights. Personal Snapshots and account credentials stay local.</p></details>
+    <button class="text" data-view="plan">Back to upgrade plan ${icon('arrow')}</button>`;
+}
+function render() {
+  for (const tab of document.querySelectorAll('nav button')) {
+    if (view === tab.dataset.view) tab.setAttribute('aria-current', 'page');
+    else tab.removeAttribute('aria-current');
+  }
+  bell.classList.toggle('unread', unread);
+  bell.setAttribute('aria-label', unread ? 'Alerts, new matches' : 'Alerts');
+  const dirty = changesLog.length > synced;
+  page.innerHTML = `<div class="${view === 'plan' ? '' : 'detail'}">
+    <div class="heading line spread">
+      <h1 tabindex="-1">${pageNames[view]}</h1>
+      <div class="line sync"><span class="muted">Sample Snapshot · ${refreshed ? 'Just now' : '18 min ago'}</span>${syncButton}</div>
+    </div>
+    <p class="muted mobile-context">Sample Snapshot · ${view === 'plan' ? 'Estimated gains' : 'VexWhirl, level 89'}</p>
+    ${dirty ? `<div class="line notice">${changesLog.at(-1).label} · Unverified local changes
+      <button class="text" data-do="undo">Undo last</button></div>` : ''}
+    ${{ plan, character, guide }[view]()}
+    <footer>
+      ${view === 'guide' ? '<span>Guide preview</span>' : `<button data-view="guide">${icon('book')} Immortal Whirling Blades · Peuget2</button>`}
+      <span class="line">Sample data <button data-do="reset">${icon('sync')} Reset</button></span>
+    </footer>
+  </div>`;
+}
+
+// One detail panel at a time keeps the plan in place while comparing options.
+function matches() {
+  const visible = rings.filter(ring => ring.cost <= budget);
+  if (!visible.length) return '<p class="empty">No matches under this limit. <button class="text" data-do="restore-budget">Restore 60 ex</button></p>';
+  if (selected >= visible.length) selected = 0;
+  const pick = rings[selected];
+  return visible.map((ring,i) => `
+    <label class="listing">
+      <input type="radio" name="ring" value="${i}" ${selected === i ? 'checked' : ''}>
+      <span>
+        <span class="line spread"><strong>${ring.name}</strong><b>${ring.cost} ex</b></span>
+        <small>${ring.base} · +${ring.fire}% fire resistance, +${ring.str} Strength, ${ring.extra}</small>
+      </span>
+    </label>`).join('') + `
+    <h3>With ${pick.name}</h3>
+    ${fields([['Fire resistance','64% → 75% (capped)'],['Strength',`112 → ${112 + pick.str} (need 114)`],
+    ['Estimated damage',`+${pick.stats.dps.toLocaleString('en-US')} DPS`],
+    ['Estimated effective HP',`+${pick.stats.ehp.toLocaleString('en-US')}`]])}
+    <div class="panel-bottom">${action('ring','Mark ' + pick.name + ' bought')}</div>`;
+}
+function ringPanel() {
+  return `<p>Ring 2 needs at least 11% more fire resistance and 2 more Strength. Both sample listings meet those requirements.</p>
+    <details ${budget < rings[0].cost ? 'open' : ''}><summary>Budget and alerts</summary>
+      <label class="option">Max price in ex <input type="number" id="budget" value="${budget}" min="0" step="any"></label>
+      <label class="option">Watch for matching rings <input type="checkbox" id="watch" ${watching ? 'checked' : ''}></label>
+      <p class="muted">Watches are simulated. Recording a purchase pauses this watch.</p>
+    </details>
+    <h3>Instant Buyout · Lowest price first</h3>
+    <div id="matches">${matches()}</div>
+    <p class="callout muted">Recording a purchase only updates this preview. It won’t buy or equip anything in the game.</p>`;
+}
+function swapPanel() {
+  if (has('swap')) return '<p class="positive">The full set and six passive changes are applied in this preview.</p>';
+  const { count, cost, projected, ready } = milestone();
+  return `<p>Keep your current defences until all three pieces are available. Equip them together and switch six passive nodes to recoup.</p>
+    <h3>${count} of 3 pieces collected</h3>
+    ${fields([['Spirit amulet','Equipped'], ...Object.entries(pieces).map(([id,item]) =>
+      [item.name, has(id) ? 'Collected' : item.cost + ' ex'])])}
+    <p>${cost ? `${cost} ex remaining, plus 28,400 gold for the passive changes.` : 'All pieces collected. Allow 28,400 gold for the passive changes.'}</p>
+    <h3>Before you switch</h3>
+    <p>${has('ring') ? 'Fire resistance and Strength requirements met.' : 'Fix fire resistance and Strength with Ring 2 first.'}</p>
+    <p>${has('armour') ? `The collected armour projects ${projected} Spirit, above the 160 required.` : 'You have 130 of 160 Spirit. Mirage Shroud adds 52 when equipped.'}</p>
+    ${Object.entries(pieces).map(([id,item]) => has(id) ? '' :
+      `<button class="choice" data-do="${id}">${summary(id,item.name,item.slot)}<span class="gold">Mark bought</span></button>`).join('')}
+    <details><summary>Passive changes</summary>
+      <p>Refund four Precision Salvo and two Swift Blades nodes. Allocate three Patient Barrier and three Hale Heart Recoup nodes with the swap.</p>
+    </details>
+    ${ready ? action('swap','Apply set and passives together') : '<p class="line muted">' + icon('lock') + 'Full swap locked until all requirements are met.</p>'}`;
+}
+function otherPanel(id) {
+  const item = upgrades[id];
+  const instructions = item.steps ?
+    `<ol>${item.steps.map(step => '<li>' + step + '</li>').join('')}</ol>` :
+    '<h3>Rapture Fang · Instant Buyout</h3><p>348 physical DPS, +19% attack speed and +3.4% base critical strike chance.</p>';
+  return `<p>${item.why}</p>${instructions}
+    ${fields([['Estimated cost',item.cost + ' ex'], ...projectedChanges(item).map(([key,from,to]) => [key, from + ' → ' + to])])}
+    <div class="panel-bottom">${action(id, item.steps ? 'Mark complete' : 'Mark Rapture Fang bought')}</div>
+    <p class="callout muted">Sample estimates. This only changes the preview.</p>`;
+}
+function alertsPanel() {
+  const alerts = [
+    ['ring', 'Viper Band', 'Ruby Ring', 28],
+    ['armour', 'Mirage Shroud', 'Body armour', 245],
+    ['dagger', 'Rapture Fang', 'Piercing Dagger', 335]
+  ].filter(([id,,,cost]) => !has(id) && (id !== 'ring' || (watching && cost <= budget)));
+  return `<p>Sample matches for your watched items. Recorded purchases leave this list.</p>
+    ${alerts.map(([id,name,slot,cost]) => `<button class="choice" data-panel="${id === 'armour' ? 'swap' : id}">
+      ${summary(id,name,slot)}<span class="numeric">${cost} ex</span>${icon('next')}</button>`).join('') ||
+      '<p class="empty">No new matches for your watches.</p>'}
+    <button class="text callout" data-panel="settings">Alert settings ${icon('arrow')}</button>`;
+}
+function settingsPanel() {
+  return `<h3>Profile</h3>${fields([['Character','VexWhirl'],['League','Dawn of the Hunt']])}
+    <button class="quiet" data-panel="sync">${icon('sync')} Sync PoB2</button>
+    <h3>Optional alerts</h3>
+    ${has('ring') ? '<p>Ring 2 watch paused after purchase.</p>' :
+      `<label class="option">Watch Ring 2 in this preview <input id="watch" type="checkbox" ${watching ? 'checked' : ''}></label>`}
+    <p class="callout">In the app, Live Search and Discord would be optional connections. No credentials are used here.</p>
+    <h3>Design preview</h3>
+    <p>One sample profile with illustrative prices and estimates. Refreshing the file clears all changes.</p>
+    <div class="panel-bottom">${action('reset','Reset sample plan')}</div>`;
+}
+function syncPanel() {
+  return `<p>A new PoB2 Snapshot replaces unverified changes. This preview simulates a matching import for VexWhirl without reading any files.</p>
+    <h3>Local changes</h3>
+    ${changesLog.length === synced ? '<p>Nothing to reconcile.</p>' :
+      '<ol>' + changesLog.slice(synced).map(change => '<li>' + change.label + '</li>').join('') + '</ol>'}
+    <div class="panel-bottom">${action('sync','Simulate matching Snapshot')}</div>`;
+}
+const panels = {
+  ring: ['Ring 2 listings', ringPanel],
+  alerts: ['Alerts', alertsPanel],
+  settings: ['Settings', settingsPanel],
+  sync: ['Sync PoB2', syncPanel],
+  swap: ['Immortal defensive swap', swapPanel]
+};
+let activePanel, previousPanel;
+function openPanel(id, previous = '') {
+  if (previous === 'alerts' && id === 'ring') selected = 0;
+  if (id === 'alerts') {
+    unread = false;
+    bell.classList.remove('unread');
+    bell.setAttribute('aria-label', 'Alerts');
+  }
+  activePanel = id;
+  previousPanel = previous;
+  const [title, body] = panels[id] || [upgrades[id].name, () => otherPanel(id)];
+  dialog.innerHTML = `<div class="panel-head line">
+    ${previous ? `<button class="icon-btn" data-do="back" aria-label="Back">${icon('back')}</button>` : ''}
+    <h2 id="panel-title" tabindex="-1">${title}</h2>
+    <button class="icon-btn" data-do="close" aria-label="Close">${icon('close')}</button>
+  </div>${body()}`;
+  if (!dialog.open) dialog.showModal();
+  dialog.scrollTop = 0;
+  document.querySelector('#panel-title').focus();
+}
+function refresh(message) {
+  dialog.close();
+  render();
+  page.querySelector('h1').focus({ preventScroll: true });
+  document.querySelector('#status').textContent = message;
+}
+function record(id) {
+  if (has(id) || (id === 'swap' && !milestone().ready)) return;
+  if (id === 'ring') {
+    const item = rings[selected];
+    changesLog.push({ id, label: item.name + ' bought', stats: item.stats });
+  } else if (id in pieces) {
+    changesLog.push({ id, label: pieces[id].name + ' collected' });
+  } else if (id === 'swap') {
+    changesLog.push({ id, label: 'Defensive swap applied', stats: swapStats });
+  } else {
+    changesLog.push({ id, label: upgrades[id].name + ' complete', stats: upgrades[id].stats });
+  }
+  category = 'All types';
+  refresh(changesLog.at(-1).label);
+  if (id in pieces) openPanel('swap');
+}
+document.addEventListener('click', event => {
+  const button = event.target.closest('button');
+  if (!button) return;
+  const { view: target, panel, do: command } = button.dataset;
+  if (target) {
+    view = target;
+    refresh(pageNames[view]);
+    window.scrollTo(0,0);
+  } else if (panel) {
+    openPanel(panel, dialog.open ? activePanel : '');
+  } else if (command === 'close') {
+    dialog.close();
+  } else if (command === 'back') {
+    openPanel(previousPanel);
+  } else if (command === 'clear') {
+    category = 'All types';
+    render();
+    document.querySelector('#category').focus();
+  } else if (command === 'restore-budget') {
+    budget = 60;
+    openPanel('ring', previousPanel);
+  } else if (command === 'sync') {
+    synced = changesLog.length;
+    refreshed = true;
+    refresh('Sample Snapshot reconciled');
+  } else if (command === 'undo') {
+    if (changesLog.length > synced) changesLog.pop();
+    refresh('Last local change undone');
+  } else if (command === 'reset') {
+    changesLog = [];
+    synced = selected = 0;
+    unread = watching = true;
+    refreshed = false;
+    budget = 60;
+    view = 'plan';
+    category = 'All types';
+    refresh('Sample plan reset');
+  } else if (command) {
+    record(command);
+  }
+});
+dialog.addEventListener('click', event => {
+  if (event.target === dialog && event.clientX < dialog.getBoundingClientRect().left) dialog.close();
+});
+dialog.addEventListener('close', () => {
+  const trigger = page.querySelector('.feature [data-panel="ring"]');
+  if (!trigger || dialog.open) return;
+  const focused = document.activeElement === trigger;
+  page.querySelector('.feature').outerHTML = recommendation('ring');
+  if (focused) page.querySelector('.feature [data-panel="ring"]').focus({ preventScroll: true });
+});
+document.addEventListener('change', event => {
+  const input = event.target;
+  if (input.id === 'category') {
+    category = input.value;
+    document.querySelector('#rows').innerHTML = queueRows();
+  } else if (input.id === 'watch') {
+    watching = input.checked;
+  } else if (input.name === 'ring') {
+    selected = Number(input.value);
+    document.querySelector('#matches').innerHTML = matches();
+    dialog.querySelector(':checked[name=ring]').focus({ preventScroll: true });
+  }
+});
+document.addEventListener('input', event => {
+  if (event.target.id !== 'budget') return;
+  budget = Math.max(0, Number(event.target.value));
+  document.querySelector('#matches').innerHTML = matches();
+});
+render();
+</script>
+</body>
+</html>

@@ -1,0 +1,219 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-12-30T05:37:03Z",
+  "title": "PoE 2 Planner · Proposed prototype design",
+  "extensions": {
+    "colorMeta": {
+      "gold": {
+        "role": "primary",
+        "displayName": "Brass",
+        "tonalRamp": ["oklch(15% 0.0387 79.1)", "oklch(26% 0.0621 79.1)", "oklch(38% 0.0792 79.1)", "oklch(49% 0.0851 79.1)", "oklch(61% 0.0802 79.1)", "oklch(72% 0.0656 79.1)", "oklch(84% 0.0410 79.1)", "oklch(95% 0.0133 79.1)"]
+      },
+      "spring": {
+        "role": "primary",
+        "displayName": "Light brass",
+        "tonalRamp": ["oklch(15% 0.0331 80.2)", "oklch(26% 0.0531 80.2)", "oklch(38% 0.0678 80.2)", "oklch(49% 0.0728 80.2)", "oklch(61% 0.0686 80.2)", "oklch(72% 0.0561 80.2)", "oklch(84% 0.0351 80.2)", "oklch(95% 0.0114 80.2)"]
+      },
+      "on-gold": {
+        "role": "primary",
+        "displayName": "Dark brown",
+        "tonalRamp": ["oklch(15% 0.0085 77.7)", "oklch(26% 0.0136 77.7)", "oklch(38% 0.0174 77.7)", "oklch(49% 0.0187 77.7)", "oklch(61% 0.0176 77.7)", "oklch(72% 0.0144 77.7)", "oklch(84% 0.0090 77.7)", "oklch(95% 0.0029 77.7)"]
+      },
+      "mint": {
+        "role": "secondary",
+        "displayName": "Mint",
+        "tonalRamp": ["oklch(15% 0.0406 163.2)", "oklch(26% 0.0651 163.2)", "oklch(38% 0.0831 163.2)", "oklch(49% 0.0893 163.2)", "oklch(61% 0.0841 163.2)", "oklch(72% 0.0688 163.2)", "oklch(84% 0.0430 163.2)", "oklch(95% 0.0140 163.2)"]
+      },
+      "base": {
+        "role": "neutral",
+        "displayName": "Dark slate",
+        "tonalRamp": ["oklch(15% 0.0040 264.3)", "oklch(26% 0.0064 264.3)", "oklch(38% 0.0082 264.3)", "oklch(49% 0.0088 264.3)", "oklch(61% 0.0083 264.3)", "oklch(72% 0.0068 264.3)", "oklch(84% 0.0042 264.3)", "oklch(95% 0.0014 264.3)"]
+      },
+      "header": {
+        "role": "neutral",
+        "displayName": "Header slate",
+        "tonalRamp": ["oklch(15% 0.0050 260.7)", "oklch(26% 0.0080 260.7)", "oklch(38% 0.0103 260.7)", "oklch(49% 0.0110 260.7)", "oklch(61% 0.0104 260.7)", "oklch(72% 0.0085 260.7)", "oklch(84% 0.0053 260.7)", "oklch(95% 0.0017 260.7)"]
+      },
+      "panel": {
+        "role": "neutral",
+        "displayName": "Panel slate",
+        "tonalRamp": ["oklch(15% 0.0057 264.3)", "oklch(26% 0.0091 264.3)", "oklch(38% 0.0116 264.3)", "oklch(49% 0.0125 264.3)", "oklch(61% 0.0117 264.3)", "oklch(72% 0.0096 264.3)", "oklch(84% 0.0060 264.3)", "oklch(95% 0.0020 264.3)"]
+      },
+      "line": {
+        "role": "neutral",
+        "displayName": "Row divider",
+        "tonalRamp": ["oklch(15% 0.0070 264.3)", "oklch(26% 0.0112 264.3)", "oklch(38% 0.0143 264.3)", "oklch(49% 0.0154 264.3)", "oklch(61% 0.0145 264.3)", "oklch(72% 0.0119 264.3)", "oklch(84% 0.0074 264.3)", "oklch(95% 0.0024 264.3)"]
+      },
+      "edge": {
+        "role": "neutral",
+        "displayName": "Field border",
+        "tonalRamp": ["oklch(15% 0.0082 264.3)", "oklch(26% 0.0132 264.3)", "oklch(38% 0.0169 264.3)", "oklch(49% 0.0182 264.3)", "oklch(61% 0.0171 264.3)", "oklch(72% 0.0140 264.3)", "oklch(84% 0.0088 264.3)", "oklch(95% 0.0028 264.3)"]
+      },
+      "ink": {
+        "role": "neutral",
+        "displayName": "Warm white",
+        "tonalRamp": ["oklch(15% 0.0032 88.6)", "oklch(26% 0.0051 88.6)", "oklch(38% 0.0065 88.6)", "oklch(49% 0.0070 88.6)", "oklch(61% 0.0066 88.6)", "oklch(72% 0.0054 88.6)", "oklch(84% 0.0034 88.6)", "oklch(95% 0.0011 88.6)"]
+      },
+      "body": {
+        "role": "neutral",
+        "displayName": "Pale grey",
+        "tonalRamp": ["oklch(15% 0.0053 269.5)", "oklch(26% 0.0085 269.5)", "oklch(38% 0.0108 269.5)", "oklch(49% 0.0116 269.5)", "oklch(61% 0.0109 269.5)", "oklch(72% 0.0089 269.5)", "oklch(84% 0.0056 269.5)", "oklch(95% 0.0018 269.5)"]
+      },
+      "muted": {
+        "role": "neutral",
+        "displayName": "Muted grey",
+        "tonalRamp": ["oklch(15% 0.0079 262.7)", "oklch(26% 0.0126 262.7)", "oklch(38% 0.0161 262.7)", "oklch(49% 0.0173 262.7)", "oklch(61% 0.0163 262.7)", "oklch(72% 0.0134 262.7)", "oklch(84% 0.0083 262.7)", "oklch(95% 0.0027 262.7)"]
+      }
+    },
+    "typographyMeta": {
+      "display": {
+        "displayName": "Display",
+        "purpose": "Page headings"
+      },
+      "headline": {
+        "displayName": "Headline",
+        "purpose": "Section and drawer headings"
+      },
+      "title": {
+        "displayName": "Title",
+        "purpose": "Featured item"
+      },
+      "body": {
+        "displayName": "Body",
+        "purpose": "Explanations and controls"
+      },
+      "label": {
+        "displayName": "Label",
+        "purpose": "Stats and supporting details"
+      }
+    },
+    "shadows": [
+      {
+        "name": "item",
+        "value": "0 3px 3px #0005",
+        "purpose": "Item illustrations in rows."
+      },
+      {
+        "name": "feature",
+        "value": "0 9px 10px #080503aa",
+        "purpose": "Featured item illustration."
+      },
+      {
+        "name": "drawer",
+        "value": "-12px 16px 56px #0005",
+        "purpose": "Separate the detail drawer from the plan."
+      }
+    ],
+    "motion": [
+      {
+        "name": "button",
+        "value": ".15s",
+        "purpose": "Button colors and borders."
+      },
+      {
+        "name": "drawer",
+        "value": ".18s",
+        "purpose": "Detail drawer entry."
+      },
+      {
+        "name": "ease",
+        "value": "cubic-bezier(.2,.75,.2,1)",
+        "purpose": "Detail drawer easing."
+      }
+    ],
+    "breakpoints": [
+      {
+        "name": "compact",
+        "value": "1050px"
+      },
+      {
+        "name": "tablet",
+        "value": "830px"
+      },
+      {
+        "name": "narrow",
+        "value": "640px"
+      }
+    ]
+  },
+  "components": [
+    {
+      "name": "Primary action",
+      "kind": "button",
+      "refersTo": "button-primary",
+      "description": "Open the recommended item’s listings.",
+      "html": "<button class=\"ds-primary\">View listings <svg aria-hidden=\"true\" width=\"18\" height=\"18\" viewBox=\"0 0 24 24\" stroke=\"currentColor\" fill=\"none\" stroke-width=\"1.65\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M4 12h16m-6-6 6 6-6 6\"/></svg></button>",
+      "css": ".ds-primary{display:inline-flex;align-items:center;justify-content:center;gap:8px;padding:0;border:0;background:none;font:500 14px/1.5 Inter,\"Segoe UI\",sans-serif;cursor:pointer;transition:background-color .15s,color .15s,border-color .15s;border:1px solid transparent;border-radius:7px;padding:0 15px;min-height:42px;gap:13px;font-weight:600;background:var(--gold,#e8c48a);color:#251f16}.ds-primary:hover{background:var(--spring,#f4d6a4)}.ds-primary:focus-visible{outline:2px solid var(--gold,#e8c48a);outline-offset:3px}@media(prefers-reduced-motion:reduce){.ds-primary{transition:none}}"
+    },
+    {
+      "name": "Secondary action",
+      "kind": "button",
+      "refersTo": "button-quiet",
+      "description": "Sync a Snapshot.",
+      "html": "<button class=\"ds-quiet\"><svg aria-hidden=\"true\" width=\"18\" height=\"18\" viewBox=\"0 0 24 24\" stroke=\"currentColor\" fill=\"none\" stroke-width=\"1.65\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M20 11a8 8 0 0 0-14-4L4 9m0-5v5h5M4 13a8 8 0 0 0 14 4l2-2m0 5v-5h-5\"/></svg> Sync PoB2</button>",
+      "css": ".ds-quiet{display:inline-flex;align-items:center;justify-content:center;gap:8px;padding:0;border:0;background:none;font:500 14px/1.5 Inter,\"Segoe UI\",sans-serif;cursor:pointer;transition:background-color .15s,color .15s,border-color .15s;border:1px solid var(--edge,#414650);border-radius:7px;padding:0 15px;min-height:38px;font-size:13.3px;background:var(--header,#14171c);color:var(--ink,#f2f0eb)}.ds-quiet:hover{border-color:#686d78;background:#20242a}.ds-quiet:focus-visible{outline:2px solid var(--gold,#e8c48a);outline-offset:3px}@media(prefers-reduced-motion:reduce){.ds-quiet{transition:none}}"
+    },
+    {
+      "name": "Text action",
+      "kind": "button",
+      "refersTo": "button-text",
+      "description": "Clear a list filter.",
+      "html": "<button class=\"ds-text\">Show all types</button>",
+      "css": ".ds-text{display:inline-flex;align-items:center;justify-content:center;gap:8px;padding:0;border:0;background:none;font:500 14px/1.5 Inter,\"Segoe UI\",sans-serif;cursor:pointer;transition:background-color .15s,color .15s,border-color .15s;min-height:32px;color:var(--gold,#e8c48a)}.ds-text:hover{text-decoration:underline;text-underline-offset:4px}.ds-text:focus-visible{outline:2px solid var(--gold,#e8c48a);outline-offset:3px}@media(prefers-reduced-motion:reduce){.ds-text{transition:none}}"
+    },
+    {
+      "name": "Icon action",
+      "kind": "button",
+      "refersTo": "button-icon",
+      "description": "Close the detail drawer.",
+      "html": "<button class=\"ds-icon\" aria-label=\"Close\"><svg aria-hidden=\"true\" width=\"18\" height=\"18\" viewBox=\"0 0 24 24\" stroke=\"currentColor\" fill=\"none\" stroke-width=\"1.65\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M5 5l14 14M19 5 5 19\"/></svg></button>",
+      "css": ".ds-icon{display:inline-flex;align-items:center;justify-content:center;gap:8px;padding:0;border:0;background:none;font:500 14px/1.5 Inter,\"Segoe UI\",sans-serif;cursor:pointer;transition:background-color .15s,color .15s,border-color .15s;width:36px;height:36px;border-radius:6px;color:var(--body,#c3c6ce)}.ds-icon:hover{color:var(--ink,#f2f0eb);background:var(--line,#2d3139)}.ds-icon:focus-visible{outline:2px solid var(--gold,#e8c48a);outline-offset:3px}@media(prefers-reduced-motion:reduce){.ds-icon{transition:none}}"
+    },
+    {
+      "name": "Budget",
+      "kind": "input",
+      "refersTo": "number-input",
+      "description": "Set the maximum price in ex.",
+      "html": "<input aria-label=\"Max price in ex\" class=\"ds-budget\" type=\"number\" min=\"0\" step=\"any\" value=\"60\">",
+      "css": ".ds-budget{color-scheme:dark;width:94px;box-sizing:border-box;border:1px solid var(--edge,#414650);border-radius:5px;padding:6px 9px;background:var(--base,#101216);color:var(--ink,#f2f0eb);font:14px/1.5 Inter,\"Segoe UI\",sans-serif;font-variant-numeric:tabular-nums;caret-color:var(--gold,#e8c48a)}.ds-budget:focus-visible{outline:2px solid var(--gold,#e8c48a);outline-offset:3px}"
+    },
+    {
+      "name": "Planner views",
+      "kind": "nav",
+      "refersTo": "navigation",
+      "description": "Underline the current view.",
+      "html": "<nav aria-label=\"Planner views\" class=\"ds-nav\"><button aria-current=\"page\">Upgrade plan</button><button>Character</button><button>Guide</button></nav>",
+      "css": ".ds-nav{display:flex;gap:30px;min-height:68px;background:var(--header,#14171c);border-bottom:1px solid var(--line,#2d3139)}.ds-nav button{display:inline-flex;align-items:center;justify-content:center;gap:8px;padding:0;border:0;background:none;font:500 14px/1.5 Inter,\"Segoe UI\",sans-serif;cursor:pointer;transition:background-color .15s,color .15s,border-color .15s;position:relative;color:var(--muted,#9fa5b0)}.ds-nav button:hover{color:var(--ink,#f2f0eb)}.ds-nav button:focus-visible{outline:2px solid var(--gold,#e8c48a);outline-offset:3px}@media(prefers-reduced-motion:reduce){.ds-nav button{transition:none}}.ds-nav button[aria-current]{color:var(--gold,#e8c48a)}.ds-nav [aria-current]::after{content:\"\";position:absolute;bottom:-1px;left:0;right:0;height:2px;background:var(--gold,#e8c48a)}"
+    },
+    {
+      "name": "Projected change",
+      "kind": "card",
+      "refersTo": "recommendation",
+      "description": "Detail from the recommendation showing a stat before and after the upgrade.",
+      "html": "<dl class=\"ds-changes\"><dt>Fire resistance</dt><dd>64% <svg aria-hidden=\"true\" width=\"17\" height=\"18\" viewBox=\"0 0 24 24\" stroke=\"currentColor\" fill=\"none\" stroke-width=\"1.65\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M4 12h16m-6-6 6 6-6 6\"/></svg> <strong>75%</strong></dd></dl>",
+      "css": ".ds-changes{font:13px/1.5 Inter,\"Segoe UI\",sans-serif;font-variant-numeric:tabular-nums;color:var(--muted,#9fa5b0);margin:0;padding:21px 19px;background:radial-gradient(ellipse 50% 78% at 96% 8%,#382b23,transparent),#1b1d22;border:1px solid #524638;border-radius:14px}.ds-changes dd{margin:2px 0 0;display:flex;gap:9px;align-items:center;color:var(--ink,#f2f0eb);font-size:16.24px;font-weight:500}.ds-changes svg{color:var(--muted,#9fa5b0)}.ds-changes strong{font-weight:600;color:var(--mint,#8dd7b4)}"
+    }
+  ],
+  "narrative": {
+    "northStar": "Upgrade comparison",
+    "overview": "This proposal applies only to the [offline prototype](docs/poe2-build-planner-redesign.html). The desktop app retains its current interface.\n\nItem art helps players identify gear. A consistent reading order lets them compare costs and requirements across rows.",
+    "keyCharacteristics": [
+      "Engraved circles around the featured item",
+      "Aligned prices and stat changes",
+      "Text and icons for locked upgrades"
+    ],
+    "rules": [
+      {
+        "name": "Tabular figures",
+        "body": "Use equal-width digits and right-align numeric columns so prices stay easy to compare.",
+        "section": "typography"
+      }
+    ],
+    "dos": [
+      "Do pair projected values with their starting values."
+    ],
+    "donts": [
+      "Don't rely on color alone to show a locked upgrade."
+    ]
+  }
+}
