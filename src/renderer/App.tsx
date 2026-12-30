@@ -42,6 +42,7 @@ export function App({ api, now = () => new Date() }: AppProps) {
   const [refreshingRates, setRefreshingRates] = useState(false);
 
   const selectSeqRef = useRef(0);
+  const profileSwitchSeqRef = useRef(0);
   const filterSeqRef = useRef(0);
   const searchSeqRef = useRef(0);
   const confirmedFiltersRef = useRef<Record<string, SlotFilterConfig>>({});
@@ -49,11 +50,13 @@ export function App({ api, now = () => new Date() }: AppProps) {
   const pendingByKeyRef = useRef<Map<string, { seq: number; filter: SlotFilterConfig }>>(
     new Map()
   );
+  const needsReconcileRef = useRef(false);
 
   const resetFilterSyncRefs = useCallback((nextFilters: Record<string, SlotFilterConfig>) => {
     confirmedFiltersRef.current = { ...nextFilters };
     confirmedSeqByKeyRef.current.clear();
     pendingByKeyRef.current.clear();
+    needsReconcileRef.current = false;
   }, []);
 
   const applyNonFilterState = useCallback(
@@ -112,22 +115,45 @@ export function App({ api, now = () => new Date() }: AppProps) {
           upgradePlan: planIsStale ? prev.upgradePlan : nextState.upgradePlan
         };
       });
-      if (allowReconcile && planIsStale && pendingByKeyRef.current.size === 0) {
-        const refreshSeq = selectSeqRef.current;
-        const refreshFilterSeq = filterSeqRef.current;
-        void api
-          .getWorkspaceState()
-          .then((fresh) => {
-            if (refreshSeq === selectSeqRef.current) {
-              applyNonFilterState(fresh, refreshFilterSeq, false);
-            }
-          })
-          .catch(() => {
-            // Keep existing state if background reconciliation fails.
-          });
+      if (allowReconcile && planIsStale) {
+        if (pendingByKeyRef.current.size === 0) {
+          needsReconcileRef.current = false;
+          const refreshSeq = selectSeqRef.current;
+          const refreshFilterSeq = filterSeqRef.current;
+          void api
+            .getWorkspaceState()
+            .then((fresh) => {
+              if (refreshSeq === selectSeqRef.current) {
+                applyNonFilterState(fresh, refreshFilterSeq, false);
+              }
+            })
+            .catch(() => {
+              // Keep existing state if background reconciliation fails.
+            });
+        } else {
+          needsReconcileRef.current = true;
+        }
       }
     },
     [api]
+  );
+
+  const reconcileWorkspace = useCallback(
+    (seq: number) => {
+      needsReconcileRef.current = false;
+      const refreshFilterSeq = filterSeqRef.current;
+      void api
+        .getWorkspaceState()
+        .then((fresh) => {
+          if (seq === selectSeqRef.current) {
+            applyNonFilterState(fresh, refreshFilterSeq, false);
+          }
+        })
+        .catch(() => {
+          // Keep existing state if background reconciliation fails.
+        });
+    },
+    [api, applyNonFilterState]
   );
 
   const settleFilterMutation = useCallback(
@@ -157,6 +183,7 @@ export function App({ api, now = () => new Date() }: AppProps) {
       }
       const maxConfirmedSeq = Math.max(0, ...confirmedSeqByKeyRef.current.values());
       if (pendingByKeyRef.current.size === 0 && filterSeq >= maxConfirmedSeq) {
+        needsReconcileRef.current = false;
         confirmedFiltersRef.current = { ...nextState.slotFilters };
         setState(nextState);
         return;
@@ -180,21 +207,14 @@ export function App({ api, now = () => new Date() }: AppProps) {
             : prev.slotSearchResults
         };
       });
-      if (pendingByKeyRef.current.size === 0 && filterSeq < maxConfirmedSeq) {
-        const refreshFilterSeq = filterSeqRef.current;
-        void api
-          .getWorkspaceState()
-          .then((fresh) => {
-            if (seq === selectSeqRef.current) {
-              applyNonFilterState(fresh, refreshFilterSeq, false);
-            }
-          })
-          .catch(() => {
-            // Keep existing state if background reconciliation fails.
-          });
+      if (
+        pendingByKeyRef.current.size === 0 &&
+        (filterSeq < maxConfirmedSeq || needsReconcileRef.current)
+      ) {
+        reconcileWorkspace(seq);
       }
     },
-    [api, applyNonFilterState]
+    [reconcileWorkspace]
   );
 
   const failFilterMutation = useCallback(
@@ -215,8 +235,11 @@ export function App({ api, now = () => new Date() }: AppProps) {
         return { ...prev, slotFilters };
       });
       setActionError(errorMessage);
+      if (pendingByKeyRef.current.size === 0 && needsReconcileRef.current) {
+        reconcileWorkspace(seq);
+      }
     },
-    []
+    [reconcileWorkspace]
   );
 
   const [syncOpen, setSyncOpen] = useState(false);
@@ -297,22 +320,23 @@ export function App({ api, now = () => new Date() }: AppProps) {
   }, []);
 
   const handleSelectProfile = async (profileId: string) => {
-    const seq = ++selectSeqRef.current;
-    filterSeqRef.current += 1;
-    searchSeqRef.current += 1;
+    const switchSeq = ++profileSwitchSeqRef.current;
     setActionError(null);
-    setDrawerKey(null);
-    setSearchingKey(null);
-    setSearchError(null);
     try {
       const nextState = await api.selectProfile(profileId);
-      if (seq === selectSeqRef.current) {
+      if (switchSeq === profileSwitchSeqRef.current) {
+        selectSeqRef.current += 1;
+        filterSeqRef.current += 1;
+        searchSeqRef.current += 1;
         resetFilterSyncRefs(nextState.slotFilters);
         setState(nextState);
+        setDrawerKey(null);
+        setSearchingKey(null);
+        setSearchError(null);
         setTradeKey("");
       }
     } catch (err: unknown) {
-      if (seq === selectSeqRef.current) {
+      if (switchSeq === profileSwitchSeqRef.current) {
         setActionError(err instanceof Error ? err.message : "Failed to switch profile.");
       }
     }
@@ -329,6 +353,7 @@ export function App({ api, now = () => new Date() }: AppProps) {
         league: profileLeague
       });
       if (startSeq === selectSeqRef.current) {
+        profileSwitchSeqRef.current += 1;
         selectSeqRef.current += 1;
         filterSeqRef.current += 1;
         searchSeqRef.current += 1;

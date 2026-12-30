@@ -1245,4 +1245,100 @@ describe("App (Redesigned Upgrade plan + Trade editor)", () => {
     expect(await screen.findByText("Save failed")).toBeInTheDocument();
     expect(screen.getByLabelText("Show first")).toHaveValue("es");
   });
+
+  it("rolls back an in-flight filter save after a failed profile switch and reconciles deferred plan state when the last pending save rejects", async () => {
+    const user = userEvent.setup();
+    const now = new Date("2026-12-30T01:00:00.000Z");
+    const mock = createMockTradeClient(() => now);
+    const { ws } = createTestWorkspace(() => now, undefined, mock.client);
+    const profileId = (await ws.getWorkspaceState()).activeProfileId;
+
+    await ws.importSnapshot(
+      profileId,
+      createDiffSnapshotPob2Xml({ fireResist: 64, chaosResist: 50, str: 112, reqStr: 114 })
+    );
+    await ws.saveTargetBuild(profileId, {
+      rawInput: createTargetBuildPob2Xml(),
+      guideUrl: "",
+      guideNotes: ""
+    });
+    await ws.refreshMarketData(profileId, true);
+    const initial = await ws.searchSlotListings(profileId, "gear:Ring 1", true);
+    await ws.saveSlotFilter(profileId, {
+      ...initial.slotFilters["gear:Ring 1"]!,
+      showFirst: "es"
+    });
+    await ws.createProfile({ name: "Alt Profile", league: "Standard" });
+    await ws.selectProfile(profileId);
+
+    let rejectPendingSave!: (err: Error) => void;
+    let resolveRefresh!: () => void;
+    let ringSaveConfirmed = false;
+    let saveCall = 0;
+
+    const wrappedApi = {
+      ...ws,
+      selectProfile: async () => {
+        throw new Error("Switch failed");
+      },
+      refreshMarketData: async (pid: string, force?: boolean) => {
+        const snapshot = await ws.refreshMarketData(pid, force);
+        if (!force) return snapshot;
+        return new Promise<Awaited<ReturnType<typeof ws.refreshMarketData>>>((resolve) => {
+          resolveRefresh = () => resolve(snapshot);
+        });
+      },
+      saveSlotFilter: async (pid: string, filter: Parameters<typeof ws.saveSlotFilter>[1]) => {
+        saveCall += 1;
+        if (saveCall === 1) {
+          const result = await ws.saveSlotFilter(pid, filter);
+          ringSaveConfirmed = true;
+          return result;
+        }
+        return new Promise<Awaited<ReturnType<typeof ws.saveSlotFilter>>>((_resolve, reject) => {
+          rejectPendingSave = reject;
+        });
+      }
+    };
+
+    render(<App api={wrappedApi} now={() => now} />);
+    await user.click(await screen.findByRole("button", { name: "Trade" }));
+
+    await user.click(screen.getByRole("button", { name: "Refresh economy and Trade2 data" }));
+    await vi.waitFor(() => {
+      expect(typeof resolveRefresh).toBe("function");
+    });
+
+    fireEvent.change(screen.getByLabelText("Show first"), { target: { value: "life" } });
+    await vi.waitFor(() => {
+      expect(ringSaveConfirmed).toBe(true);
+    });
+
+    await user.selectOptions(screen.getByLabelText("Slot"), "gear:Body Armour");
+    fireEvent.click(screen.getByLabelText("Include In-Person listings"));
+    await vi.waitFor(() => {
+      expect(typeof rejectPendingSave).toBe("function");
+    });
+
+    await user.selectOptions(
+      screen.getByLabelText("Active character profile and league"),
+      "Alt Profile · Standard"
+    );
+    expect(await screen.findByText("Switch failed")).toBeInTheDocument();
+
+    const getStateSpy = vi.spyOn(wrappedApi, "getWorkspaceState");
+    await act(async () => {
+      resolveRefresh();
+      await Promise.resolve();
+    });
+    expect(getStateSpy).not.toHaveBeenCalled();
+
+    await act(async () => {
+      rejectPendingSave(new Error("Body save failed"));
+      await Promise.resolve();
+    });
+    expect(await screen.findByText("Body save failed")).toBeInTheDocument();
+    expect(screen.getByLabelText("Include In-Person listings")).not.toBeChecked();
+    expect(getStateSpy).toHaveBeenCalledTimes(1);
+  });
 });
