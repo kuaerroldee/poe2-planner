@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { registerPlannerIpcHandlers } from "../../src/main/ipc";
+import { MAX_POB2_INPUT_BYTES } from "../../src/shared/constants";
 import { IPC_CHANNELS } from "../../src/shared/ipc-channels";
 import type { PlannerApi, WorkspaceState } from "../../src/shared/planner-api";
 
@@ -8,7 +9,10 @@ const EMPTY_STATE: WorkspaceState = {
   activeProfileId: "p1",
   profiles: [],
   activeSnapshot: null,
-  snapshotHistory: []
+  snapshotHistory: [],
+  activeTargetBuild: null,
+  milestoneBundles: [],
+  upgradePlan: null
 };
 
 describe("registerPlannerIpcHandlers", () => {
@@ -27,7 +31,13 @@ describe("registerPlannerIpcHandlers", () => {
       importSnapshot: vi.fn(async () => ({
         ok: false as const,
         error: { code: "EMPTY_INPUT" as const, message: "empty" }
-      }))
+      })),
+      saveTargetBuild: vi.fn(async () => ({
+        ok: false as const,
+        error: { code: "EMPTY_INPUT" as const, message: "empty" }
+      })),
+      saveMilestoneBundle: vi.fn(async () => EMPTY_STATE),
+      deleteMilestoneBundle: vi.fn(async () => EMPTY_STATE)
     };
 
     registerPlannerIpcHandlers(ipcMain as never, api);
@@ -46,8 +56,94 @@ describe("registerPlannerIpcHandlers", () => {
     await handlers.get(IPC_CHANNELS.importSnapshot)!(null, "p1", "<PathOfBuilding2/>");
     expect(api.importSnapshot).toHaveBeenCalledWith("p1", "<PathOfBuilding2/>");
 
+    await handlers.get(IPC_CHANNELS.saveTargetBuild)!(null, "p1", {
+      rawInput: "<PathOfBuilding2/>",
+      title: "Peuget2",
+      guideUrl: "https://poe.ninja/poe2/pob/31d08",
+      guideNotes: "Immortal notes"
+    });
+    expect(api.saveTargetBuild).toHaveBeenCalledWith("p1", {
+      rawInput: "<PathOfBuilding2/>",
+      title: "Peuget2",
+      guideUrl: "https://poe.ninja/poe2/pob/31d08",
+      guideNotes: "Immortal notes"
+    });
+
+    await handlers.get(IPC_CHANNELS.saveMilestoneBundle)!(null, "p1", {
+      name: "Immortal Defensive Swap",
+      notes: "Equip together",
+      prerequisites: { minSpirit: 160 },
+      memberKeys: ["gear:Body Armour", "gear:Amulet"]
+    });
+    expect(api.saveMilestoneBundle).toHaveBeenCalledWith("p1", {
+      name: "Immortal Defensive Swap",
+      notes: "Equip together",
+      prerequisites: { minSpirit: 160 },
+      memberKeys: ["gear:Body Armour", "gear:Amulet"]
+    });
+
+    await handlers.get(IPC_CHANNELS.deleteMilestoneBundle)!(null, "p1", "bundle-1");
+    expect(api.deleteMilestoneBundle).toHaveBeenCalledWith("p1", "bundle-1");
+
     expect(() => handlers.get(IPC_CHANNELS.createProfile)!(null, null)).toThrow(TypeError);
     expect(() => handlers.get(IPC_CHANNELS.selectProfile)!(null, 123)).toThrow(TypeError);
     expect(() => handlers.get(IPC_CHANNELS.importSnapshot)!(null, "p1", 456)).toThrow(TypeError);
+    expect(() => handlers.get(IPC_CHANNELS.saveTargetBuild)!(null, "p1", null)).toThrow(TypeError);
+    expect(() =>
+      handlers.get(IPC_CHANNELS.saveTargetBuild)!(null, "p1", {
+        rawInput: "x".repeat(MAX_POB2_INPUT_BYTES + 1),
+        guideUrl: "",
+        guideNotes: ""
+      })
+    ).toThrow(RangeError);
+    expect(() =>
+      handlers.get(IPC_CHANNELS.saveMilestoneBundle)!(null, "p1", {
+        name: "Bad",
+        notes: "",
+        prerequisites: { minSpirit: -10 },
+        memberKeys: ["gear:Body Armour"]
+      })
+    ).toThrow(RangeError);
+    expect(() =>
+      handlers.get(IPC_CHANNELS.saveMilestoneBundle)!(null, "p1", {
+        name: "Too Many",
+        notes: "",
+        prerequisites: {},
+        memberKeys: Array.from({ length: 101 }, (_, i) => `gear:Slot${i}`)
+      })
+    ).toThrow(RangeError);
+    expect(() =>
+      handlers.get(IPC_CHANNELS.saveMilestoneBundle)!(null, "p1", {
+        name: "Bad",
+        notes: "",
+        prerequisites: {},
+        memberKeys: [123]
+      })
+    ).toThrow(TypeError);
+    expect(() =>
+      handlers.get(IPC_CHANNELS.saveMilestoneBundle)!(null, "p1", {
+        name: "NaN Prereq",
+        notes: "",
+        prerequisites: { minSpirit: Number.NaN },
+        memberKeys: ["gear:Body Armour"]
+      })
+    ).toThrow(TypeError);
+    expect(() =>
+      handlers.get(IPC_CHANNELS.saveMilestoneBundle)!(null, "p1", {
+        name: "Huge Prereq",
+        notes: "",
+        prerequisites: { minSpirit: 100_001 },
+        memberKeys: ["gear:Body Armour"]
+      })
+    ).toThrow(RangeError);
+    expect(() => handlers.get(IPC_CHANNELS.createProfile)!(null, [])).toThrow(TypeError);
+    expect(() =>
+      handlers.get(IPC_CHANNELS.saveTargetBuild)!(null, "p1", {
+        title: "x".repeat(201),
+        guideUrl: "",
+        guideNotes: ""
+      })
+    ).toThrow(RangeError);
+    expect(() => handlers.get(IPC_CHANNELS.deleteMilestoneBundle)!(null, "p1", "")).toThrow(TypeError);
   });
 });
