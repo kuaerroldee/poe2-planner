@@ -1,0 +1,322 @@
+import type {
+  BuildStateData,
+  BuildUpgradePlanInput,
+  MilestoneBundleDefinition,
+  MilestoneBundleMemberStatus,
+  MilestoneBundlePrerequisites,
+  MilestoneBundleStatus,
+  UpgradeCategory,
+  UpgradeCategoryCounts,
+  UpgradePlan,
+  UpgradePriorityTier,
+  UpgradeQueueItem
+} from "../plan-types";
+import {
+  BASE_SCORES,
+  detectAllUpgrades,
+  getModuleForKey,
+  type CandidateUpgrade
+} from "./detectors";
+import { computeHardDeficits, matchAddressedDeficits } from "./stats";
+
+const TIER_RANK: Record<UpgradePriorityTier, number> = {
+  "cap-fix": 0,
+  "milestone-ready": 1,
+  general: 2,
+  "milestone-locked": 3
+};
+
+function evaluatePrerequisites(
+  prerequisites: MilestoneBundlePrerequisites,
+  snapshot: BuildStateData
+): string[] {
+  const unmet: string[] = [];
+  const { resistances, attributes, spirit } = snapshot.vitals;
+
+  const check = (
+    required: number | undefined,
+    actual: number,
+    label: string,
+    unit = ""
+  ) => {
+    if (typeof required === "number" && Number.isFinite(required) && actual < required) {
+      unmet.push(`${label} ${actual}${unit}/${required}${unit}`);
+    }
+  };
+
+  check(prerequisites.minSpirit, spirit.total, "Spirit");
+  check(prerequisites.minFireResist, resistances.fire, "Fire Resist", "%");
+  check(prerequisites.minColdResist, resistances.cold, "Cold Resist", "%");
+  check(prerequisites.minLightningResist, resistances.lightning, "Lightning Resist", "%");
+  check(prerequisites.minChaosResist, resistances.chaos, "Chaos Resist", "%");
+  check(prerequisites.minStr, attributes.str, "Str");
+  check(prerequisites.minDex, attributes.dex, "Dex");
+  check(prerequisites.minInt, attributes.int, "Int");
+
+  return unmet;
+}
+
+function inferCategoryFromKey(key: string): UpgradeCategory | null {
+  if (key.startsWith("gear:") || key.startsWith("rune:") || key.startsWith("flask-charm:")) {
+    return "gear";
+  }
+  if (key.startsWith("gem:") || key.startsWith("links:")) {
+    return "gems";
+  }
+  if (key.startsWith("jewel:") || key.startsWith("anoint:")) {
+    return "anoint";
+  }
+  if (key.startsWith("passives:")) {
+    return "passives";
+  }
+  return null;
+}
+
+function fallbackLabelForKey(key: string): string {
+  const idx = key.indexOf(":");
+  return idx >= 0 ? key.slice(idx + 1) : key;
+}
+
+function evaluateBundles(
+  bundles: MilestoneBundleDefinition[],
+  snapshot: BuildStateData,
+  candidatesByKey: Map<string, CandidateUpgrade>,
+  targetKeys: Set<string>,
+  failedModules: Set<string>
+): {
+  statuses: MilestoneBundleStatus[];
+  bundleByKey: Map<string, MilestoneBundleStatus>;
+} {
+  const statuses: MilestoneBundleStatus[] = [];
+  const bundleByKey = new Map<string, MilestoneBundleStatus>();
+
+  for (const bundle of bundles) {
+    const unmetPrerequisites = evaluatePrerequisites(bundle.prerequisites, snapshot);
+    const uniqueKeys = [...new Set(bundle.memberKeys.map((k) => k.trim()).filter(Boolean))];
+    const unverifiedLabels: string[] = [];
+
+    const members: MilestoneBundleMemberStatus[] = uniqueKeys.map((upgradeKey) => {
+      const candidate = candidatesByKey.get(upgradeKey);
+      if (candidate) {
+        return {
+          upgradeKey,
+          label: candidate.title,
+          category: candidate.category,
+          satisfied: false,
+          reason:
+            unmetPrerequisites.length > 0
+              ? `Waiting for ${unmetPrerequisites.join(", ")}`
+              : "Ready to equip together"
+        };
+      }
+
+      const mod = getModuleForKey(upgradeKey);
+      if (mod && failedModules.has(mod)) {
+        const label = fallbackLabelForKey(upgradeKey);
+        unverifiedLabels.push(label);
+        return {
+          upgradeKey,
+          label,
+          category: inferCategoryFromKey(upgradeKey),
+          satisfied: false,
+          reason: `Unverified (${mod} diff skipped)`
+        };
+      }
+
+      if (!targetKeys.has(upgradeKey)) {
+        const label = fallbackLabelForKey(upgradeKey);
+        unverifiedLabels.push(label);
+        return {
+          upgradeKey,
+          label,
+          category: inferCategoryFromKey(upgradeKey),
+          satisfied: false,
+          reason: "Unverified (not in Target Build)"
+        };
+      }
+
+      return {
+        upgradeKey,
+        label: fallbackLabelForKey(upgradeKey),
+        category: inferCategoryFromKey(upgradeKey),
+        satisfied: true,
+        reason: "Matches Target Build"
+      };
+    });
+
+    const allUnmet = [...unmetPrerequisites];
+    if (uniqueKeys.length === 0) {
+      allUnmet.push("No upgrade pieces configured");
+    } else if (unverifiedLabels.length > 0) {
+      allUnmet.push(`Unverified: ${unverifiedLabels.join(", ")}`);
+    }
+
+    const readyCount = members.filter((m) => m.satisfied).length;
+    const totalCount = members.length;
+    const status: MilestoneBundleStatus["status"] =
+      totalCount > 0 && readyCount === totalCount && allUnmet.length === 0
+        ? "complete"
+        : allUnmet.length > 0
+          ? "locked"
+          : "ready";
+
+    const bundleStatus: MilestoneBundleStatus = {
+      id: bundle.id,
+      name: bundle.name,
+      notes: bundle.notes,
+      prerequisites: bundle.prerequisites,
+      status,
+      readyCount,
+      totalCount,
+      unmetPrerequisites: allUnmet,
+      members
+    };
+
+    statuses.push(bundleStatus);
+    for (const member of members) {
+      const existing = bundleByKey.get(member.upgradeKey);
+      if (!existing || (existing.status !== "locked" && bundleStatus.status === "locked")) {
+        bundleByKey.set(member.upgradeKey, bundleStatus);
+      }
+    }
+  }
+
+  return { statuses, bundleByKey };
+}
+
+export function buildUpgradePlan(input: BuildUpgradePlanInput): UpgradePlan {
+  const { snapshot, targetBuild, milestoneBundles = [] } = input;
+  const warnings: string[] = [];
+
+  // Single detector pass: collect candidates, valid target keys, and any failed modules.
+  const baseDeficits = computeHardDeficits(snapshot, targetBuild, []);
+  const { candidates, targetKeys, failedModules } = detectAllUpgrades(
+    snapshot,
+    targetBuild,
+    baseDeficits,
+    warnings
+  );
+  const candidatesByKey = new Map(candidates.map((c) => [c.key, c]));
+
+  // Recompute hard deficits once with incomplete bundles' prerequisite floors included.
+  const incompleteBundles = milestoneBundles.filter((bundle) => {
+    const keys = bundle.memberKeys.map((k) => k.trim()).filter(Boolean);
+    return keys.length > 0 && keys.some((key) => candidatesByKey.has(key) || !targetKeys.has(key));
+  });
+  const hardDeficits =
+    incompleteBundles.length > 0
+      ? computeHardDeficits(snapshot, targetBuild, incompleteBundles)
+      : baseDeficits;
+
+  // Refresh deficit attribution on candidates with raw stat text when bundle floors raised deficits.
+  if (hardDeficits.length > baseDeficits.length || incompleteBundles.length > 0) {
+    for (const candidate of candidates) {
+      if (candidate.rawTargetText === undefined) continue;
+      const addressed = matchAddressedDeficits(
+        candidate.rawTargetText,
+        candidate.rawCurrentText ?? "",
+        hardDeficits
+      );
+      candidate.addressesDeficits = addressed;
+      if (addressed.length > 0) {
+        if (candidate.subKind === "rune") {
+          candidate.baseScore = Math.max(
+            candidate.baseScore,
+            BASE_SCORES.runeCapBase + addressed.length * BASE_SCORES.runeCapPerDeficit
+          );
+        } else if (candidate.subKind === "jewel") {
+          candidate.baseScore = Math.max(
+            candidate.baseScore,
+            BASE_SCORES.jewelCapBase + addressed.length * BASE_SCORES.jewelCapPerDeficit
+          );
+        } else {
+          candidate.baseScore = Math.max(
+            candidate.baseScore,
+            BASE_SCORES.equipmentCapBase + addressed.length * BASE_SCORES.equipmentCapPerDeficit
+          );
+        }
+      }
+    }
+  }
+
+  const { statuses, bundleByKey } = evaluateBundles(
+    milestoneBundles,
+    snapshot,
+    candidatesByKey,
+    targetKeys,
+    failedModules
+  );
+
+  const queue: UpgradeQueueItem[] = candidates.map((candidate) => {
+    const bundle = bundleByKey.get(candidate.key) ?? null;
+    const isLocked = bundle?.status === "locked";
+    const lockReason = isLocked
+      ? `Locked by ${bundle.name} — ${bundle.unmetPrerequisites.join("; ")}`
+      : null;
+
+    let priorityTier: UpgradePriorityTier;
+    if (isLocked) {
+      priorityTier = "milestone-locked";
+    } else if (candidate.addressesDeficits.length > 0) {
+      priorityTier = "cap-fix";
+    } else if (bundle?.status === "ready") {
+      priorityTier = "milestone-ready";
+    } else {
+      priorityTier = "general";
+    }
+
+    const addressesDeficits = isLocked ? [] : candidate.addressesDeficits;
+    const summary =
+      addressesDeficits.length > 0
+        ? candidate.subKind === "rune"
+          ? `Addresses ${addressesDeficits.join(", ")} · Update runes/soul cores`
+          : `Addresses ${addressesDeficits.join(", ")} · ${candidate.currentText} → ${candidate.targetText}`
+        : candidate.summary;
+
+    return {
+      key: candidate.key,
+      category: candidate.category,
+      subKind: candidate.subKind,
+      slot: candidate.slot,
+      title: candidate.title,
+      summary,
+      currentText: candidate.currentText,
+      targetText: candidate.targetText,
+      priorityTier,
+      priorityScore: candidate.baseScore,
+      bundleId: bundle?.id ?? null,
+      bundleName: bundle?.name ?? null,
+      bundleLocked: isLocked,
+      lockReason,
+      addressesDeficits,
+      details: candidate.details
+    };
+  });
+
+  queue.sort((a, b) => {
+    const tierDiff = TIER_RANK[a.priorityTier] - TIER_RANK[b.priorityTier];
+    if (tierDiff !== 0) return tierDiff;
+    const scoreDiff = b.priorityScore - a.priorityScore;
+    if (scoreDiff !== 0) return scoreDiff;
+    return a.key.localeCompare(b.key);
+  });
+
+  const categoryCounts: UpgradeCategoryCounts = {
+    all: queue.length,
+    gear: 0,
+    gems: 0,
+    anoint: 0,
+    passives: 0
+  };
+  for (const item of queue) {
+    categoryCounts[item.category] += 1;
+  }
+
+  return {
+    hardDeficits,
+    milestoneBundles: statuses,
+    queue,
+    categoryCounts,
+    warnings
+  };
+}

@@ -1,5 +1,5 @@
 # Project Progress
-Last updated: 2026-12-30 10:02 UTC (2026-12-30 18:02 PHT)
+Last updated: 2026-12-30 10:06 UTC (2026-12-30 18:06 PHT)
 
 ## Goal
 
@@ -17,7 +17,7 @@ Reference docs:
 
 ## Current Status
 
-The redesign proposal starts from `main` at `a11e096`. The player’s priority is the next safe upgrade, its reason and cost. The sample groups linked changes and separates collecting items from applying the full set. The Electron app and original prototype are unchanged. Chromium checks covered the two Electron window sizes and three narrower layouts, including budget filtering, alerts, undo, milestone prerequisites and simulated sync.
+The redesign branch started from `main` at `a11e096` and now includes `main` through `a359853`. The player’s priority is the next safe upgrade, its reason and cost. The sample groups linked changes and separates collecting items from applying the full set. The redesign remains a separate offline prototype. It leaves the Electron UI and original prototype unchanged. Chromium checks covered the two Electron window sizes and three narrower layouts, including budget filtering, alerts, undo, milestone prerequisites and simulated sync.
 
 The offline prototype now bundles [12 game and trade icons](docs/redesign/README.md). Match the image to the base item, passive or material being discussed. Verified image loading and each recommendation state offline at all five widths.
 
@@ -25,7 +25,7 @@ The [Trade view](docs/poe2-build-planner-redesign.html#trade) and **Edit search 
 
 Trade priorities now support drag and drop with a mouse or touch grip. The arrow buttons remain available. Offline Chromium checks covered reordering across seven rows, scrolling near the window edge, cancelled drags, reduced motion and touch emulation.
 
-Issue `#1` is merged and closed on `main` (PR `#10`, commit `744ef74`). Issue `#2` is implemented, two-axis code-reviewed, fixed, and verified (typecheck, 5 test files / 43 tests, production build) on branch `feat/2-target-build-milestone-queue`, pushed to `origin` and ready to be gated into a PR with `/no-mistakes` locally on T3.
+Issue `#1` is merged and closed on `main` (PR `#10`, commit `744ef74`). [PR #12](https://github.com/kuaerroldee/poe2-planner/pull/12) merged Target Builds, Milestone Bundles and the Upgrade Queue into `main` and closed issue `#2`. Type checking, all 47 tests across 5 files and the production build passed on the combined branch.
 
 ## Completed
 
@@ -39,39 +39,22 @@ Issue `#1` is merged and closed on `main` (PR `#10`, commit `744ef74`). Issue `#
   - Electron shell & IPC: `src/main/index.ts`, `src/main/ipc.ts`, `src/preload/index.ts` (`contextIsolation: true`, `nodeIntegration: false`, `sandbox: true`, `!app.isPackaged` dev URL guard, `will-navigate` guard, production CSP header, runtime IPC validation).
   - Renderer UI: `src/renderer/index.html`, `src/renderer/styles.css`, `src/renderer/format.ts`, `src/renderer/ModalDialog.tsx`, `src/renderer/App.tsx`, `src/renderer/main.tsx`, `src/renderer/env.d.ts` — dark-slate header, 5-vital strip with deficit highlights, live-updating Snapshot age (30s interval), Sync PoB2 and New Profile modals.
   - Tests: `tests/setup.ts`, `tests/fixtures/pob2-xml.ts`, `tests/core/pob-codec.test.ts`, `tests/main/workspace.test.ts`, `tests/main/ipc.test.ts`, `tests/renderer/app.test.tsx`.
-- **Issue `#2` — Hybrid Target Build ingestion, Milestone Bundles, and unified Upgrade Queue (implemented & reviewed on `feat/2-target-build-milestone-queue`, awaiting `/no-mistakes` PR)**
+- **Issue `#2` — Hybrid Target Build ingestion, Milestone Bundles, and unified Upgrade Queue (`CLOSED`, merged via PR `#12` @ `a359853`)**
   - Unified diff & Milestone Bundle engine: `src/core/pob/plan-types.ts`, `src/core/pob/diff/stats.ts`, `src/core/pob/diff/detectors.ts`, `src/core/pob/diff/plan.ts`, `src/core/pob/index.ts` — isolated fail-open detectors across equipment, active/support gems (levels/quality), Jeweller socket links (`socketCount`-aware), passive tree nodes, jewels, amulet anoints, runes/soul cores, and flasks/charms; dual-stat mod parsing; zero-valued prerequisite floors; explicit `targetKeys` and `failedModules` tracking so skipped/missing bundle members never falsely mark `"complete"`; strict priority tiers (`cap-fix` → `milestone-ready` → `general` → `milestone-locked`).
   - Versioned SQLite migrations & workspace APIs: `src/main/workspace/schema.ts` (`CURRENT_SCHEMA_VERSION = 2`, `BEGIN IMMEDIATE` `runInTransaction`, `PRAGMA user_version` `0 → 1 → 2` adding `target_builds` and `milestone_bundles` while preserving `#1` profiles and Snapshots), `src/main/workspace/workspace.ts` (`saveTargetBuild` with optional PoB2 input on metadata updates, `saveMilestoneBundle`, `deleteMilestoneBundle`, live `upgradePlan` computation).
   - Shared constants, IPC, preload, safe external links: `src/shared/constants.ts` (`PREREQ_KEYS`, bounds, `isSafeHttpUrl`), `src/shared/ipc-channels.ts`, `src/shared/planner-api.ts`, `src/main/ipc.ts` (bounds & finite checks), `src/preload/index.ts`, `src/main/index.ts` (`shell.openExternal` for `http:`/`https:` only with `.catch()`).
   - Renderer UI: `src/renderer/ui-helpers.ts`, `src/renderer/SyncModal.tsx` (Snapshot + Target Build & Notes tabs with focus restoration), `src/renderer/MilestoneBundleModal.tsx` (zero-floor support, persistent editing checkboxes), `src/renderer/UpgradeQueueView.tsx` (Milestone Bundle bar with `notes` and `matched` counts, clickable truncated header Guide URL, scrollable `role="tablist"` category filters with live counts & arrow keys, expandable `<details>`/`<summary>` rows), `src/renderer/App.tsx` (pre-Snapshot Target Build callout, Target summary in Guide Notes modal, stale profile-switch guards), `src/renderer/styles.css` (WCAG AA locked-row contrast, `summary`/`a` `:focus-visible`, token cleanup).
-  - Tests (43/43 passing): `tests/fixtures/pob2-xml.ts` (paired diff fixtures), `tests/core/pob-diff.test.ts` (6), `tests/core/pob-codec.test.ts` (13), `tests/main/ipc.test.ts` (1), `tests/main/workspace.test.ts` (13, including v0→v2 migration and `user_version = 99` rejection), `tests/renderer/app.test.tsx` (10).
-  - Addressed parallel Standards (24 findings, 17 resolved) and Spec (12 findings, 10 resolved) code-review reports in a follow-up fix commit on the feature branch.
+  - Tests (5 files / 47 tests): `tests/fixtures/pob2-xml.ts` (paired diff fixtures), `tests/core/pob-diff.test.ts` (9), `tests/core/pob-codec.test.ts` (13), `tests/main/ipc.test.ts` (1), `tests/main/workspace.test.ts` (13, including v0→v2 migration and `user_version = 99` rejection), `tests/renderer/app.test.tsx` (11).
+  - Addressed parallel Standards (24 findings, 17 resolved) and Spec (12 findings, 10 resolved) code-review reports in `f6a8a57`, and fixed `/no-mistakes` review round 1 findings (unconditional `links:` `targetKeys`, weapon rune alias payload guard, post-lock summary derivation with shared `BASE_SCORES`, `handleCreateProfileSubmit` stale-switch guard, and clearing Target title on XML replacement) with regression tests in `08e9d04`.
 - **Note on `#1` label:** Issue `#1` is `CLOSED`; the leftover `ready-for-agent` label is harmless triage history (open-issue queries filter by `--state open`).
-
-## In Progress
-
-- **Issue `#2` delivery via `/no-mistakes`:** All code, tests, build checks, and review fixes are complete and committed cleanly on `feat/2-target-build-milestone-queue` (no uncommitted or partial files). Stopped immediately before running `/no-mistakes` so the user can switch to their local machine (T3) and run `/no-mistakes` using their signed-in `agy` CLI + Gemini Helium (High) to open the PR (`Closes #2`).
 
 ## Next Steps
 
-1. On your local machine (T3), pull `main` and switch to the feature branch:
-   ```bash
-   git fetch origin
-   git checkout main && git pull --ff-only origin main
-   git checkout feat/2-target-build-milestone-queue
-   ```
-2. Verify local `no-mistakes` + `agy` setup:
-   - Run `no-mistakes doctor` and confirm `agy` is detected and `gate validation` passes.
-   - Run `no-mistakes init` in the repository root if the local `no-mistakes` remote isn't configured on this machine yet.
-   - Configure `~/.no-mistakes/config.yaml` with `agent: antigravity` and `agent_args_override.antigravity: ["--model", "gemini-helium-high"]` (do **not** use `agent_config` — `no-mistakes` v1.106.1 refuses it for `antigravity`).
-   - CI checks and local gate commands are configured in `.github/workflows/ci.yml` (Node 22, `typecheck`, `test`, `build`) and `.no-mistakes.yaml` (`ELECTRON_SKIP_BINARY_DOWNLOAD=1 npm ci`, `npm run typecheck`, `npm test && npm run build`).
-3. Run `/no-mistakes` on `feat/2-target-build-milestone-queue` to validate, push, and open the PR closing `#2` (e.g., `no-mistakes axi run --closes 2 --intent "<Issue #2 intent>"`), resolve any gate findings, merge the PR into `main`, and delete the feature branch once merged.
-4. Update `PROGRESS.md` on `main` to move `#2` to Completed (with its PR link and merge SHA).
-5. Pick the next unblocked ticket (using a separate feature branch per ticket and pre-agreeing TDD seams before coding):
-   - **Recommended critical path:** Issue `#4` — *poe.ninja economy pricing and PoE 2 Trade cheapest Acceptable Item finder* (unblocked once `#2` merges; unlocks `#5`, `#6`, `#7`, `#8`).
+1. Pick the next unblocked ticket (using a separate feature branch per ticket and pre-agreeing TDD seams before coding):
+   - **Recommended critical path:** Issue `#4` — *poe.ninja economy pricing and PoE 2 Trade cheapest Acceptable Item finder* (now unblocked, unlocks `#5`, `#6`, `#7`, `#8`).
    - **Independent parallel option:** Issue `#3` — *Illustrated Setup Wizard, OS-encrypted credentials, and live connection testers* (already unblocked; needed for `#6` and `#7`).
-   - **Remaining roadmap:** `#5` (blocked by `#4`), `#7` (blocked by `#4`, `#3`), `#8` (blocked by `#4`, `#2`), `#6` (blocked by `#5`, `#4`, `#3`), `#9` (blocked by `#8`, `#7`, `#6`).
-6. Optional workflow tuning: consider updating the personal `implement` skill to skip its redundant internal `/code-review` step once `/no-mistakes` handles review + PR creation so you don't pay double review quota per ticket.
+   - **Remaining roadmap:** `#5` (blocked by `#4`), `#7` (blocked by `#4`, `#3`), `#8` (blocked by `#4`), `#6` (blocked by `#5`, `#4`, `#3`), `#9` (blocked by `#8`, `#7`, `#6`).
+2. Optional workflow tuning: consider updating the personal `implement` skill to skip its redundant internal `/code-review` step once `/no-mistakes` handles review + PR creation so you don't pay double review quota per ticket.
 
 ## Key Decisions
 
@@ -138,5 +121,12 @@ npm run dev:renderer
 
 # Check no-mistakes health and gate current feature branch (local T3)
 no-mistakes doctor
-no-mistakes axi run --closes 2 --intent "<Issue #2 intent>"
+no-mistakes axi run --closes "<issue-number>" --intent "<issue intent>"
 ```
+
+### Local `no-mistakes` and `agy` setup
+
+- Run `no-mistakes doctor` and confirm `agy` is detected and `gate validation` passes.
+- Run `no-mistakes init` in the repository root if the local `no-mistakes` remote isn't configured on this machine yet.
+- Configure `~/.no-mistakes/config.yaml` with `agent: antigravity` and `agent_args_override.antigravity: ["--model", "gemini-helium-high"]` (do **not** use `agent_config` — `no-mistakes` v1.106.1 refuses it for `antigravity`).
+- CI checks and local gate commands are configured in `.github/workflows/ci.yml` (Node 22, `typecheck`, `test`, `build`) and `.no-mistakes.yaml` (`ELECTRON_SKIP_BINARY_DOWNLOAD=1 npm ci`, `npm run typecheck`, `npm test && npm run build`).

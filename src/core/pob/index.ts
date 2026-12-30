@@ -1,4 +1,20 @@
 export { decodePob2Input } from "./codec";
+export { buildUpgradePlan } from "./diff/plan";
+export type {
+  BuildStateData,
+  BuildUpgradePlanInput,
+  HardDeficit,
+  MilestoneBundleDefinition,
+  MilestoneBundleMemberStatus,
+  MilestoneBundlePrerequisites,
+  MilestoneBundleStatus,
+  UpgradeCategory,
+  UpgradeCategoryCounts,
+  UpgradePlan,
+  UpgradePriorityTier,
+  UpgradeQueueItem,
+  UpgradeSubKind
+} from "./plan-types";
 export type {
   ParsedPob2Build,
   Pob2Attributes,

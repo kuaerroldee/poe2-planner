@@ -1,12 +1,15 @@
 import type {
+  MilestoneBundleDefinition,
+  MilestoneBundlePrerequisites,
   Pob2BuildMetadata,
   Pob2DecodeError,
   Pob2Item,
   Pob2Jewel,
   Pob2PassiveTree,
   Pob2SkillGroup,
-  Pob2Vitals
-} from "../core/pob/types";
+  Pob2Vitals,
+  UpgradePlan
+} from "../core/pob";
 
 export interface ProfileSummary {
   id: string;
@@ -45,12 +48,50 @@ export interface SnapshotSummary {
   notes: string;
 }
 
+export interface TargetBuildSummary {
+  profileId: string;
+  title: string;
+  guideUrl: string;
+  guideNotes: string;
+  updatedAt: string;
+  build: Pob2BuildMetadata;
+  vitals: Pob2Vitals;
+  equippedItemCount: number;
+  skillGroupCount: number;
+  jewelCount: number;
+  passiveNodeCount: number;
+  treeTitle: string;
+  notes: string;
+}
+
+export interface SaveTargetBuildInput {
+  rawInput?: string;
+  title?: string;
+  guideUrl: string;
+  guideNotes: string;
+}
+
+export type SaveTargetBuildResult =
+  | { ok: true; state: WorkspaceState; targetBuild: TargetBuildSummary }
+  | { ok: false; error: Pob2DecodeError };
+
+export interface SaveMilestoneBundleInput {
+  id?: string;
+  name: string;
+  notes: string;
+  prerequisites: MilestoneBundlePrerequisites;
+  memberKeys: string[];
+}
+
 export interface WorkspaceState {
   userDataDir: string;
   activeProfileId: string;
   profiles: ProfileSummary[];
   activeSnapshot: SnapshotSummary | null;
   snapshotHistory: SnapshotHistoryEntry[];
+  activeTargetBuild: TargetBuildSummary | null;
+  milestoneBundles: MilestoneBundleDefinition[];
+  upgradePlan: UpgradePlan | null;
 }
 
 export interface CreateProfileInput {
@@ -67,4 +108,7 @@ export interface PlannerApi {
   createProfile(input: CreateProfileInput): Promise<WorkspaceState>;
   selectProfile(profileId: string): Promise<WorkspaceState>;
   importSnapshot(profileId: string, rawInput: string): Promise<ImportSnapshotResult>;
+  saveTargetBuild(profileId: string, input: SaveTargetBuildInput): Promise<SaveTargetBuildResult>;
+  saveMilestoneBundle(profileId: string, input: SaveMilestoneBundleInput): Promise<WorkspaceState>;
+  deleteMilestoneBundle(profileId: string, bundleId: string): Promise<WorkspaceState>;
 }

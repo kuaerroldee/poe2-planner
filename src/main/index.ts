@@ -1,6 +1,7 @@
 import os from "node:os";
 import path from "node:path";
-import { app, BrowserWindow, ipcMain, session } from "electron";
+import { app, BrowserWindow, ipcMain, session, shell } from "electron";
+import { isSafeHttpUrl } from "../shared/constants";
 import { registerPlannerIpcHandlers } from "./ipc";
 import {
   openPlannerWorkspace,
@@ -34,7 +35,14 @@ function createMainWindow(): BrowserWindow {
     }
   });
 
-  window.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
+  window.webContents.setWindowOpenHandler(({ url }) => {
+    if (isSafeHttpUrl(url)) {
+      void shell.openExternal(url).catch(() => {
+        // Ignore OS URL-handler launch failures without crashing main.
+      });
+    }
+    return { action: "deny" };
+  });
 
   const devServerUrl = getDevServerUrl();
   window.webContents.on("will-navigate", (event, targetUrl) => {
