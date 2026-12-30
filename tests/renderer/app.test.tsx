@@ -1132,4 +1132,117 @@ describe("App (Redesigned Upgrade plan + Trade editor)", () => {
     const ringRow = screen.getByRole("button", { name: /Ring 1 —/i });
     expect(within(ringRow).queryByText("28 ex")).not.toBeInTheDocument();
   });
+
+  it("keeps filtered trade offers and upgradePlan prices when an earlier non-filter response resolves late", async () => {
+    const user = userEvent.setup();
+    const now = new Date("2026-12-30T01:00:00.000Z");
+    const mock = createMockTradeClient(() => now);
+    const { ws } = createTestWorkspace(() => now, undefined, mock.client);
+    const profileId = (await ws.getWorkspaceState()).activeProfileId;
+
+    await ws.importSnapshot(
+      profileId,
+      createDiffSnapshotPob2Xml({ fireResist: 64, chaosResist: 50, str: 112, reqStr: 114 })
+    );
+    await ws.saveTargetBuild(profileId, {
+      rawInput: createTargetBuildPob2Xml(),
+      guideUrl: "",
+      guideNotes: ""
+    });
+    await ws.refreshMarketData(profileId, true);
+    await ws.searchSlotListings(profileId, "gear:Ring 1", true);
+
+    let resolveStaleSearch!: () => void;
+    const wrappedApi = {
+      ...ws,
+      searchSlotListings: async (pid: string, key: string, force?: boolean) => {
+        const snapshot = await ws.searchSlotListings(pid, key, force);
+        return new Promise<Awaited<ReturnType<typeof ws.searchSlotListings>>>((resolve) => {
+          resolveStaleSearch = () => resolve(snapshot);
+        });
+      }
+    };
+
+    render(<App api={wrappedApi} now={() => now} />);
+    await user.click(await screen.findByRole("button", { name: "Trade" }));
+    expect(screen.getAllByTestId("trade-offer-name").map((el) => el.textContent)).toEqual([
+      "Viper Band",
+      "Dusk Loop"
+    ]);
+
+    await user.click(screen.getByRole("button", { name: "Search Trade2" }));
+    await vi.waitFor(() => {
+      expect(typeof resolveStaleSearch).toBe("function");
+    });
+
+    fireEvent.change(screen.getByLabelText("Max price in ex"), { target: { value: "25" } });
+    await vi.waitFor(() => {
+      expect(screen.queryAllByTestId("trade-offer-name")).toEqual([]);
+    });
+
+    await act(async () => {
+      resolveStaleSearch();
+      await Promise.resolve();
+    });
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    expect(screen.getByLabelText("Max price in ex")).toHaveValue(25);
+    expect(screen.queryAllByTestId("trade-offer-name")).toEqual([]);
+
+    await user.click(screen.getByRole("button", { name: "Upgrade plan" }));
+    const ringRow = await screen.findByRole("button", { name: /Ring 1 —/i });
+    expect(within(ringRow).queryByText("28 ex")).not.toBeInTheDocument();
+  });
+
+  it("retains the active profile confirmed filter for rollback when switching profiles fails", async () => {
+    const user = userEvent.setup();
+    const now = new Date("2026-12-30T01:00:00.000Z");
+    const mock = createMockTradeClient(() => now);
+    const { ws } = createTestWorkspace(() => now, undefined, mock.client);
+    const profileId = (await ws.getWorkspaceState()).activeProfileId;
+
+    await ws.importSnapshot(
+      profileId,
+      createDiffSnapshotPob2Xml({ fireResist: 64, chaosResist: 50, str: 112, reqStr: 114 })
+    );
+    await ws.saveTargetBuild(profileId, {
+      rawInput: createTargetBuildPob2Xml(),
+      guideUrl: "",
+      guideNotes: ""
+    });
+    await ws.refreshMarketData(profileId, true);
+    const initial = await ws.searchSlotListings(profileId, "gear:Ring 1", true);
+    await ws.saveSlotFilter(profileId, {
+      ...initial.slotFilters["gear:Ring 1"]!,
+      showFirst: "es"
+    });
+    await ws.createProfile({ name: "Alt Profile", league: "Standard" });
+    await ws.selectProfile(profileId);
+
+    const wrappedApi = {
+      ...ws,
+      selectProfile: async () => {
+        throw new Error("Switch failed");
+      },
+      saveSlotFilter: async () => {
+        throw new Error("Save failed");
+      }
+    };
+
+    render(<App api={wrappedApi} now={() => now} />);
+    await user.click(await screen.findByRole("button", { name: "Trade" }));
+    expect(screen.getByLabelText("Show first")).toHaveValue("es");
+
+    await user.selectOptions(
+      screen.getByLabelText("Active character profile and league"),
+      "Alt Profile · Standard"
+    );
+    expect(await screen.findByText("Switch failed")).toBeInTheDocument();
+
+    fireEvent.change(screen.getByLabelText("Show first"), { target: { value: "life" } });
+    expect(await screen.findByText("Save failed")).toBeInTheDocument();
+    expect(screen.getByLabelText("Show first")).toHaveValue("es");
+  });
 });

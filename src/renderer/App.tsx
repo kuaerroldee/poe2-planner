@@ -57,14 +57,16 @@ export function App({ api, now = () => new Date() }: AppProps) {
   }, []);
 
   const applyNonFilterState = useCallback(
-    (nextState: WorkspaceState, startedFilterSeq: number) => {
+    (nextState: WorkspaceState, startedFilterSeq: number, allowReconcile = true) => {
       if (startedFilterSeq === filterSeqRef.current && pendingByKeyRef.current.size === 0) {
         confirmedFiltersRef.current = { ...nextState.slotFilters };
         setState(nextState);
         return;
       }
+      const maxConfirmedSeq = Math.max(0, ...confirmedSeqByKeyRef.current.values());
       const nextConfirmed: Record<string, SlotFilterConfig> = {};
       const mergedFilters: Record<string, SlotFilterConfig> = {};
+      const staleResultKeys = new Set<string>();
       const allKeys = new Set([
         ...Object.keys(nextState.slotFilters),
         ...Object.keys(confirmedFiltersRef.current),
@@ -73,6 +75,7 @@ export function App({ api, now = () => new Date() }: AppProps) {
       for (const key of allKeys) {
         const confirmedSeq = confirmedSeqByKeyRef.current.get(key) ?? 0;
         if (startedFilterSeq < confirmedSeq) {
+          staleResultKeys.add(key);
           const confirmed = confirmedFiltersRef.current[key];
           if (confirmed) nextConfirmed[key] = confirmed;
         } else if (key in nextState.slotFilters) {
@@ -87,12 +90,44 @@ export function App({ api, now = () => new Date() }: AppProps) {
         }
       }
       confirmedFiltersRef.current = nextConfirmed;
-      setState({
-        ...nextState,
-        slotFilters: mergedFilters
+      const planIsStale = startedFilterSeq < maxConfirmedSeq;
+      setState((prev) => {
+        if (!prev) {
+          return { ...nextState, slotFilters: mergedFilters };
+        }
+        const mergedResults: WorkspaceState["slotSearchResults"] = {
+          ...nextState.slotSearchResults
+        };
+        for (const key of staleResultKeys) {
+          if (key in prev.slotSearchResults) {
+            mergedResults[key] = prev.slotSearchResults[key]!;
+          } else {
+            delete mergedResults[key];
+          }
+        }
+        return {
+          ...nextState,
+          slotFilters: mergedFilters,
+          slotSearchResults: mergedResults,
+          upgradePlan: planIsStale ? prev.upgradePlan : nextState.upgradePlan
+        };
       });
+      if (allowReconcile && planIsStale && pendingByKeyRef.current.size === 0) {
+        const refreshSeq = selectSeqRef.current;
+        const refreshFilterSeq = filterSeqRef.current;
+        void api
+          .getWorkspaceState()
+          .then((fresh) => {
+            if (refreshSeq === selectSeqRef.current) {
+              applyNonFilterState(fresh, refreshFilterSeq, false);
+            }
+          })
+          .catch(() => {
+            // Keep existing state if background reconciliation fails.
+          });
+      }
     },
-    []
+    [api]
   );
 
   const settleFilterMutation = useCallback(
@@ -151,7 +186,7 @@ export function App({ api, now = () => new Date() }: AppProps) {
           .getWorkspaceState()
           .then((fresh) => {
             if (seq === selectSeqRef.current) {
-              applyNonFilterState(fresh, refreshFilterSeq);
+              applyNonFilterState(fresh, refreshFilterSeq, false);
             }
           })
           .catch(() => {
@@ -265,7 +300,6 @@ export function App({ api, now = () => new Date() }: AppProps) {
     const seq = ++selectSeqRef.current;
     filterSeqRef.current += 1;
     searchSeqRef.current += 1;
-    resetFilterSyncRefs({});
     setActionError(null);
     setDrawerKey(null);
     setSearchingKey(null);
