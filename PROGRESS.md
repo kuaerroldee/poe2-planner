@@ -1,5 +1,5 @@
 # Project Progress
-Last updated: 2026-12-30 05:38 UTC (2026-12-30 13:38 PHT)
+Last updated: 2026-12-30 05:49 UTC (2026-12-30 13:49 PHT)
 
 ## Goal
 
@@ -18,6 +18,8 @@ Reference docs:
 ## Current Status
 
 The redesign proposal starts from `main` at `a11e096`. The player’s priority is the next safe upgrade, its reason and cost. The sample groups linked changes and separates collecting items from applying the full set. The Electron app and original prototype are unchanged. Chromium checks covered the two Electron window sizes and three narrower layouts, including budget filtering, alerts, undo, milestone prerequisites and simulated sync.
+
+The offline prototype now bundles [12 game and trade icons](docs/redesign/README.md). Match the image to the base item, passive or material being discussed. Verified image loading and each recommendation state offline at all five widths.
 
 Issue `#1` is merged and closed on `main` (PR `#10`, commit `744ef74`). Issue `#2` is implemented, two-axis code-reviewed, fixed, and verified (typecheck, 5 test files / 43 tests, production build) on branch `feat/2-target-build-milestone-queue`, pushed to `origin` and ready to be gated into a PR with `/no-mistakes` locally on T3.
 

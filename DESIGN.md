@@ -97,7 +97,7 @@ components:
 
 This proposal applies only to the [offline prototype](docs/poe2-build-planner-redesign.html). The desktop app retains its current interface.
 
-Item art helps players identify gear. A consistent reading order lets them compare costs and requirements across rows.
+Use [Path of Exile 2 inventory and passive icons](docs/redesign/README.md) so players recognise the same item in the plan and in the game. Preserve the image proportions, especially for tall weapons and armour.
 
 - Engraved circles around the featured item
 - Aligned prices and stat changes

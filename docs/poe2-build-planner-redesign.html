@@ -129,20 +129,19 @@ main { width: min(1016px, 90%); margin: 38px auto 26px }
   background: radial-gradient(ellipse 42% 150% at 9% 48%, #3a2c23 0%, #242224 39%, transparent 90%), #1b1d22;
 }
 .art {
-  position: relative;
   display: block;
   flex: none;
   width: 46px;
   aspect-ratio: 1;
-  overflow: hidden;
+  object-fit: contain;
   filter: drop-shadow(0 3px 3px #0005);
 }
-.art img { display: block; width: 300%; max-width: none; position: absolute; top: 0; left: 0 }
-.amulet img, .armour img { left: -100% }
-.gem img, .jewel img { left: -200% }
-.dagger img, .armour img, .jewel img { top: -100% }
+.art.notable { border-radius: 50%; border: 2px solid #a18a60; max-width: 88px }
+.entry .notable { padding: 1px; border-width: 1px }
+.entry .art.tall { height: 56px }
 .showcase { position: relative; display: grid; place-items: center; align-self: stretch; margin-right: 14px }
-.showcase .art { width: min(58%, 126px); filter: drop-shadow(0 9px 10px #080503aa) }
+.showcase .art { width: min(58%, 108px); filter: drop-shadow(0 9px 10px #080503aa) }
+.showcase .tall { height: 90%; position: absolute }
 .orbits { position: absolute; width: 296px; height: 296px; color: #dfaf6e; z-index: -1; mask-image: radial-gradient(circle,black 56%,transparent 71%) }
 .feature-title { font-size: 2rem; letter-spacing: -.02em }
 .slot { font-size: 1rem; color: var(--muted); border-left: 1px solid #504b45; padding-left: 14px }
@@ -190,6 +189,11 @@ footer .icon { width: 16px }
 .fields > div, .choice, .option { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 15px 0; border-bottom: 1px solid var(--line) }
 .fields dt { color: var(--body) }
 .fields dd { text-align: right; font-weight: 500 }
+.fields .art { width: 32px }
+.materials > div { padding-block: 10px }
+.materials dd { white-space: nowrap }
+.materials .item { gap: 12px; color: var(--ink) }
+.materials .text { display: block; font-size: .93rem }
 .choice { width: 100%; text-align: left; padding-inline: 4px }
 .choice > .icon { color: var(--muted) }
 .choice small { display: block; margin-top: 3px }
@@ -216,6 +220,7 @@ body:has(dialog[open]) { overflow: hidden }
 .panel-bottom { margin-top: 24px; display: grid; gap: 12px }
 .listing { display: flex; align-items: flex-start; cursor: pointer; gap: 12px; padding: 18px 0; border-bottom: 1px solid var(--line) }
 .listing input { margin-top: 3px }
+.listing .art { width: 39px }
 .listing > span { flex: 1 }
 .listing small { display: block; margin-top: 6px; line-height: 1.65 }
 .listing:has(:checked) strong { color: var(--gold) }
@@ -286,6 +291,9 @@ dialog p + p, details p { margin-top: 12px }
   .entry { border-block: 1px solid var(--line); margin-top: -1px; min-height: 84px; row-gap: 3px }
   .entry .item { grid-row: 1 / 3; gap: 9px }
   .entry .art { width: 34px }
+  .entry .art.tall { height: 46px }
+  .listing { gap: 8px }
+  .listing .art { width: 31px }
   .item small, .entry .lock, .gain, .gain span { font-size: .86rem }
   .item strong { font-size: .95rem }
   .entry > .icon { grid-column: 3; grid-row: 1 / 3 }
@@ -347,7 +355,28 @@ const paths = {
   settings: 'M9.5 3 10 1.8h4L15 5l2 .9 3-.6 2 3.5-2.2 2.4v2L22 15.5 20 19l-3.2-.7-1.8 1-1 3h-4l-1-3-1.8-1L4 19l-2-3.5 2.2-2.3v-2L2 8.8l2-3.5 3 .6L9 5Z M15.5 12a3.5 3.5 0 1 0-7 0 3.5 3.5 0 1 0 7 0'
 };
 const icon = name => `<svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="${paths[name]}"/></svg>`;
-const art = name => `<span class="art ${name}" aria-hidden="true"><img src="redesign/items.png" alt=""></span>`;
+// Rare names vary. Match inventory art by base, or by the actual passive or support.
+const itemIcons = {
+  'Ruby Ring': 'ruby-ring',
+  'Prismatic Ring': 'prismatic-ring',
+  'Subterfuge Mask': 'subterfuge-mask',
+  'Rapid Attacks I': 'rapid-attacks-i',
+  'Honed Dagger': 'honed-dagger',
+  'Solar Amulet': 'solar-amulet',
+  'Sleek Jacket': 'sleek-jacket',
+  'Emerald': 'emerald',
+  "Greater Jeweller's Orb": 'greater-jewellers-orb',
+  'Diluted Liquid Ire': 'diluted-liquid-ire',
+  'Concentrated Liquid Suffering': 'concentrated-liquid-suffering',
+  'Liquid Paranoia': 'liquid-paranoia'
+};
+function art(base) {
+  const file = itemIcons[base];
+  if (!file) return '';
+  const format = base === 'Subterfuge Mask' ? 'notable' :
+    (base === 'Honed Dagger' || base === 'Sleek Jacket') ? 'tall' : '';
+  return `<img class="art ${format}" src="redesign/items/${file}.png" alt="">`;
+}
 const page = document.querySelector('#page');
 const dialog = document.querySelector('dialog');
 const bell = document.querySelector('[data-panel=alerts]');
@@ -378,20 +407,22 @@ const upgrades = {
     name: 'Subterfuge Mask', slot: 'Amulet anoint', type: 'Anoints', cost: 28,
     why: 'Improve evasion without replacing your amulet.',
     gains: ['ehp', 'dps'],
-    steps: ['Collect Distilled Paranoia (11 ex), Guilt (9 ex) and Despair (8 ex).',
+    materials: [['Diluted Liquid Ire', 11], ['Concentrated Liquid Suffering', 9], ['Liquid Paranoia', 8]],
+    steps: ['Gather one of each liquid shown above.',
             'Instill Subterfuge Mask on your equipped amulet.'],
     stats: { ehp: 3180, dps: 4420 }
   },
   gem: {
-    name: 'Martial Tempo', slot: 'Whirling Blades support', type: 'Skills', cost: 42,
+    name: 'Rapid Attacks I', slot: 'Whirling Blades support', type: 'Skills', cost: 42,
     why: 'Add a support socket to increase Whirling Blades damage.',
     changes: [['Support sockets',3,4]], gains: ['dps'],
-    steps: ["Get a Greater Jeweller’s Orb (38 ex) and Martial Tempo (4 ex).",
-            'Add a support socket to Whirling Blades, then socket Martial Tempo.'],
+    materials: [["Greater Jeweller's Orb", 38], ['Rapid Attacks I', 4]],
+    steps: ['Use the orb to add a support socket to Whirling Blades.',
+            'Socket Rapid Attacks I.'],
     stats: { dps: 26275 }
   },
   dagger: {
-    name: 'Piercing Dagger', slot: 'Main hand', type: 'Gear', cost: 335,
+    name: 'Honed Dagger', slot: 'Main hand', type: 'Gear', cost: 335,
     why: 'Raise physical damage and attack speed without losing a resistance.',
     gains: ['dps'],
     stats: { dps: 37840 }
@@ -404,8 +435,8 @@ const rings = [
     stats: { fire: 21, str: 14, cold: 10, lightning: 10, dps: 7400, ehp: 3980 } }
 ];
 const pieces = {
-  armour: { name: 'Mirage Shroud', slot: 'Body armour · +52 Spirit', cost: 245 },
-  jewel: { name: 'Gale Prism', slot: 'Emerald jewel · Life recoup', cost: 58 }
+  armour: { name: 'Mirage Shroud', base: 'Sleek Jacket', mod: '+52 Spirit', cost: 245 },
+  jewel: { name: 'Gale Prism', base: 'Emerald', mod: 'Life recoup', cost: 58 }
 };
 const swapStats = { spirit: 52, fire: 24, chaos: 8, dps: 2550 + 9700 - 1710, ehp: 6340 + 1620 + 2700 };
 const baseStats = { fire: 64, cold: 75, lightning: 78, chaos: 22, str: 112, dex: 198, int: 142, spirit: 130, dps: 142800, ehp: 28450 };
@@ -438,7 +469,7 @@ function milestone() {
 const action = (id, text) => `<button class="action" data-do="${id}">${text}</button>`;
 const fields = rows => `<dl class="fields">${rows.map(([key,value]) =>
   `<div><dt>${key}</dt><dd>${value}</dd></div>`).join('')}</dl>`;
-const summary = (id, name, slot) => `<span class="line item">${art(id)}<span><strong>${name}</strong><small>${slot}</small></span></span>`;
+const summary = (base, name, slot) => `<span class="line item">${art(base)}<span><strong>${name}</strong><small>${slot}</small></span></span>`;
 const syncButton = `<button class="quiet" data-panel="sync">${icon('sync')} Sync PoB2</button>`;
 const categories = ['All types','Gear','Anoints','Skills','Milestones'];
 function projectedChanges(item) {
@@ -455,7 +486,7 @@ function recommendation(id) {
   if (id === 'swap') {
     const { cost, ready } = milestone();
     return `<section class="feature" aria-label="Defensive swap">
-      <div class="showcase">${orbits}${art('armour')}</div>
+      <div class="showcase">${orbits}${art(pieces.armour.base)}</div>
       <div><h2 class="feature-title">Immortal defensive swap</h2>
         <p class="reason">${ready ? 'All three pieces are ready. Switch the six passives with the set to keep your defences intact.' :
           'Collect the missing pieces before changing your passives. The full set needs 160 Spirit.'}</p></div>
@@ -466,7 +497,7 @@ function recommendation(id) {
   const item = upgrades[id];
   const overBudget = id === 'ring' && budget < item.cost;
   return `<section class="feature" aria-label="Recommended upgrade">
-    <div class="showcase">${orbits}${art(id)}</div>
+    <div class="showcase">${orbits}${art(item.name)}</div>
     <div>
       <div class="line feature-heading"><h2 class="feature-title">${item.name}</h2><span class="slot">${item.slot}</span></div>
       <p class="reason">${item.why}</p>
@@ -488,7 +519,7 @@ function queueRows() {
       if (!['All types','Milestones'].includes(category)) continue;
       const { count, cost } = milestone();
       rows += `<button class="grid entry" data-panel="swap">
-        ${summary('armour', 'Immortal defensive swap', `${count} of 3 pieces · Requires 160 Spirit`)}
+        ${summary(pieces.armour.base, 'Immortal defensive swap', `${count} of 3 pieces · Requires 160 Spirit`)}
         <span class="lock">${icon('lock')} Locked</span>
         <span class="numeric">${cost ? cost + ' ex' : 'Collected'}</span>${icon('next')}</button>`;
       continue;
@@ -498,7 +529,7 @@ function queueRows() {
     const stat = item.gains[0];
     const gain = (100 * item.stats[stat] / stats()[stat]).toFixed(1);
     rows += `<button class="grid entry" data-panel="${id}">
-      ${summary(id, item.name, item.slot)}
+      ${summary(item.name, item.name, item.slot)}
       <span class="numeric gain">+${gain}% <span>${stat.toUpperCase()}</span></span>
       <span class="numeric">${item.cost} ex</span>${icon('next')}</button>`;
   }
@@ -539,7 +570,7 @@ function guide() {
     <h3 class="callout">Progression notes</h3>
     <p>Reach 75% fire resistance and 114 Strength. Then improve evasion and Whirling Blades before spending on a weapon.</p>
     <p class="callout">Collect the armour and jewel first. Change the six passive nodes with the whole set once it supplies at least 160 Spirit.</p>
-    <button class="choice" data-panel="swap">${summary('armour','Immortal defensive swap',has('swap') ? 'Complete' : milestone().count + ' of 3 pieces collected')}${icon('next')}</button>
+    <button class="choice" data-panel="swap">${summary(pieces.armour.base,'Immortal defensive swap',has('swap') ? 'Complete' : milestone().count + ' of 3 pieces collected')}${icon('next')}</button>
     <details><summary>Target Build and Guide Preset</summary>
     <p>Sample target from poe.ninja/poe2/pob/31d08, paired with the Immortal Version guide notes.</p>
     <p>A shared preset includes the target, guide notes, milestones and stat weights. Personal Snapshots and account credentials stay local.</p></details>
@@ -578,6 +609,7 @@ function matches() {
   return visible.map((ring,i) => `
     <label class="listing">
       <input type="radio" name="ring" value="${i}" ${selected === i ? 'checked' : ''}>
+      ${art(ring.base)}
       <span>
         <span class="line spread"><strong>${ring.name}</strong><b>${ring.cost} ex</b></span>
         <small>${ring.base} · +${ring.fire}% fire resistance, +${ring.str} Strength, ${ring.extra}</small>
@@ -605,14 +637,18 @@ function swapPanel() {
   const { count, cost, projected, ready } = milestone();
   return `<p>Keep your current defences until all three pieces are available. Equip them together and switch six passive nodes to recoup.</p>
     <h3>${count} of 3 pieces collected</h3>
-    ${fields([['Spirit amulet','Equipped'], ...Object.entries(pieces).map(([id,item]) =>
-      [item.name, has(id) ? 'Collected' : item.cost + ' ex'])])}
+    <dl class="fields materials">
+      <div><dt>${summary('Solar Amulet','Solar Amulet','Amulet · Spirit')}</dt><dd>Equipped</dd></div>
+      ${Object.entries(pieces).map(([id,item]) => `<div>
+        <dt>${summary(item.base,item.name,item.base + ' · ' + item.mod)}</dt>
+        <dd>${has(id) ? 'Collected' : `${item.cost} ex
+          <button class="text" data-do="${id}" aria-label="Mark bought, ${item.name}">Mark bought</button>`}</dd>
+      </div>`).join('')}
+    </dl>
     <p>${cost ? `${cost} ex remaining, plus 28,400 gold for the passive changes.` : 'All pieces collected. Allow 28,400 gold for the passive changes.'}</p>
     <h3>Before you switch</h3>
     <p>${has('ring') ? 'Fire resistance and Strength requirements met.' : 'Fix fire resistance and Strength with Ring 2 first.'}</p>
     <p>${has('armour') ? `The collected armour projects ${projected} Spirit, above the 160 required.` : 'You have 130 of 160 Spirit. Mirage Shroud adds 52 when equipped.'}</p>
-    ${Object.entries(pieces).map(([id,item]) => has(id) ? '' :
-      `<button class="choice" data-do="${id}">${summary(id,item.name,item.slot)}<span class="gold">Mark bought</span></button>`).join('')}
     <details><summary>Passive changes</summary>
       <p>Refund four Precision Salvo and two Swift Blades nodes. Allocate three Patient Barrier and three Hale Heart Recoup nodes with the swap.</p>
     </details>
@@ -621,8 +657,11 @@ function swapPanel() {
 function otherPanel(id) {
   const item = upgrades[id];
   const instructions = item.steps ?
-    `<ol>${item.steps.map(step => '<li>' + step + '</li>').join('')}</ol>` :
-    '<h3>Rapture Fang · Instant Buyout</h3><p>348 physical DPS, +19% attack speed and +3.4% base critical strike chance.</p>';
+    `<dl class="fields materials">${item.materials.map(([base, cost]) =>
+      `<div><dt class="line">${art(base)}${base}</dt><dd>${cost} ex</dd></div>`).join('')}</dl>
+      <ol>${item.steps.map(step => '<li>' + step + '</li>').join('')}</ol>` :
+    `<h3 class="line">${art(item.name)}Rapture Fang · Instant Buyout</h3>
+      <p>348 physical DPS, +19% attack speed and +3.4% base critical strike chance.</p>`;
   return `<p>${item.why}</p>${instructions}
     ${fields([['Estimated cost',item.cost + ' ex'], ...projectedChanges(item).map(([key,from,to]) => [key, from + ' → ' + to])])}
     <div class="panel-bottom">${action(id, item.steps ? 'Mark complete' : 'Mark Rapture Fang bought')}</div>
@@ -630,13 +669,13 @@ function otherPanel(id) {
 }
 function alertsPanel() {
   const alerts = [
-    ['ring', 'Viper Band', 'Ruby Ring', 28],
-    ['armour', 'Mirage Shroud', 'Body armour', 245],
-    ['dagger', 'Rapture Fang', 'Piercing Dagger', 335]
+    ['ring', rings[0].name, rings[0].base, rings[0].cost],
+    ['armour', pieces.armour.name, pieces.armour.base, pieces.armour.cost],
+    ['dagger', 'Rapture Fang', upgrades.dagger.name, upgrades.dagger.cost]
   ].filter(([id,,,cost]) => !has(id) && (id !== 'ring' || (watching && cost <= budget)));
   return `<p>Sample matches for your watched items. Recorded purchases leave this list.</p>
-    ${alerts.map(([id,name,slot,cost]) => `<button class="choice" data-panel="${id === 'armour' ? 'swap' : id}">
-      ${summary(id,name,slot)}<span class="numeric">${cost} ex</span>${icon('next')}</button>`).join('') ||
+    ${alerts.map(([id,name,base,cost]) => `<button class="choice" data-panel="${id === 'armour' ? 'swap' : id}">
+      ${summary(base,name,base)}<span class="numeric">${cost} ex</span>${icon('next')}</button>`).join('') ||
       '<p class="empty">No new matches for your watches.</p>'}
     <button class="text callout" data-panel="settings">Alert settings ${icon('arrow')}</button>`;
 }

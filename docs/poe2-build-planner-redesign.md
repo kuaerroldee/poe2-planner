@@ -6,6 +6,8 @@
 
 Open the HTML file locally with the adjacent `redesign/` folder in place. It runs offline using one sample character and illustrative prices, gains and alerts. **Reset** restores the initial plan. The proposal leaves the app, original prototype and locked scope intact.
 
+Use the [in-game and trade icons](redesign/README.md) throughout the plan. Match gear by base type, so Viper Band shows the Ruby Ring and Dusk Loop shows the Prismatic Ring. For a live listing, prefer its supplied icon to preserve unique and alternate artwork. If the icon is unknown, keep the item name visible and omit the image.
+
 ## What changes on screen
 
 At the app’s minimum window size (960 × 620), the original puts the first row about 500 pixels down. The listing table opens immediately, and the player has to scroll to see another option. At wider sizes the alerts feed also opens, repeating the same ring and price. The new view fits the full decision and two alternatives at minimum size. All four follow-up rows fit at 1280 × 840.
