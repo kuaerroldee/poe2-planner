@@ -17,7 +17,7 @@ At the app’s minimum window size (960 × 620), the original puts the first row
 | What do I do next? | One recommendation with the slot, reason, relevant stat changes and cost. **View listings** for gear or **View steps** for a change the player makes directly. |
 | What else could I do? | **Up next** keeps gear, anoints, jewels, skills and passives in one queue. Show one relevant gain, one price and any blocking condition. Filtering affects only these alternatives. |
 | How does this affect my build? | **Character** holds the full Snapshot and requirements. **Guide** holds the Target Build, progression notes and Milestone Bundles. Keep the Snapshot age and **Sync PoB2** close to the plan. |
-| What can I afford? | **View listings** starts with the lowest price. If you prefer a stat, compare the extra cost with the cheapest match. The bell shows the cheapest match for each watched slot. |
+| What can I afford? | **View listings** starts with the lowest price. When you prefer stats, see the price comparison in [Trade search](#trade-search). The bell shows the cheapest match for each watched slot. |
 | How do I change the search? | Open **Trade** and choose a slot, or use **Edit search filters** in a listing panel to open the same editor for that slot. |
 
 The trade-off is one extra click for full stats or a live feed. Keep a blocker that could invalidate the recommendation in the recommendation itself. The [visual guide](../DESIGN.md) describes the type, colours and spacing.
@@ -28,7 +28,7 @@ Each slot keeps its own settings while the preview is open.
 
 - **Show first** defaults to **Lowest price**. Pick a stat such as **Most Energy Shield** to move the highest rolls to the top. All qualifying items stay visible.
 - **Show first → Multiple stats** lets you choose several stats with **Add priority**. Drag a stat by its six-dot grip or use the up and down buttons. The list previews the new order as you drag. Drop to update the listings, or press **Esc** or release outside the list to cancel. Use × to remove a stat.
-- Items with more of the preferred stats come first. When counts tie, compare the highest roll on the first priority, then the next priority, and finally the lowest price. Each listing shows how many priorities it meets.
+- Items with more of the preferred stats come first. When counts tie, compare the highest roll on the first priority, then the next priority, and finally the lowest price. Each listing shows how many priorities it meets. The comparison note compares price against the cheapest match when the top listing leads on matched stats (or with a single stat or custom score), and against the tied runner-up when a priority stat breaks a tie.
 - **Minimum** sets the lowest acceptable value for a stat. Ring 2 always needs at least 11% fire resistance and 2 Strength. The body armour needs 30 Spirit. The plan and alerts use the cheapest item that meets every requirement.
 - **Show first → Custom score (advanced)** lets experienced players assign exact weights. Each weight controls how many points one unit of that stat adds. For example, 10 Life at a weight of 2 adds 20 points. The highest total appears first. **Minimum score** excludes lower totals. Switching to a price or stat preference pauses scoring and remembers the settings for later.
 
