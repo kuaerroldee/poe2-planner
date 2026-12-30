@@ -17,14 +17,18 @@ At the app’s minimum window size (960 × 620), the original puts the first row
 | What do I do next? | One recommendation with the slot, reason, relevant stat changes and cost. **View listings** for gear or **View steps** for a change the player makes directly. |
 | What else could I do? | **Up next** keeps gear, anoints, jewels, skills and passives in one queue. Show one relevant gain, one price and any blocking condition. Filtering affects only these alternatives. |
 | How does this affect my build? | **Character** holds the full Snapshot and requirements. **Guide** holds the Target Build, progression notes and Milestone Bundles. Keep the Snapshot age and **Sync PoB2** close to the plan. |
-| What can I afford? | **View listings** compares eligible items cheapest first. The bell shows the cheapest match for each watched slot. |
+| What can I afford? | **View listings** starts with the lowest price. If you prefer a stat, compare the extra cost with the cheapest match. The bell shows the cheapest match for each watched slot. |
 | How do I change the search? | Open **Trade** and choose a slot, or use **Edit search filters** in a listing panel to open the same editor for that slot. |
 
 The trade-off is one extra click for full stats or a live feed. Keep a blocker that could invalidate the recommendation in the recommendation itself. The [visual guide](../DESIGN.md) describes the type, colours and spacing.
 
 ## Trade search
 
-Each slot keeps its own settings while the preview is open. **Minimum** sets the lowest acceptable value for a stat. Ring 2 always needs at least 11% fire resistance and 2 Strength. The body armour needs 30 Spirit. **Weight** changes how many points each unit of the stat contributes. A weight of zero still enforces the minimum. Set **Minimum score** to exclude items below the total you want.
+Each slot keeps its own settings while the preview is open.
+
+- **Show first** defaults to **Lowest price**. Pick a stat such as **Most Energy Shield** to move the highest rolls to the top. All qualifying items stay visible. The lower price wins a tie.
+- **Minimum** sets the lowest acceptable value for a stat. Ring 2 always needs at least 11% fire resistance and 2 Strength. The body armour needs 30 Spirit. The plan and alerts use the cheapest item that meets every requirement.
+- **Show first → Custom score (advanced)** lets you combine multiple stats. Each weight controls how many points one unit of that stat adds. For example, 10 Life at a weight of 2 adds 20 points. The highest total appears first. **Minimum score** excludes lower totals. Switching to a price or stat preference pauses scoring and remembers the settings for later.
 
 **Max price** is in Exalted Orbs. Clear it to remove the limit. Instant Buyout is the default. **Include In-Person listings** also shows offers that need a whisper. Item level and open sockets, where applicable, are below the watch controls. Search results, upgrade prices and simulated alerts use the same filters. On narrow screens, tap the match count to jump to results.
 
@@ -44,7 +48,8 @@ Each slot keeps its own settings while the preview is open. **Minimum** sets the
 
 ## Review the example
 
-- Open **View listings → Edit search filters**. Set **Energy Shield** to **54**. Only Dusk Loop remains. Check the 38 ex price and the change from 112 to 126 Strength on the plan.
+- Open **View listings → Edit search filters** and choose **Show first → Most Energy Shield**. Dusk Loop moves above Viper Band. Its 54 extra Energy Shield costs 10 ex more. The plan still starts at 28 ex.
+- Set the **Energy Shield** minimum to **54**. Only Dusk Loop remains. Check the 38 ex price and the change from 112 to 126 Strength on the plan.
 - In **Trade**, reset Ring 2 filters and set **Max price** to **27.8**. No Instant Buyout matches. Enable **Include In-Person listings** to see Gloom Twirl at 20 ex. Mark it bought, undo, then reset the filters.
 - Open **Immortal defensive swap** and collect both pieces first. Character Spirit stays at 130. Fix Ring 2 and the ready set moves to the front. Apply the set together and check for 182 Spirit.
 - Use **Sync PoB2** to simulate a matching Snapshot. The unverified notice clears. The prototype demonstrates the interaction only. It has no importer, trade connection, background watcher or credential storage.

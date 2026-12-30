@@ -234,16 +234,26 @@ dialog p + p, details p { margin-top: 12px }
 
 /* Trade has one editor per slot. Keep the plan free of search controls. */
 .slot-picker { color: var(--muted); gap: 10px }
-.slot-picker select { min-width: 145px; padding-left: 12px; border-color: var(--edge); color: var(--ink); background-color: var(--header) }
+.slot-picker select, .preference select { min-width: 145px; padding-left: 12px; border-color: var(--edge); color: var(--ink); background-color: var(--header) }
+.preference { margin: 4px 0 10px }
+.preference .filter { width: min(74%, 228px) }
+.preference select { width: 100%; min-width: 0; text-overflow: ellipsis }
+.preference select:hover, .slot-picker select:hover { border-color: #686d78 }
+.order-note { color: var(--body); text-wrap: pretty; margin: 0 0 4px }
+.order-note:empty { display: none }
+.order-note strong { color: var(--ink); white-space: nowrap }
+.editor .order-note { display: none }
 .trade { display: grid; grid-template-columns: 42% minmax(0,1fr); gap: clamp(24px,5vw,64px); border-block: 1px solid var(--line); padding: 24px 0 }
 .trade-head { min-height: 34px; margin-bottom: 12px; position: sticky; top: 0; background: var(--base); z-index: 1 }
 .jump { display: none }
-.trade input, #match-count { scroll-margin-top: 58px }
+.trade input, .trade select, #match-count { scroll-margin-top: 58px }
 .trade-head h2 { font-size: 1.62rem }
 .trade .option { padding: 9px 0; min-height: 46px; color: var(--body) }
 .trade details { margin: 12px 0 0 }
-.hint { color: var(--body); margin: 0 0 16px; text-wrap: pretty }
-.mod-row { display: grid; grid-template-columns: minmax(0,1fr) 78px 30%; align-items: center; gap: 14px; padding-block: 5px }
+.mod-row { display: grid; grid-template-columns: minmax(0,1fr) 94px; align-items: center; gap: 14px; padding-block: 5px }
+.mod-row.muted span:nth-child(2) { text-align: center }
+.editor:not(.scoring) .advanced { display: none }
+.scoring .mod-row { grid-template-columns: minmax(0,1fr) 78px 30% }
 .mod-row.muted { padding-bottom: 3px }
 .mod-row label { color: var(--body) }
 .trade input[type=number] { padding: 5px 8px; height: 34px; text-align: right; background-color: var(--header) }
@@ -253,7 +263,8 @@ dialog p + p, details p { margin-top: 12px }
 .weight { display: flex; gap: 8px; align-items: center }
 .weight input { width: 100%; min-width: 0; height: 24px; cursor: pointer; margin: 0 }
 .weight span { min-width: 2em; text-align: right; font-size: .94rem }
-.score-help { margin: 9px 0 6px; padding-bottom: 16px; border-bottom: 1px solid var(--line) }
+.thresholds { margin: 14px 0 12px; padding-bottom: 3px; border-bottom: 1px solid var(--line) }
+.thresholds .option { border: 0 }
 .listing-tools { margin: 18px 0 4px; flex-wrap: wrap }
 .listing .art.tall { height: 55px }
 .listing b, .listing .score { white-space: nowrap }
@@ -266,7 +277,9 @@ dialog p + p, details p { margin-top: 12px }
 .purchased { padding: 18px 0 }
 @media (max-width: 900px) {
   .trade { grid-template-columns: 45% minmax(0,1fr); gap: 24px }
-  .mod-row { grid-template-columns: minmax(0,1fr) 68px 28%; gap: 9px; font-size: .93rem }
+  .scoring .mod-row { grid-template-columns: minmax(0,1fr) 68px 28%; gap: 9px; font-size: .93rem }
+  .preference { gap: 8px }
+  .preference select { padding-left: 8px; font-size: .92rem }
   .weight { gap: 4px }
   .trade input[type=number] { padding-inline: 5px }
   .offers .listing { gap: 8px }
@@ -279,10 +292,12 @@ dialog p + p, details p { margin-top: 12px }
   .trade-head button { font-size: .93rem }
   .jump { display: inline-flex; gap: 3px; color: var(--gold); min-height: 34px }
   .jump .icon { width: 15px }
-  .offers .muted.order { display: none }
   .trade .offers .trade-head { position: static }
+  .editor:not(.scoring) .order-note:not(:empty) { display: block }
+  .editor:not(.scoring) .order-note:not(:empty) + #preference-help,
+  .editor:not(.scoring) + .offers .order-note { display: none }
   .slot-picker select { min-width: 0 }
-  .mod-row { grid-template-columns: minmax(0,1fr) 67px 29% }
+  .scoring .mod-row { grid-template-columns: minmax(0,1fr) 67px 29% }
   .offers { border-top: 1px solid var(--line); padding-top: 14px }
 }
 @media (max-width: 385px) {
@@ -290,7 +305,7 @@ dialog p + p, details p { margin-top: 12px }
   .slot-picker select { padding-left: 8px }
   .trade-head h2 { font-size: 1.38rem }
   .trade-head button { font-size: .88rem }
-  .mod-row { gap: 6px }
+  .scoring .mod-row { gap: 6px }
   .results .fields { font-size: .93rem }
 }
 
@@ -561,7 +576,7 @@ let unread = true, refreshed = false, tradeSlot = 'ring';
 const has = id => changesLog.some(change => change.id === id);
 function defaultSearch(id, watch = market[id].watch) {
   const { budget, mods } = market[id];
-  const search = { budget, score: 0, level: 0, sockets: 0, inPerson: false, watch };
+  const search = { budget, first: 'price', score: 0, level: 0, sockets: 0, inPerson: false, watch };
   for (const [key, [, floor, weight]] of Object.entries(mods)) {
     search['min-' + key] = floor;
     search['weight-' + key] = weight;
@@ -571,19 +586,29 @@ function defaultSearch(id, watch = market[id].watch) {
 const defaultSearches = () => Object.fromEntries(Object.keys(market).map(id => [id, defaultSearch(id)]));
 let searches = defaultSearches();
 
+// The plan, alert and bundle prices always use the cheapest eligible offer.
 function matching(id) {
   const search = searches[id];
   const keys = Object.keys(market[id].mods);
-  return market[id].listings.filter(item =>
+  const eligible = market[id].listings.filter(item =>
     item.cost <= search.budget && (!item.inPerson || search.inPerson) &&
     item.level >= search.level && (item.sockets || 0) >= search.sockets &&
     keys.every(key => (item.mods[key] || 0) >= search['min-' + key])
-  ).map(item => {
+  ).sort((a, b) => a.cost - b.cost);
+  if (search.first !== 'score') return eligible;
+  return eligible.map(item => {
     const total = keys.reduce((sum, key) => sum + (item.mods[key] || 0) * search['weight-' + key], 0);
     return { ...item, score: Number(total.toFixed(2)) };
-  }).filter(item => item.score >= search.score).sort((a, b) => a.cost - b.cost);
+  }).filter(item => item.score >= search.score);
 }
-function selectedListing(id, results = matching(id)) {
+function orderedMatches(id) {
+  const { first } = searches[id];
+  const results = matching(id);
+  if (first === 'price') return results;
+  const value = item => first === 'score' ? item.score : item.mods[first] || 0;
+  return results.sort((a, b) => value(b) - value(a) || a.cost - b.cost);
+}
+function selectedListing(id, results = orderedMatches(id)) {
   return results.find(item => item.name === searches[id].selected) || results[0];
 }
 function itemStats(item) {
@@ -784,6 +809,29 @@ function watchOption(id) {
   return `<label class="option">Watch ${market[id].slot} for matches
     <input type="checkbox" data-watch="${id}" ${searches[id].watch ? 'checked' : ''}></label>`;
 }
+function orderPicker(id) {
+  const options = [['price', 'Lowest price']];
+  for (const [key, [label]] of Object.entries(market[id].mods)) {
+    const stat = label.replace(' %', '');
+    const name = label.endsWith('%') || key === 'physical'
+      ? 'Highest ' + stat[0].toLowerCase() + stat.slice(1) : 'Most ' + stat;
+    options.push([key, name]);
+  }
+  options.push(['score', 'Custom score (advanced)']);
+  return `<label class="line spread preference">
+    Show first
+    <span class="filter line">
+      <select id="show-first" aria-describedby="preference-help">
+        ${options.map(([key, label]) => `<option value="${key}" ${searches[id].first === key ? 'selected' : ''}>${label}</option>`).join('')}
+      </select>${icon('down')}
+    </span>
+  </label>`;
+}
+function orderHelp(id) {
+  if (searches[id].first !== 'score') return 'Choose a stat to see higher values first. Set a minimum to exclude lower values.';
+  const example = { ring: '10 Life', dagger: '10% attack speed', armour: '10 Spirit', jewel: '10% crit chance' };
+  return `At a weight of 2, ${example[id]} adds 20 points. Higher scores come first. The minimum score only applies here.`;
+}
 function trade() {
   const id = tradeSlot;
   const { mods, slot, hint, listings } = market[id];
@@ -797,26 +845,31 @@ function trade() {
     return `<input type="number" id="${key}" data-filter="${key}" aria-label="${label}"
       min="${floor}" step="any" placeholder="${floor || 'Any'}" value="${value === Infinity ? '' : value}">`;
   }
-  const results = matching(id);
+  const results = orderedMatches(id);
+  const note = orderNote(id, results);
   return `<div class="trade">
-    <section class="editor" aria-label="${slot} search filters">
+    <section class="editor${search.first === 'score' ? ' scoring' : ''}" aria-label="${slot} search filters">
       <div class="line spread trade-head">
         <h2 id="filters-title" tabindex="-1">Stat filters</h2>
         <button class="jump" data-do="show-matches"><span>${matchCount(results.length)}</span>${icon('down')}</button>
         <button class="text" data-do="reset-filters">Reset filters</button>
       </div>
-      <p class="hint">${hint}</p>
-      <div class="mod-row muted" aria-hidden="true"><span>Stat</span><span>Minimum</span><span>Weight</span></div>
-      ${Object.entries(mods).map(([key, [label, floor]]) => {
-        const weight = search['weight-' + key];
-        return `<div class="mod-row">
-          <label for="min-${key}">${label.replace(' %', '&nbsp;%')}</label>${number('min-' + key, 'Minimum ' + label, floor)}
-          <span class="weight"><input type="range" min="0" max="4" step="0.1" value="${weight}"
-            data-filter="weight-${key}" aria-label="${label} weight"><span>${weight.toFixed(1)}</span></span>
-        </div>`;
-      }).join('')}
-      <p class="muted score-help">Each stat adds its value × weight to the score. A weight of 0 keeps the minimum in effect.</p>
-      <label class="option">Minimum score ${number('score', 'Minimum score')}</label>
+      ${orderPicker(id)}
+      <p class="order-note" role="status">${note}</p>
+      <p class="muted" id="preference-help">${orderHelp(id)}</p>
+      <div class="thresholds">
+        <div class="mod-row muted" aria-hidden="true"><span>Stat</span><span>Minimum</span><span class="advanced">Weight</span></div>
+        ${Object.entries(mods).map(([key, [label, floor]]) => {
+          const weight = search['weight-' + key];
+          return `<div class="mod-row">
+            <label for="min-${key}">${label.replace(' %', '&nbsp;%')}</label>${number('min-' + key, 'Minimum ' + label, floor)}
+            <span class="weight advanced"><input type="range" min="0" max="4" step="0.1" value="${weight}"
+              data-filter="weight-${key}" aria-label="${label} weight"><span>${weight.toFixed(1)}</span></span>
+          </div>`;
+        }).join('')}
+        <label class="option advanced">Minimum score ${number('score', 'Minimum score')}</label>
+      </div>
+      <p class="muted">${hint}</p>
       <label class="option">Max price (ex) ${number('budget', 'Max price in ex')}</label>
       <label class="option">Include In-Person listings <input type="checkbox" id="in-person" data-filter="inPerson" ${search.inPerson ? 'checked' : ''}></label>
       ${watchOption(id)}
@@ -828,19 +881,45 @@ function trade() {
     <section class="offers" aria-label="${slot} results">
       <div class="line spread trade-head">
         <h2 aria-live="polite" id="match-count" tabindex="-1">${matchCount(results.length)}</h2>
-        <span class="muted order">Lowest price first</span>
         <button class="jump" data-do="show-filters">${icon('filter')} Edit filters</button>
       </div>
+      <p class="order-note" role="status">${note}</p>
       <div class="results" data-slot="${id}">${matches(id, results, 'page')}</div>
       <p class="muted callout">Sample listings only. Marking an item bought updates this plan. Purchases are manual.</p>
     </section>
   </div>`;
 }
+function formatMod(id, key, value) {
+  const label = market[id].mods[key][0];
+  return `${value}${label.endsWith('%') ? '%' : ''} ${label.replace(' %', '')}`;
+}
+function orderNote(id, results) {
+  const { first } = searches[id];
+  if (first === 'price' || !results.length) return '';
+  const top = results[0];
+  const cheapest = results.reduce((best, item) => item.cost < best.cost ? item : best);
+  const extra = top.cost - cheapest.cost;
+  const score = first === 'score';
+  if (!score && !top.mods[first]) {
+    const stat = market[id].mods[first][0].replace(' %', '');
+    return `No matching item has ${stat}. Showing the lowest price first.`;
+  }
+  if (results.length === 1) return '';
+  if (score && results.every(item => item.score === top.score)) return 'Scores are tied. Showing the lowest price first.';
+  if (!extra) {
+    const benefit = score ? 'the highest score' : formatMod(id, first, top.mods[first]);
+    return `${top.name} offers ${benefit} at the lowest price.`;
+  }
+  const difference = score ? top.score - cheapest.score : top.mods[first] - (cheapest.mods[first] || 0);
+  const gain = Number(difference.toFixed(2));
+  const benefit = score ? `${gain} points` : formatMod(id, first, gain);
+  return `Compared with ${cheapest.name}, ${top.name} gives you +${benefit} for <strong>${extra} ex more</strong>.`;
+}
 function listingMods(id, item) {
+  const { first } = searches[id];
   return Object.entries(item.mods).map(([key, value]) => {
-    const label = market[id].mods[key][0];
-    const percent = label.endsWith('%');
-    return `${value}${percent ? '%' : ''} ${percent ? label.slice(0, -2) : label}`;
+    const text = formatMod(id, key, value);
+    return key === first ? `<b class="positive">${text}</b>` : text;
   }).join(' · ');
 }
 function matches(id, results, context) {
@@ -859,7 +938,7 @@ function matches(id, results, context) {
       ${art(item.base)}
       <span>
         <span class="line spread"><strong>${item.name}</strong><b>${item.cost} ex</b></span>
-        <small>${item.base} · ${item.inPerson ? 'In-Person' : 'Instant Buyout'} · <span class="score">Score ${item.score}</span></small>
+        <small>${item.base} · ${item.inPerson ? 'In-Person' : 'Instant Buyout'}${item.score === undefined ? '' : ` · <span class="score">Score ${item.score}</span>`}</small>
         <span class="mods">${listingMods(id, item)}</span>
         ${searches[id].level || item.sockets ? `<small>Item level ${item.level}${item.sockets ? ' · ' + item.sockets + ' open socket' + (item.sockets === 1 ? '' : 's') : ''}</small>` : ''}
       </span>
@@ -870,21 +949,26 @@ function matches(id, results, context) {
     <div class="panel-bottom">${action(id,'Mark ' + pick.name + ' bought')}</div>`;
 }
 function listingsPanel(id) {
-  const results = matching(id);
+  const results = orderedMatches(id);
   return `<p>${market[id].hint}</p>
     <div class="line spread listing-tools">
       <button class="quiet" data-trade="${id}">${icon('filter')} Edit search filters</button>
       <span class="muted">${matchCount(results.length)}${Number.isFinite(searches[id].budget) ? ` · Max ${searches[id].budget} ex` : ''}</span>
     </div>
+    <p class="order-note">${orderNote(id, results)}</p>
     <div class="results" data-slot="${id}">${matches(id, results, 'panel')}</div>
     <p class="callout muted">Recording a purchase only updates this preview. It won’t buy or equip anything in the game.</p>`;
 }
 function updateResults() {
-  const results = matching(tradeSlot);
+  const results = orderedMatches(tradeSlot);
   const search = searches[tradeSlot];
   if (search.selected && !results.some(item => item.name === search.selected)) delete search.selected;
   page.querySelector('#match-count').textContent = matchCount(results.length);
   page.querySelector('.editor .jump span').textContent = matchCount(results.length);
+  const note = orderNote(tradeSlot, results);
+  for (const line of page.querySelectorAll('.order-note')) {
+    if (line.innerHTML !== note) line.innerHTML = note;
+  }
   page.querySelector('.results').innerHTML = matches(tradeSlot, results, 'page');
   updateBell();
 }
@@ -970,7 +1054,7 @@ const panels = {
 };
 let activePanel, previousPanel;
 function openPanel(id, previous = '') {
-  if (previous === 'alerts' && id in market) delete searches[id].selected;
+  if (previous === 'alerts' && id in market) searches[id].selected = matching(id)[0].name;
   if (id === 'alerts') {
     unread = false;
     bell.classList.remove('unread');
@@ -1085,6 +1169,12 @@ document.addEventListener('change', event => {
     tradeSlot = input.value;
     render();
     page.querySelector('#trade-slot').focus({ preventScroll: true });
+  } else if (input.id === 'show-first') {
+    searches[tradeSlot].first = input.value;
+    delete searches[tradeSlot].selected;
+    page.querySelector('.editor').classList.toggle('scoring', input.value === 'score');
+    page.querySelector('#preference-help').textContent = orderHelp(tradeSlot);
+    updateResults();
   } else if (input.dataset.watch) {
     searches[input.dataset.watch].watch = input.checked;
     for (const box of document.querySelectorAll('[data-watch="' + input.dataset.watch + '"]')) box.checked = input.checked;
@@ -1093,7 +1183,7 @@ document.addEventListener('change', event => {
     const container = input.closest('.results');
     const id = container.dataset.slot;
     searches[id].selected = input.value;
-    container.innerHTML = matches(id, matching(id), dialog.open ? 'panel' : 'page');
+    container.innerHTML = matches(id, orderedMatches(id), dialog.open ? 'panel' : 'page');
     container.querySelector(':checked').focus({ preventScroll: true });
   }
 });

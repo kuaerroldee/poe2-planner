@@ -1,5 +1,5 @@
 # Project Progress
-Last updated: 2026-12-30 08:03 UTC (2026-12-30 16:03 PHT)
+Last updated: 2026-12-30 09:12 UTC (2026-12-30 17:12 PHT)
 
 ## Goal
 
@@ -21,7 +21,7 @@ The redesign proposal starts from `main` at `a11e096`. The player’s priority i
 
 The offline prototype now bundles [12 game and trade icons](docs/redesign/README.md). Match the image to the base item, passive or material being discussed. Verified image loading and each recommendation state offline at all five widths.
 
-The [Trade view](docs/poe2-build-planner-redesign.html#trade) and **Edit search filters** in each listing panel now expose per-slot stat minimums, weights, score, budget and listing options. The plan and simulated alerts reflect eligible sample offers. Offline Chromium checks at five widths covered filtered purchases, watch settings, empty results, independent resets, alternate milestone items, undo and sync.
+The [Trade view](docs/poe2-build-planner-redesign.html#trade) and **Edit search filters** in each listing panel support per-slot minimums, budget and listing options. **Show first** sorts by price or a preferred stat and explains the difference from the cheapest offer. **Custom score (advanced)** retains the original weights and score threshold. Offline Chromium checks at five widths covered preference changes, plan and alert pricing, filtered purchases, watch settings, empty results, independent resets, alternate milestone items, undo and sync.
 
 Issue `#1` is merged and closed on `main` (PR `#10`, commit `744ef74`). Issue `#2` is implemented, two-axis code-reviewed, fixed, and verified (typecheck, 5 test files / 43 tests, production build) on branch `feat/2-target-build-milestone-queue`, pushed to `origin` and ready to be gated into a PR with `/no-mistakes` locally on T3.
 
