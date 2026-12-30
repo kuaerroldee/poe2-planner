@@ -1,6 +1,6 @@
 ---
-name: PoE 2 Planner prototype
-description: Suggested visual language for the offline upgrade plan.
+name: PoE 2 Planner
+description: Approved visual language for the upgrade plan redesign.
 colors:
   gold: "#e8c48a"
   spring: "#f4d6a4"
@@ -89,13 +89,13 @@ components:
     padding: "26px 36px 26px 0"
 ---
 
-# PoE 2 Planner · Proposed prototype design
+# PoE 2 Planner · Approved redesign
 
 ## Overview
 
 **Upgrade comparison**
 
-This proposal applies only to the [offline prototype](docs/poe2-build-planner-redesign.html). The desktop app retains its current interface.
+These visual tokens govern the approved redesign shown in the [offline prototype](docs/poe2-build-planner-redesign.html). The desktop app currently retains its pre-redesign interface until the upcoming issues implement these screens.
 
 Use [Path of Exile 2 inventory and passive icons](docs/redesign/README.md) so players recognise the same item in the plan and in the game. Preserve the image proportions, especially for tall weapons and armour.
 

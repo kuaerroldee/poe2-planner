@@ -29,7 +29,7 @@ A **Snapshot** is the player's timestamped PoB2 export. A **Target Build** pairs
 
 ## Evidence on hand
 
-[Project scope](docs/poe2-build-planner-design.md) describes the intended product. [Progress](PROGRESS.md) tracks delivery. The [original prototype](docs/poe2-build-planner-visual.html) supplies illustrative characters, items and prices.
+The approved redesign is documented in [docs/poe2-build-planner-redesign.md](docs/poe2-build-planner-redesign.md) and the [interactive prototype](docs/poe2-build-planner-redesign.html). [Project scope](docs/poe2-build-planner-design.md) holds the original decisions and canonical terminology, [Progress](PROGRESS.md) tracks delivery, and the [original prototype](docs/poe2-build-planner-visual.html) preserves the pre-redesign reference.
 
 ## Product principles
 
