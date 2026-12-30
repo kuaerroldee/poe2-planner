@@ -34,7 +34,7 @@ export interface TradeEditorViewProps {
     patch: Partial<SlotFilterConfig>,
     fallbackFilter: SlotFilterConfig
   ) => void;
-  onResetFilter: (upgradeKey: string) => void;
+  onResetFilter: (upgradeKey: string, defaultFilter: SlotFilterConfig) => void;
   onSearchSlot: (upgradeKey: string, force: boolean) => void;
   onBackToPlan: () => void;
 }
@@ -272,7 +272,7 @@ export function TradeEditorView({
             <button
               type="button"
               className="text"
-              onClick={() => onResetFilter(activeItem.key)}
+              onClick={() => onResetFilter(activeItem.key, defaults.defaultFilter)}
             >
               Reset filters
             </button>
@@ -647,7 +647,7 @@ export function TradeEditorView({
               <button
                 type="button"
                 className="text"
-                onClick={() => onResetFilter(activeItem.key)}
+                onClick={() => onResetFilter(activeItem.key, defaults.defaultFilter)}
               >
                 Reset {activeItem.slot} filters
               </button>

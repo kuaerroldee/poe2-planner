@@ -1,3 +1,5 @@
+const RULE_NAMES = ["Ip", "Account"] as const;
+
 export interface RateLimitRule {
   maxHits: number;
   periodSeconds: number;
@@ -154,8 +156,9 @@ export class TradeRateLimiter {
       }
     }
 
-    for (const [key, buckets] of this.bucketsByKey) {
-      if (!key.startsWith(`${scope}:`)) continue;
+    for (const ruleName of RULE_NAMES) {
+      const buckets = this.bucketsByKey.get(`${scope}:${ruleName}`);
+      if (!buckets) continue;
       for (const bucket of buckets) {
         if (bucket.blockedUntilMs > nowMs) {
           maxWaitMs = Math.max(maxWaitMs, bucket.blockedUntilMs - nowMs);
@@ -176,7 +179,7 @@ export class TradeRateLimiter {
 
   private recordHeaders(scope: string, headers: Headers): void {
     const nowMs = this.clock();
-    for (const ruleName of ["Ip", "Account"] as const) {
+    for (const ruleName of RULE_NAMES) {
       const policy = parseRateLimitPolicy(headers.get(`X-Rate-Limit-${ruleName}`));
       const state = parseRateLimitState(headers.get(`X-Rate-Limit-${ruleName}-State`));
       for (const stateEntry of state) {
@@ -188,20 +191,33 @@ export class TradeRateLimiter {
           );
         }
       }
-      if (policy.length === 0) continue;
 
       const key = `${scope}:${ruleName}`;
       const existing = this.bucketsByKey.get(key) ?? [];
+      if (policy.length === 0) {
+        for (const bucket of existing) {
+          bucket.hits = bucket.hits.filter((ts) => nowMs - ts < bucket.periodMs);
+          bucket.hits.push(nowMs);
+          if (bucket.hits.length >= bucket.maxHits) {
+            bucket.blockedUntilMs = Math.max(
+              bucket.blockedUntilMs,
+              bucket.hits[0]! + bucket.periodMs
+            );
+          }
+        }
+        continue;
+      }
+
       const nextBuckets: TrackedBucket[] = policy.map((rule, idx) => {
         const periodMs = rule.periodSeconds * 1000;
         const stateEntry = state[idx];
         const prior = existing[idx];
-        const priorHits =
-          prior && prior.periodMs === periodMs
-            ? prior.hits.filter((ts) => nowMs - ts < periodMs)
-            : [];
+        const samePeriod = prior !== undefined && prior.periodMs === periodMs;
+        const priorHits = samePeriod
+          ? prior.hits.filter((ts) => nowMs - ts < periodMs)
+          : [];
 
-        let blockedUntilMs = prior ? prior.blockedUntilMs : 0;
+        let blockedUntilMs = samePeriod ? prior.blockedUntilMs : 0;
 
         const hits = [...priorHits];
         if (stateEntry && stateEntry.currentHits >= rule.maxHits) {

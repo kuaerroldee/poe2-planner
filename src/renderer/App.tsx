@@ -43,45 +43,129 @@ export function App({ api, now = () => new Date() }: AppProps) {
 
   const selectSeqRef = useRef(0);
   const filterSeqRef = useRef(0);
-  const confirmedFilterSeqRef = useRef(0);
   const searchSeqRef = useRef(0);
   const confirmedFiltersRef = useRef<Record<string, SlotFilterConfig>>({});
-  const latestFiltersRef = useRef<Record<string, SlotFilterConfig>>({});
-  const deletedFilterKeysRef = useRef<Set<string>>(new Set());
+  const confirmedSeqByKeyRef = useRef<Map<string, number>>(new Map());
+  const pendingByKeyRef = useRef<Map<string, { seq: number; filter: SlotFilterConfig }>>(
+    new Map()
+  );
+
+  const resetFilterSyncRefs = useCallback((nextFilters: Record<string, SlotFilterConfig>) => {
+    confirmedFiltersRef.current = { ...nextFilters };
+    confirmedSeqByKeyRef.current.clear();
+    pendingByKeyRef.current.clear();
+  }, []);
 
   const applyNonFilterState = useCallback(
     (nextState: WorkspaceState, startedFilterSeq: number) => {
-      if (startedFilterSeq === filterSeqRef.current) {
-        confirmedFilterSeqRef.current = Math.max(confirmedFilterSeqRef.current, startedFilterSeq);
-        confirmedFiltersRef.current = nextState.slotFilters;
-        latestFiltersRef.current = nextState.slotFilters;
-        deletedFilterKeysRef.current.clear();
+      if (startedFilterSeq === filterSeqRef.current && pendingByKeyRef.current.size === 0) {
+        confirmedFiltersRef.current = { ...nextState.slotFilters };
         setState(nextState);
         return;
       }
+      const nextConfirmed: Record<string, SlotFilterConfig> = {};
+      const mergedFilters: Record<string, SlotFilterConfig> = {};
+      const allKeys = new Set([
+        ...Object.keys(nextState.slotFilters),
+        ...Object.keys(confirmedFiltersRef.current),
+        ...pendingByKeyRef.current.keys()
+      ]);
+      for (const key of allKeys) {
+        const confirmedSeq = confirmedSeqByKeyRef.current.get(key) ?? 0;
+        if (startedFilterSeq < confirmedSeq) {
+          const confirmed = confirmedFiltersRef.current[key];
+          if (confirmed) nextConfirmed[key] = confirmed;
+        } else if (key in nextState.slotFilters) {
+          nextConfirmed[key] = nextState.slotFilters[key]!;
+        }
+
+        const pending = pendingByKeyRef.current.get(key);
+        if (pending) {
+          mergedFilters[key] = pending.filter;
+        } else if (key in nextConfirmed) {
+          mergedFilters[key] = nextConfirmed[key]!;
+        }
+      }
+      confirmedFiltersRef.current = nextConfirmed;
+      setState({
+        ...nextState,
+        slotFilters: mergedFilters
+      });
+    },
+    []
+  );
+
+  const settleFilterMutation = useCallback(
+    (seq: number, upgradeKey: string, filterSeq: number, nextState: WorkspaceState) => {
+      if (seq !== selectSeqRef.current) return;
+      const prevConfirmedSeq = confirmedSeqByKeyRef.current.get(upgradeKey) ?? 0;
+      if (filterSeq > prevConfirmedSeq) {
+        confirmedSeqByKeyRef.current.set(upgradeKey, filterSeq);
+        const confirmed = nextState.slotFilters[upgradeKey];
+        if (confirmed) {
+          confirmedFiltersRef.current = {
+            ...confirmedFiltersRef.current,
+            [upgradeKey]: confirmed
+          };
+        } else {
+          const nextConfirmed = { ...confirmedFiltersRef.current };
+          delete nextConfirmed[upgradeKey];
+          confirmedFiltersRef.current = nextConfirmed;
+        }
+      }
+      const pending = pendingByKeyRef.current.get(upgradeKey);
+      if (pending && pending.seq === filterSeq) {
+        pendingByKeyRef.current.delete(upgradeKey);
+      }
+      if (pendingByKeyRef.current.has(upgradeKey) || filterSeq < prevConfirmedSeq) {
+        return;
+      }
+      const maxConfirmedSeq = Math.max(0, ...confirmedSeqByKeyRef.current.values());
+      if (pendingByKeyRef.current.size === 0 && filterSeq >= maxConfirmedSeq) {
+        confirmedFiltersRef.current = { ...nextState.slotFilters };
+        setState(nextState);
+        return;
+      }
+      const confirmedSlot = confirmedFiltersRef.current[upgradeKey];
+      const nextSearchResult = nextState.slotSearchResults[upgradeKey];
       setState((prev) => {
         if (!prev) return nextState;
-        const mergedFilters: Record<string, SlotFilterConfig> = {};
-        for (const [key, value] of Object.entries(nextState.slotFilters)) {
-          if (key in latestFiltersRef.current) {
-            mergedFilters[key] = latestFiltersRef.current[key]!;
-          } else if (
-            !deletedFilterKeysRef.current.has(key) &&
-            !(key in confirmedFiltersRef.current)
-          ) {
-            mergedFilters[key] = value;
-          }
-        }
-        for (const [key, value] of Object.entries(latestFiltersRef.current)) {
-          if (!deletedFilterKeysRef.current.has(key)) {
-            mergedFilters[key] = value;
-          }
+        const slotFilters = { ...prev.slotFilters };
+        if (confirmedSlot) {
+          slotFilters[upgradeKey] = confirmedSlot;
+        } else {
+          delete slotFilters[upgradeKey];
         }
         return {
-          ...nextState,
-          slotFilters: mergedFilters
+          ...prev,
+          slotFilters,
+          slotSearchResults: nextSearchResult
+            ? { ...prev.slotSearchResults, [upgradeKey]: nextSearchResult }
+            : prev.slotSearchResults
         };
       });
+    },
+    []
+  );
+
+  const failFilterMutation = useCallback(
+    (seq: number, upgradeKey: string, filterSeq: number, errorMessage: string) => {
+      if (seq !== selectSeqRef.current) return;
+      const pending = pendingByKeyRef.current.get(upgradeKey);
+      if (!pending || pending.seq !== filterSeq) return;
+      pendingByKeyRef.current.delete(upgradeKey);
+      const confirmed = confirmedFiltersRef.current[upgradeKey];
+      setState((prev) => {
+        if (!prev) return prev;
+        const slotFilters = { ...prev.slotFilters };
+        if (confirmed) {
+          slotFilters[upgradeKey] = confirmed;
+        } else {
+          delete slotFilters[upgradeKey];
+        }
+        return { ...prev, slotFilters };
+      });
+      setActionError(errorMessage);
     },
     []
   );
@@ -109,10 +193,7 @@ export function App({ api, now = () => new Date() }: AppProps) {
       .getWorkspaceState()
       .then((nextState) => {
         if (!active) return;
-        confirmedFilterSeqRef.current = filterSeqRef.current;
-        confirmedFiltersRef.current = nextState.slotFilters;
-        latestFiltersRef.current = nextState.slotFilters;
-        deletedFilterKeysRef.current.clear();
+        resetFilterSyncRefs(nextState.slotFilters);
         setState(nextState);
         // Opportunistically refresh TTL-cached Trade2 catalog and poe.ninja economy rates.
         const initialSeq = selectSeqRef.current;
@@ -136,7 +217,7 @@ export function App({ api, now = () => new Date() }: AppProps) {
     return () => {
       active = false;
     };
-  }, [api, applyNonFilterState]);
+  }, [api, applyNonFilterState, resetFilterSyncRefs]);
 
   useEffect(() => {
     const id = window.setInterval(() => {
@@ -168,12 +249,9 @@ export function App({ api, now = () => new Date() }: AppProps) {
 
   const handleSelectProfile = async (profileId: string) => {
     const seq = ++selectSeqRef.current;
-    const nextFilterSeq = ++filterSeqRef.current;
-    confirmedFilterSeqRef.current = nextFilterSeq;
+    filterSeqRef.current += 1;
     searchSeqRef.current += 1;
-    confirmedFiltersRef.current = {};
-    latestFiltersRef.current = {};
-    deletedFilterKeysRef.current.clear();
+    resetFilterSyncRefs({});
     setActionError(null);
     setDrawerKey(null);
     setSearchingKey(null);
@@ -181,8 +259,7 @@ export function App({ api, now = () => new Date() }: AppProps) {
     try {
       const nextState = await api.selectProfile(profileId);
       if (seq === selectSeqRef.current) {
-        confirmedFiltersRef.current = nextState.slotFilters;
-        latestFiltersRef.current = nextState.slotFilters;
+        resetFilterSyncRefs(nextState.slotFilters);
         setState(nextState);
         setTradeKey("");
       }
@@ -205,12 +282,9 @@ export function App({ api, now = () => new Date() }: AppProps) {
       });
       if (startSeq === selectSeqRef.current) {
         selectSeqRef.current += 1;
-        const nextFilterSeq = ++filterSeqRef.current;
-        confirmedFilterSeqRef.current = nextFilterSeq;
+        filterSeqRef.current += 1;
         searchSeqRef.current += 1;
-        confirmedFiltersRef.current = nextState.slotFilters;
-        latestFiltersRef.current = nextState.slotFilters;
-        deletedFilterKeysRef.current.clear();
+        resetFilterSyncRefs(nextState.slotFilters);
         setState(nextState);
         setProfileName("");
         setProfileLeague(DEFAULT_LEAGUE);
@@ -335,27 +409,6 @@ export function App({ api, now = () => new Date() }: AppProps) {
     }
   };
 
-  const restoreConfirmedSlotFilter = useCallback((upgradeKey: string) => {
-    const confirmed = confirmedFiltersRef.current[upgradeKey];
-    const nextLatest = { ...latestFiltersRef.current };
-    if (confirmed) {
-      nextLatest[upgradeKey] = confirmed;
-    } else {
-      delete nextLatest[upgradeKey];
-    }
-    latestFiltersRef.current = nextLatest;
-    setState((prev) => {
-      if (!prev) return prev;
-      const restored = { ...prev.slotFilters };
-      if (confirmed) {
-        restored[upgradeKey] = confirmed;
-      } else {
-        delete restored[upgradeKey];
-      }
-      return { ...prev, slotFilters: restored };
-    });
-  }, []);
-
   const handleSaveSlotFilter = (
     upgradeKey: string,
     patch: Partial<SlotFilterConfig>,
@@ -365,7 +418,7 @@ export function App({ api, now = () => new Date() }: AppProps) {
     const seq = selectSeqRef.current;
     const filterSeq = ++filterSeqRef.current;
     const baseFilter =
-      latestFiltersRef.current[upgradeKey] ??
+      pendingByKeyRef.current.get(upgradeKey)?.filter ??
       confirmedFiltersRef.current[upgradeKey] ??
       fallbackFilter;
     const nextFilter: SlotFilterConfig = {
@@ -379,8 +432,7 @@ export function App({ api, now = () => new Date() }: AppProps) {
         : baseFilter.weights,
       upgradeKey
     };
-    deletedFilterKeysRef.current.delete(upgradeKey);
-    latestFiltersRef.current = { ...latestFiltersRef.current, [upgradeKey]: nextFilter };
+    pendingByKeyRef.current.set(upgradeKey, { seq: filterSeq, filter: nextFilter });
     setState((prev) =>
       prev
         ? {
@@ -395,54 +447,56 @@ export function App({ api, now = () => new Date() }: AppProps) {
     void api
       .saveSlotFilter(state.activeProfileId, nextFilter)
       .then((nextState) => {
-        if (seq !== selectSeqRef.current) return;
-        if (filterSeq > confirmedFilterSeqRef.current) {
-          confirmedFilterSeqRef.current = filterSeq;
-          confirmedFiltersRef.current = nextState.slotFilters;
-        }
-        if (filterSeq === filterSeqRef.current) {
-          latestFiltersRef.current = nextState.slotFilters;
-          setState(nextState);
-        }
+        settleFilterMutation(seq, upgradeKey, filterSeq, nextState);
       })
       .catch((err: unknown) => {
-        if (seq === selectSeqRef.current && filterSeq === filterSeqRef.current) {
-          restoreConfirmedSlotFilter(upgradeKey);
-          setActionError(err instanceof Error ? err.message : "Failed to save Trade filter.");
-        }
+        failFilterMutation(
+          seq,
+          upgradeKey,
+          filterSeq,
+          err instanceof Error ? err.message : "Failed to save Trade filter."
+        );
       });
   };
 
-  const handleResetSlotFilter = (upgradeKey: string) => {
+  const handleResetSlotFilter = (upgradeKey: string, defaultFilter: SlotFilterConfig) => {
     if (!state) return;
     const seq = selectSeqRef.current;
     const filterSeq = ++filterSeqRef.current;
-    const nextLatest = { ...latestFiltersRef.current };
-    delete nextLatest[upgradeKey];
-    latestFiltersRef.current = nextLatest;
-    deletedFilterKeysRef.current.add(upgradeKey);
+    const currentWatch =
+      pendingByKeyRef.current.get(upgradeKey)?.filter.watchEnabled ??
+      confirmedFiltersRef.current[upgradeKey]?.watchEnabled ??
+      state.slotFilters[upgradeKey]?.watchEnabled ??
+      false;
+    const optimisticReset: SlotFilterConfig = {
+      ...defaultFilter,
+      upgradeKey,
+      watchEnabled: currentWatch
+    };
+    pendingByKeyRef.current.set(upgradeKey, { seq: filterSeq, filter: optimisticReset });
+    setState((prev) =>
+      prev
+        ? {
+            ...prev,
+            slotFilters: {
+              ...prev.slotFilters,
+              [upgradeKey]: optimisticReset
+            }
+          }
+        : prev
+    );
     void api
       .resetSlotFilter(state.activeProfileId, upgradeKey)
       .then((nextState) => {
-        if (seq !== selectSeqRef.current) return;
-        if (filterSeq > confirmedFilterSeqRef.current) {
-          confirmedFilterSeqRef.current = filterSeq;
-          confirmedFiltersRef.current = nextState.slotFilters;
-        }
-        if (upgradeKey in nextState.slotFilters) {
-          deletedFilterKeysRef.current.delete(upgradeKey);
-        }
-        if (filterSeq === filterSeqRef.current) {
-          latestFiltersRef.current = nextState.slotFilters;
-          setState(nextState);
-        }
+        settleFilterMutation(seq, upgradeKey, filterSeq, nextState);
       })
       .catch((err: unknown) => {
-        if (seq === selectSeqRef.current && filterSeq === filterSeqRef.current) {
-          deletedFilterKeysRef.current.delete(upgradeKey);
-          restoreConfirmedSlotFilter(upgradeKey);
-          setActionError(err instanceof Error ? err.message : "Failed to reset Trade filter.");
-        }
+        failFilterMutation(
+          seq,
+          upgradeKey,
+          filterSeq,
+          err instanceof Error ? err.message : "Failed to reset Trade filter."
+        );
       });
   };
 

@@ -136,6 +136,50 @@ describe("TradeRateLimiter", () => {
     expect(fake.sleeps).toEqual([10_000]);
   });
 
+  it("resets prior blockedUntilMs when an endpoint periodMs changes and avoids prefix scope collisions", async () => {
+    const fake = makeFakeClock();
+    const limiter = new TradeRateLimiter({
+      clock: fake.clock,
+      sleep: fake.sleep,
+      random: () => 0
+    });
+
+    await limiter.schedule("search2", async () => {
+      return new Response("{}", {
+        status: 200,
+        headers: headers({
+          "X-Rate-Limit-Ip": "1:30:60",
+          "X-Rate-Limit-Ip-State": "1:30:0"
+        })
+      });
+    });
+
+    await limiter.schedule("search", async () => {
+      return new Response("{}", {
+        status: 200,
+        headers: headers({
+          "X-Rate-Limit-Ip": "1:10:60",
+          "X-Rate-Limit-Ip-State": "1:10:0"
+        })
+      });
+    });
+    expect(fake.sleeps).toEqual([]);
+
+    await limiter.schedule("search", async () => {
+      return new Response("{}", {
+        status: 200,
+        headers: headers({
+          "X-Rate-Limit-Ip": "5:4:60",
+          "X-Rate-Limit-Ip-State": "1:4:0"
+        })
+      });
+    });
+    expect(fake.sleeps).toEqual([10_000]);
+
+    await limiter.schedule("search", async () => new Response("{}", { status: 200 }));
+    expect(fake.sleeps).toEqual([10_000]);
+  });
+
   it("honors active server penalty seconds in -State headers across concurrent calls", async () => {
     const fake = makeFakeClock();
     const limiter = new TradeRateLimiter({

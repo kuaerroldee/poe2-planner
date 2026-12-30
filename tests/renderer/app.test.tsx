@@ -956,4 +956,112 @@ describe("App (Redesigned Upgrade plan + Trade editor)", () => {
     expect(screen.getByLabelText("Include In-Person listings")).toBeChecked();
     expect(screen.getByLabelText("Show first")).toHaveValue("price");
   });
+
+  it("preserves watchEnabled across a pending reset with a stale search response and converges on a late-settling earlier save", async () => {
+    const user = userEvent.setup();
+    const now = new Date("2026-12-30T01:00:00.000Z");
+    const mock = createMockTradeClient(() => now);
+    const { ws } = createTestWorkspace(() => now, undefined, mock.client);
+    const profileId = (await ws.getWorkspaceState()).activeProfileId;
+
+    await ws.importSnapshot(
+      profileId,
+      createDiffSnapshotPob2Xml({ fireResist: 64, chaosResist: 50, str: 112, reqStr: 114 })
+    );
+    await ws.saveTargetBuild(profileId, {
+      rawInput: createTargetBuildPob2Xml(),
+      guideUrl: "",
+      guideNotes: ""
+    });
+    await ws.refreshMarketData(profileId, true);
+    const baseState = await ws.searchSlotListings(profileId, "gear:Ring 1", true);
+    const baseRingFilter = baseState.slotFilters["gear:Ring 1"]!;
+    await ws.saveSlotFilter(profileId, {
+      ...baseRingFilter,
+      showFirst: "es",
+      watchEnabled: true
+    });
+
+    let resolveSearch!: () => void;
+    let resolveReset!: () => void;
+    let resolveEdit1!: () => void;
+    let rejectEdit2!: (err: Error) => void;
+    let saveCalls = 0;
+
+    const wrappedApi = {
+      ...ws,
+      searchSlotListings: async (pid: string, key: string, force?: boolean) => {
+        const snapshot = await ws.searchSlotListings(pid, key, force);
+        return new Promise<Awaited<ReturnType<typeof ws.searchSlotListings>>>((resolve) => {
+          resolveSearch = () => resolve(snapshot);
+        });
+      },
+      resetSlotFilter: async (pid: string, key: string) => {
+        const resetState = await ws.resetSlotFilter(pid, key);
+        return new Promise<Awaited<ReturnType<typeof ws.resetSlotFilter>>>((resolve) => {
+          resolveReset = () => resolve(resetState);
+        });
+      },
+      saveSlotFilter: async (pid: string, filter: Parameters<typeof ws.saveSlotFilter>[1]) => {
+        saveCalls += 1;
+        if (saveCalls === 1) {
+          const saved = await ws.saveSlotFilter(pid, filter);
+          return new Promise<Awaited<ReturnType<typeof ws.saveSlotFilter>>>((resolve) => {
+            resolveEdit1 = () => resolve(saved);
+          });
+        }
+        return new Promise<Awaited<ReturnType<typeof ws.saveSlotFilter>>>((_resolve, reject) => {
+          rejectEdit2 = reject;
+        });
+      }
+    };
+
+    render(<App api={wrappedApi} now={() => now} />);
+    await user.click(await screen.findByRole("button", { name: "Trade" }));
+    expect(screen.getByLabelText(/Watch Ring 1/i)).toBeChecked();
+    expect(screen.getByLabelText("Show first")).toHaveValue("es");
+
+    await user.click(screen.getByRole("button", { name: "Search Trade2" }));
+    await vi.waitFor(() => {
+      expect(typeof resolveSearch).toBe("function");
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "Reset filters" }));
+    await vi.waitFor(() => {
+      expect(typeof resolveReset).toBe("function");
+    });
+
+    await act(async () => {
+      resolveSearch();
+      await Promise.resolve();
+    });
+    expect(screen.getByLabelText(/Watch Ring 1/i)).toBeChecked();
+    expect(screen.getByLabelText("Show first")).toHaveValue("price");
+
+    await act(async () => {
+      resolveReset();
+      await Promise.resolve();
+    });
+    expect(screen.getByLabelText(/Watch Ring 1/i)).toBeChecked();
+    expect(screen.getByLabelText("Show first")).toHaveValue("price");
+
+    fireEvent.change(screen.getByLabelText("Show first"), { target: { value: "es" } });
+    fireEvent.change(screen.getByLabelText("Show first"), { target: { value: "life" } });
+    await vi.waitFor(() => {
+      expect(typeof resolveEdit1).toBe("function");
+      expect(typeof rejectEdit2).toBe("function");
+    });
+
+    await act(async () => {
+      rejectEdit2(new Error("Edit 2 failed"));
+      await Promise.resolve();
+    });
+    expect(screen.getByLabelText("Show first")).toHaveValue("price");
+
+    await act(async () => {
+      resolveEdit1();
+      await Promise.resolve();
+    });
+    expect(screen.getByLabelText("Show first")).toHaveValue("es");
+  });
 });
