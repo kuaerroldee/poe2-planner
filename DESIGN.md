@@ -117,9 +117,11 @@ Use Source Serif 4 for the wordmark, headings and featured item. Inter carries c
 
 Center comparisons within 90% of the window (1016px maximum). At 1050px and below, tighten gaps and widen the column to 92%. At 830px, move the price and action below the stats. At 700px, give navigation its own line and stack each row’s price above its gain or lock state.
 
-Lead Trade with **Show first** and stat minimums. In **Multiple stats**, keep the rank numbers fixed while the player drags a stat. Give each grip a 44px touch target and keep the arrow buttons available for keyboard and single-tap reordering. Highlight the moving row in brass. Reorder the listings on drop.
+Keep **Show first** for price or a single stat. Place **Prioritize stats** and **Set points per stat** in a row of checkboxes just below it. Highlight the active label in brass and disable the dropdown and the other checkbox. Keep the previous dropdown choice visible and restore it when the player unticks the box. Stat minimums and budget remain available throughout.
 
-Show how many priorities each listing matches, highlight the values in priority order and show the price comparison described in [Trade search](docs/poe2-build-planner-redesign.md#trade-search). Reveal weights and the score threshold only in **Custom score (advanced)**. At 700px and below, move the comparison beside the preference and stack results beneath the editor. Keep the match count visible while scrolling through filters and let players tap it to jump to results.
+With **Prioritize stats**, keep the rank numbers fixed while the player drags a stat. Give each grip a 44px touch target and keep the arrow buttons available for keyboard and single-tap reordering. Highlight the moving row in brass. Reorder the listings on drop. Show how many priorities each listing matches and highlight the values in priority order.
+
+With **Set points per stat**, show the sliders, a live example and **Minimum points**. Use the price comparison described in [Trade search](docs/poe2-build-planner-redesign.md#trade-search). At 700px and below, stack results beneath the editor and show priority comparisons beside the list. Keep the match count visible while scrolling through filters and let players tap it to jump to results.
 
 ## Elevation & Depth
 

@@ -1,5 +1,5 @@
 # Project Progress
-Last updated: 2026-12-30 10:06 UTC (2026-12-30 18:06 PHT)
+Last updated: 2026-12-30 13:06 UTC (2026-12-30 21:06 PHT)
 
 ## Goal
 
@@ -21,7 +21,9 @@ The redesign branch started from `main` at `a11e096` and now includes `main` thr
 
 The offline prototype now bundles [12 game and trade icons](docs/redesign/README.md). Match the image to the base item, passive or material being discussed. Verified image loading and each recommendation state offline at all five widths.
 
-The [Trade view](docs/poe2-build-planner-redesign.html#trade) and **Edit search filters** in each listing panel support per-slot minimums, budget and listing options. **Show first → Multiple stats** ranks eligible offers by the number of preferred stats, then by rolls in the player's chosen order, then by price. The plan and alerts keep the cheapest eligible price. **Custom score (advanced)** retains the original weights and score threshold. Offline Chromium checks at five widths covered keyboard and touch reordering, slot changes, plan and alert pricing, filtered purchases, watch settings, empty results, independent resets, alternate milestone items, undo and sync.
+The [Trade view](docs/poe2-build-planner-redesign.html#trade) and **Edit search filters** in each listing panel support per-slot minimums, budget and listing options. **Show first** sorts by price or a single stat. Checking **Prioritize stats** or **Set points per stat** disables the dropdown and the other box. Unticking restores the previous sort. Each slot remembers the list and points settings separately.
+
+**Prioritize stats** starts with two draggable sample stats. Items rank by the number of preferred stats, then by rolls in the player's chosen order, then by price. **Set points per stat** reveals the sliders, a live example and a minimum points filter. The plan and alerts keep the cheapest eligible price. Offline Chromium checks at five widths covered the checkbox states, ranking, points, slot changes, resets, prices and the tied runner-up comparison. Type checking, all 47 app tests and the production build passed.
 
 Trade priorities now support drag and drop with a mouse or touch grip. The arrow buttons remain available. Offline Chromium checks covered reordering across seven rows, scrolling near the window edge, cancelled drags, reduced motion and touch emulation.
 

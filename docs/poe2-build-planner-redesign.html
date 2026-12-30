@@ -235,10 +235,16 @@ dialog p + p, details p { margin-top: 12px }
 /* Trade has one editor per slot. Keep the plan free of search controls. */
 .slot-picker { color: var(--muted); gap: 10px }
 .slot-picker select, .preference select { min-width: 145px; padding-left: 12px; border-color: var(--edge); color: var(--ink); background-color: var(--header) }
-.preference { margin: 4px 0 10px }
+.preference { margin-top: 4px }
 .preference .filter { width: min(74%, 228px) }
 .preference select { width: 100%; min-width: 0; text-overflow: ellipsis }
-.preference select:hover, .slot-picker select:hover { border-color: #686d78 }
+.preference select:enabled:hover, .slot-picker select:hover { border-color: #686d78 }
+.ranking-options { display: flex; flex-wrap: wrap; gap: 0 20px; margin: 2px 0 4px }
+.ranking-options label { gap: 8px; min-height: 44px; cursor: pointer; color: var(--body) }
+.ranking-options label:has(:checked) { color: var(--gold) }
+.preference:has(:disabled), .ranking-options label:has(:disabled) { color: var(--muted); cursor: default }
+.preference select:disabled { cursor: default; background: var(--base); border-color: var(--line); color: var(--muted) }
+.preference select:disabled + .icon { visibility: hidden }
 .priorities { position: relative; margin: 0 0 6px; padding-left: 22px }
 .priorities li { padding: 0; border-bottom: 1px solid var(--line) }
 .priorities li::marker { font-size: .95rem }
@@ -303,6 +309,7 @@ dialog p + p, details p { margin-top: 12px }
   .scoring .mod-row { grid-template-columns: minmax(0,1fr) 68px 28%; gap: 9px; font-size: .93rem }
   .preference { gap: 8px }
   .preference select { padding-left: 8px; font-size: .92rem }
+  .ranking-options { gap: 0 14px; font-size: .93rem }
   .weight { gap: 4px }
   .trade input[type=number] { padding-inline: 5px }
   .offers .listing { gap: 8px }
@@ -534,6 +541,7 @@ const upgrades = {
 const market = {
   ring: {
     slot: 'Ring 2', budget: 60, watch: true,
+    samplePriorities: ['life', 'es'],
     hint: 'You need at least 11% fire resistance and 2 Strength to meet your build requirements.',
     mods: {
       fire: ['Fire resistance %', 11, 1], str: ['Strength', 2, 1], life: ['Life', 0, 0.5],
@@ -551,6 +559,7 @@ const market = {
   },
   dagger: {
     slot: 'Main hand', budget: 420, watch: true,
+    samplePriorities: ['physical', 'speed'],
     hint: 'Compare physical damage, speed and critical strike chance for Whirling Blades.',
     mods: {
       physical: ['Physical DPS', 0, 0.5], speed: ['Attack speed %', 0, 2], crit: ['Base crit chance %', 0, 3]
@@ -564,6 +573,7 @@ const market = {
   },
   armour: {
     slot: 'Body armour', budget: 320, watch: true,
+    samplePriorities: ['es', 'evasion'],
     hint: 'The full defensive swap needs at least 30 more Spirit. Collect the armour before changing passives.',
     mods: {
       spirit: ['Spirit', 30, 2], evasion: ['Evasion', 0, 0.1], es: ['Energy Shield', 0, 0.5],
@@ -580,6 +590,7 @@ const market = {
   },
   jewel: {
     slot: 'Jewel', budget: 90, watch: false,
+    samplePriorities: ['crit', 'multiplier'],
     hint: 'Look for life recoup and damage for the defensive swap.',
     mods: {
       recoup: ['Life recoup %', 0, 2], speed: ['Attack speed %', 0, 2],
@@ -602,7 +613,7 @@ let unread = true, refreshed = false, tradeSlot = 'ring';
 const has = id => changesLog.some(change => change.id === id);
 function defaultSearch(id, watch = market[id].watch) {
   const { budget, mods } = market[id];
-  const search = { budget, first: 'price', priorities: [], score: 0, level: 0, sockets: 0, inPerson: false, watch };
+  const search = { budget, first: 'price', mode: '', priorities: null, score: 0, level: 0, sockets: 0, inPerson: false, watch };
   for (const [key, [, floor, weight]] of Object.entries(mods)) {
     search['min-' + key] = floor;
     search['weight-' + key] = weight;
@@ -621,23 +632,23 @@ function matching(id) {
     item.level >= search.level && (item.sockets || 0) >= search.sockets &&
     keys.every(key => (item.mods[key] || 0) >= search['min-' + key])
   ).sort((a, b) => a.cost - b.cost);
-  if (search.first !== 'score') return eligible;
+  if (search.mode !== 'score') return eligible;
   return eligible.map(item => {
     const total = keys.reduce((sum, key) => sum + (item.mods[key] || 0) * search['weight-' + key], 0);
     return { ...item, score: Number(total.toFixed(2)) };
   }).filter(item => item.score >= search.score);
 }
 function preferredStats(id) {
-  const { first, priorities } = searches[id];
-  if (first === 'priorities') return priorities;
-  return first in market[id].mods ? [first] : [];
+  const { first, mode, priorities } = searches[id];
+  if (mode === 'priorities') return priorities;
+  return !mode && first !== 'price' ? [first] : [];
 }
 function coverage(item, keys) {
   return keys.filter(key => item.mods[key] > 0).length;
 }
 function orderedMatches(id) {
   const results = matching(id);
-  if (searches[id].first === 'score') return results.sort((a, b) => b.score - a.score || a.cost - b.cost);
+  if (searches[id].mode === 'score') return results.sort((a, b) => b.score - a.score || a.cost - b.cost);
   const keys = preferredStats(id);
   if (!keys.length) return results;
   return results.sort((a, b) => {
@@ -813,7 +824,7 @@ function guide() {
     <button class="choice" data-panel="swap">${summary(market.armour.listings[0].base,'Immortal defensive swap',has('swap') ? 'Complete' : milestone().count + ' of 3 pieces collected')}${icon('next')}</button>
     <details><summary>Target Build and Guide Preset</summary>
     <p>Sample target from poe.ninja/poe2/pob/31d08, paired with the Immortal Version guide notes.</p>
-    <p>A shared preset includes the target, guide notes, milestones and stat weights. Personal Snapshots and account credentials stay local.</p></details>
+    <p>A shared preset includes the target, guide notes, milestones and points per stat. Personal Snapshots and account credentials stay local.</p></details>
     <button class="text" data-view="plan">Back to upgrade plan ${icon('arrow')}</button>`;
 }
 function render() {
@@ -837,6 +848,7 @@ function render() {
       <span class="line">Sample data <button data-do="reset">${icon('sync')} Reset</button></span>
     </footer>
   </div>`;
+  if (view === 'trade' && !has(tradeSlot)) renderOrder();
 }
 
 // The full editor and the quick comparison use the same filtered offers.
@@ -852,14 +864,13 @@ function watchOption(id) {
     <input type="checkbox" data-watch="${id}" ${searches[id].watch ? 'checked' : ''}></label>`;
 }
 function orderPicker(id) {
-  const options = [['price', 'Lowest price'], ['priorities', 'Multiple stats']];
+  const options = [['price', 'Lowest price']];
   for (const [key, [label]] of Object.entries(market[id].mods)) {
     const stat = label.replace(' %', '');
     const name = label.endsWith('%') || key === 'physical'
       ? 'Highest ' + stat[0].toLowerCase() + stat.slice(1) : 'Most ' + stat;
     options.push([key, name]);
   }
-  options.push(['score', 'Custom score (advanced)']);
   return `<label class="line spread preference">
     Show first
     <span class="filter line">
@@ -867,26 +878,31 @@ function orderPicker(id) {
         ${options.map(([key, label]) => `<option value="${key}" ${searches[id].first === key ? 'selected' : ''}>${label}</option>`).join('')}
       </select>${icon('down')}
     </span>
-  </label>`;
+  </label>
+  <div class="ranking-options" role="group" aria-label="Other ways to rank listings">
+    <label class="line"><input type="checkbox" name="ranking" value="priorities" aria-controls="priority-controls">Prioritize stats</label>
+    <label class="line"><input type="checkbox" name="ranking" value="score" aria-controls="stat-filters">Set points per stat</label>
+  </div>`;
 }
-function orderHelp(id) {
-  const { first, priorities } = searches[id];
-  if (first === 'price') return 'Choose Multiple stats to set a priority order. Use minimums for stats you need.';
-  if (first === 'priorities') {
-    if (priorities.length < 2) return 'Add the stats you want together. Set a minimum to require a stat.';
+function orderHelp(id, stat) {
+  const { mode, priorities } = searches[id];
+  if (mode === 'priorities') {
+    if (!priorities.length) return 'Showing the lowest price first until you add a priority.';
+    if (priorities.length === 1) return 'Add another stat to drag them into order.';
     return 'Drag to reorder. Items with more of your stats come first. Ties follow your order, then price.';
   }
-  if (first !== 'score') return 'Add a priority to prefer items with both stats. Set a minimum to require a stat.';
-  const example = { ring: '10 Life', dagger: '10% attack speed', armour: '10 Spirit', jewel: '10% crit chance' };
-  return `At a weight of 2, ${example[id]} adds 20 points. Higher scores come first. The minimum score only applies here.`;
+  if (mode !== 'score') return 'Set a minimum to require a stat.';
+  const key = stat || market[id].samplePriorities[0];
+  const points = Math.round(10 * searches[id]['weight-' + key]);
+  return `${formatMod(id, key, 10)} is worth ${pointTotal(points)}. Highest total first.`;
 }
+const pointTotal = value => value + (value === 1 ? ' point' : ' points');
 const statName = (id, key) => market[id].mods[key][0].replace(' %', '');
 function priorityControls(id) {
-  const multiple = searches[id].first === 'priorities';
-  const keys = preferredStats(id);
-  if (!multiple && !keys.length) return '';
+  const { mode, priorities: keys } = searches[id];
+  if (mode !== 'priorities') return '';
   const remaining = Object.keys(market[id].mods).filter(key => !keys.includes(key));
-  const list = multiple && keys.length ? `<ol class="priorities" aria-label="Stat priorities">
+  const list = keys.length ? `<ol class="priorities" aria-label="Stat priorities">
     ${keys.map((key, index) => {
       const label = statName(id, key);
       const control = (command, glyph, title, disabled) => `<button class="icon-btn" data-priority="${command}"
@@ -911,27 +927,35 @@ function priorityControls(id) {
       ${remaining.map(key => `<option value="${key}">${statName(id, key)}</option>`).join('')}
     </select>${icon('down')}</span>`;
 }
-function changeOrder(first) {
-  const search = searches[tradeSlot];
-  search.first = first;
-  delete search.selected;
-  page.querySelector('#show-first').value = first;
+function renderOrder() {
+  const { mode } = searches[tradeSlot];
   const editor = page.querySelector('.editor');
-  editor.classList.toggle('scoring', first === 'score');
-  editor.classList.toggle('multiple', first === 'priorities');
-  page.querySelector('#priority-controls').innerHTML = priorityControls(tradeSlot);
-  page.querySelector('#preference-help').textContent = orderHelp(tradeSlot);
+  editor.querySelector('#show-first').disabled = !!mode;
+  for (const box of editor.querySelectorAll('[name="ranking"]')) {
+    box.checked = mode === box.value;
+    box.disabled = !!mode && !box.checked;
+  }
+  editor.classList.toggle('scoring', mode === 'score');
+  editor.classList.toggle('multiple', mode === 'priorities');
+  editor.querySelector('#priority-controls').innerHTML = priorityControls(tradeSlot);
+  const help = editor.querySelector('#preference-help');
+  const text = orderHelp(tradeSlot);
+  if (help.textContent !== text) help.textContent = text;
+}
+function changeOrder() {
+  delete searches[tradeSlot].selected;
+  renderOrder();
   updateResults();
 }
 function editPriority(index, target, command) {
   const keys = searches[tradeSlot].priorities;
   const [key] = keys.splice(index, 1);
   if (command !== 'remove') keys.splice(target, 0, key);
-  changeOrder(keys.length ? 'priorities' : 'price');
+  changeOrder();
   if (command !== 'drag') {
     const row = page.querySelectorAll('.priority-row')[Math.min(target, keys.length - 1)];
     const focus = row?.querySelector(`[data-priority="${command}"]:enabled`) || row?.querySelector('button:enabled');
-    (focus || page.querySelector('#show-first')).focus();
+    (focus || page.querySelector('#add-priority')).focus();
   }
   document.querySelector('#status').textContent = keys.length
     ? 'Priority order is ' + keys.map(key => statName(tradeSlot, key)).join(', ')
@@ -1041,27 +1065,27 @@ function trade() {
   const results = orderedMatches(id);
   const note = orderNote(id, results);
   return `<div class="trade">
-    <section class="editor${search.first === 'score' ? ' scoring' : search.first === 'priorities' ? ' multiple' : ''}" aria-label="${slot} search filters">
+    <section class="editor" aria-label="${slot} search filters">
       <div class="line spread trade-head">
         <h2 id="filters-title" tabindex="-1">Stat filters</h2>
         <button class="jump" data-do="show-matches"><span>${matchCount(results.length)}</span>${icon('down')}</button>
         <button class="text" data-do="reset-filters">Reset filters</button>
       </div>
       ${orderPicker(id)}
-      <div id="priority-controls">${priorityControls(id)}</div>
+      <div id="priority-controls"></div>
       <p class="order-note" role="status">${note}</p>
-      <p class="muted" id="preference-help">${orderHelp(id)}</p>
-      <div class="thresholds">
-        <div class="mod-row muted" aria-hidden="true"><span>Stat</span><span>Minimum</span><span class="advanced">Weight</span></div>
+      <p class="muted" id="preference-help" aria-live="polite"></p>
+      <div class="thresholds" id="stat-filters">
+        <div class="mod-row muted" aria-hidden="true"><span>Stat</span><span>Minimum</span><span class="advanced">Points</span></div>
         ${Object.entries(mods).map(([key, [label, floor]]) => {
           const weight = search['weight-' + key];
           return `<div class="mod-row">
             <label for="min-${key}">${label.replace(' %', '&nbsp;%')}</label>${number('min-' + key, 'Minimum ' + label, floor)}
             <span class="weight advanced"><input type="range" min="0" max="4" step="0.1" value="${weight}"
-              data-filter="weight-${key}" aria-label="${label} weight"><span>${weight.toFixed(1)}</span></span>
+              data-filter="weight-${key}" aria-label="Points per ${formatMod(id, key, 1)}"><span>${weight.toFixed(1)}</span></span>
           </div>`;
         }).join('')}
-        <label class="option advanced">Minimum score ${number('score', 'Minimum score')}</label>
+        <label class="option advanced">Minimum points ${number('score', 'Minimum points')}</label>
       </div>
       <p class="muted">${hint}</p>
       <label class="option">Max price (ex) ${number('budget', 'Max price in ex')}</label>
@@ -1109,7 +1133,7 @@ function priorityNote(id, keys, results, cheapest) {
 }
 function orderNote(id, results) {
   const keys = preferredStats(id);
-  const score = searches[id].first === 'score';
+  const score = searches[id].mode === 'score';
   if ((!score && !keys.length) || !results.length) return '';
   const top = results[0];
   const cheapest = results.reduce((best, item) => item.cost < best.cost ? item : best);
@@ -1120,14 +1144,14 @@ function orderNote(id, results) {
     return `No matching item has ${statName(id, first)}. Showing the lowest price first.`;
   }
   if (results.length === 1) return '';
-  if (score && results.every(item => item.score === top.score)) return 'Scores are tied. Showing the lowest price first.';
+  if (score && results.every(item => item.score === top.score)) return 'Items are tied on points. Showing the lowest price first.';
   if (!extra) {
-    const benefit = score ? 'the highest score' : formatMod(id, first, top.mods[first]);
+    const benefit = score ? 'the most points' : formatMod(id, first, top.mods[first]);
     return `${top.name} offers ${benefit} at the lowest price.`;
   }
   const difference = score ? top.score - cheapest.score : top.mods[first] - (cheapest.mods[first] || 0);
   const gain = Number(difference.toFixed(2));
-  const benefit = score ? `${gain} points` : formatMod(id, first, gain);
+  const benefit = score ? pointTotal(gain) : formatMod(id, first, gain);
   return `Compared with ${cheapest.name}, ${top.name} gives you +${benefit} for <strong>${extra} ex more</strong>.`;
 }
 function listingMods(id, item) {
@@ -1158,7 +1182,7 @@ function matches(id, results, context) {
       ${art(item.base)}
       <span>
         <span class="line spread"><strong>${item.name}</strong><b>${item.cost} ex</b></span>
-        <small>${item.base} · ${item.inPerson ? 'In-Person' : 'Instant Buyout'}${item.score === undefined ? '' : ` · <span class="score">Score ${item.score}</span>`}</small>
+        <small>${item.base} · ${item.inPerson ? 'In-Person' : 'Instant Buyout'}${item.score === undefined ? '' : ` · <span class="score">${pointTotal(item.score)}</span>`}</small>
         <span class="mods">${listingMods(id, item)}</span>
         ${searches[id].level || item.sockets ? `<small>Item level ${item.level}${item.sockets ? ' · ' + item.sockets + ' open socket' + (item.sockets === 1 ? '' : 's') : ''}</small>` : ''}
       </span>
@@ -1395,12 +1419,20 @@ document.addEventListener('change', event => {
     render();
     page.querySelector('#trade-slot').focus({ preventScroll: true });
   } else if (input.id === 'show-first') {
+    searches[tradeSlot].first = input.value;
+    changeOrder();
+  } else if (input.name === 'ranking') {
     const search = searches[tradeSlot];
-    if (input.value === 'priorities' && !search.priorities.length) search.priorities = preferredStats(tradeSlot);
-    changeOrder(input.value);
+    search.mode = input.checked ? input.value : '';
+    if (search.mode === 'priorities' && !search.priorities) {
+      // Start the sample with a draggable pair, keeping any chosen stat first.
+      const [a, b] = market[tradeSlot].samplePriorities;
+      search.priorities = search.first === 'price' || search.first === a ? [a, b] : [search.first, a];
+    }
+    changeOrder();
   } else if (input.id === 'add-priority') {
-    searches[tradeSlot].priorities = [...preferredStats(tradeSlot), input.value];
-    changeOrder('priorities');
+    searches[tradeSlot].priorities.push(input.value);
+    changeOrder();
     (page.querySelector('#add-priority') || page.querySelector('.priorities li:last-child button')).focus();
   } else if (input.dataset.watch) {
     searches[input.dataset.watch].watch = input.checked;
@@ -1424,7 +1456,10 @@ document.addEventListener('input', event => {
     const floor = Number(input.min);
     const empty = key === 'budget' ? Infinity : floor;
     search[key] = input.value === '' ? empty : Math.max(floor, input.valueAsNumber);
-    if (input.type === 'range') input.nextElementSibling.textContent = search[key].toFixed(1);
+    if (input.type === 'range') {
+      input.nextElementSibling.textContent = search[key].toFixed(1);
+      page.querySelector('#preference-help').textContent = orderHelp(tradeSlot, key.slice('weight-'.length));
+    }
   }
   updateResults();
 });
