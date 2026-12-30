@@ -2,7 +2,8 @@ import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import type { Trade2Client } from "../../src/core/trade";
 import { openPlannerWorkspace, resolveUserDataDir } from "../../src/main/workspace";
 import { WORKSPACE_SCHEMA_SQL } from "../../src/main/workspace/schema";
 import {
@@ -375,7 +376,7 @@ describe("openPlannerWorkspace", () => {
 
     const checkDb = new DatabaseSync(dbPath);
     const versionRow = checkDb.prepare("PRAGMA user_version").get() as { user_version: number };
-    expect(versionRow.user_version).toBe(2);
+    expect(versionRow.user_version).toBe(3);
     checkDb.close();
 
     const futureDir = createTempUserDataDir();
@@ -562,6 +563,247 @@ describe("openPlannerWorkspace", () => {
     expect(
       afterDelete.upgradePlan?.queue.find((item) => item.key === "gear:Body Armour")?.bundleId
     ).toBeNull();
+    ws2.close();
+  });
+
+  it("migrates a v2 database cleanly to v3 preserving existing profiles, Snapshots, Target Builds, and Milestone Bundles", async () => {
+    const userDataDir = createTempUserDataDir();
+    const dbPath = path.join(userDataDir, "poe2planner.sqlite");
+    const seedWs = openPlannerWorkspace({
+      userDataDir,
+      clock: () => new Date("2026-12-30T01:00:00.000Z")
+    });
+    const profileId = (await seedWs.getWorkspaceState()).activeProfileId;
+    await seedWs.importSnapshot(profileId, createDiffSnapshotPob2Xml());
+    await seedWs.saveTargetBuild(profileId, {
+      rawInput: createTargetBuildPob2Xml(),
+      guideUrl: "https://poe.ninja/poe2/pob/31d08",
+      guideNotes: "Keep me"
+    });
+    await seedWs.saveMilestoneBundle(profileId, {
+      name: "Immortal Defensive Swap",
+      notes: "Linked",
+      prerequisites: { minSpirit: 160 },
+      memberKeys: ["gear:Body Armour", "gear:Amulet"]
+    });
+    seedWs.close();
+
+    // Simulate a pre-existing v2 DB by dropping v3 tables and downgrading PRAGMA user_version to 2.
+    const rawDb = new DatabaseSync(dbPath);
+    rawDb.exec(`
+      DROP TABLE IF EXISTS trade_catalog_cache;
+      DROP TABLE IF EXISTS economy_rates_cache;
+      DROP TABLE IF EXISTS slot_trade_filters;
+      DROP TABLE IF EXISTS slot_trade_results_cache;
+      PRAGMA user_version = 2;
+    `);
+    rawDb.close();
+
+    const reopenedWs = openPlannerWorkspace({
+      userDataDir,
+      clock: () => new Date("2026-12-30T02:00:00.000Z")
+    });
+    const state = await reopenedWs.getWorkspaceState();
+    expect(state.activeSnapshot?.build.className).toBe("Shadow");
+    expect(state.activeTargetBuild?.guideNotes).toBe("Keep me");
+    expect(state.milestoneBundles).toHaveLength(1);
+    expect(state.economyRates).toBeNull();
+    expect(state.slotFilters["gear:Ring 1"]?.showFirst).toBe("price");
+    expect(state.slotFilters["gear:Ring 1"]?.watchEnabled).toBe(false);
+    expect(state.slotSearchResults).toEqual({});
+    reopenedWs.close();
+
+    const verifyDb = new DatabaseSync(dbPath);
+    expect((verifyDb.prepare("PRAGMA user_version").get() as { user_version: number }).user_version).toBe(3);
+    verifyDb.close();
+  });
+
+  it("caches Trade2 catalog (24h TTL) and poe.ninja economy rates (30m TTL) and refetches on expiry or force", async () => {
+    const userDataDir = createTempUserDataDir();
+    let now = new Date("2026-12-30T10:00:00.000Z");
+
+    const syncCatalog = vi.fn(async () => ({
+      fetchedAt: now.toISOString(),
+      leagues: ["Dawn of the Hunt", "Standard"],
+      stats: [{ id: "explicit.stat_fire", text: "+#% to Fire Resistance", type: "explicit" }],
+      itemBases: ["Ruby Ring"]
+    }));
+    const syncEconomyRates = vi.fn(async (league: string) => ({
+      league,
+      fetchedAt: now.toISOString(),
+      exaltedPerDivine: 85,
+      ratesInExalted: { exalted: 1, ex: 1, divine: 85, chaos: 3.5 },
+      itemPricesInExalted: { "Greater Jeweller's Orb": 38 }
+    }));
+    const mockClient = {
+      syncCatalog,
+      syncEconomyRates,
+      searchSlot: vi.fn()
+    } as unknown as Trade2Client;
+
+    const ws = openPlannerWorkspace({ userDataDir, clock: () => now, tradeClient: mockClient });
+    const profileId = (await ws.getWorkspaceState()).activeProfileId;
+
+    const first = await ws.refreshMarketData(profileId, false);
+    expect(syncCatalog).toHaveBeenCalledTimes(1);
+    expect(syncEconomyRates).toHaveBeenCalledTimes(1);
+    expect(first.economyRates?.exaltedPerDivine).toBe(85);
+    expect(first.catalogStatus?.statCount).toBe(1);
+
+    // Within both TTLs: zero extra network calls.
+    now = new Date("2026-12-30T10:15:00.000Z");
+    await ws.refreshMarketData(profileId, false);
+    expect(syncCatalog).toHaveBeenCalledTimes(1);
+    expect(syncEconomyRates).toHaveBeenCalledTimes(1);
+
+    // After 31 min: economy refreshes, catalog still warm.
+    now = new Date("2026-12-30T10:31:00.000Z");
+    await ws.refreshMarketData(profileId, false);
+    expect(syncCatalog).toHaveBeenCalledTimes(1);
+    expect(syncEconomyRates).toHaveBeenCalledTimes(2);
+
+    // Force refresh refetches both.
+    await ws.refreshMarketData(profileId, true);
+    expect(syncCatalog).toHaveBeenCalledTimes(2);
+    expect(syncEconomyRates).toHaveBeenCalledTimes(3);
+    ws.close();
+  });
+
+  it("searches slot listings, persists filters across restarts, clamps required floors, keeps cheapest price separate from browsing sort, and preserves watchEnabled on reset", async () => {
+    const userDataDir = createTempUserDataDir();
+    let now = new Date("2026-12-30T10:00:00.000Z");
+
+    const searchSlot = vi.fn(async () => ({
+      searchId: "search-ring",
+      tradeUrl: "https://www.pathofexile.com/trade2/search/poe2/Dawn%20of%20the%20Hunt/search-ring",
+      fetchedAt: now.toISOString(),
+      warnings: [],
+      offers: [
+        {
+          id: "viper",
+          name: "Viper Band",
+          baseType: "Ruby Ring",
+          itemLevel: 81,
+          corrupted: false,
+          inPerson: false,
+          seller: "s1",
+          priceAmount: 28,
+          priceCurrency: "exalted",
+          normalizedPriceEx: 28,
+          openSockets: 0,
+          iconUrl: null,
+          mods: { fire: 24, str: 24, life: 62, chaos: 19 },
+          modLines: ["+24% to Fire Resistance", "+24 to Strength", "+62 to maximum Life"],
+          dpsDelta: 6100,
+          ehpDelta: 4320,
+          whisper: "@s1 Viper Band",
+          tradeUrl: "https://www.pathofexile.com/trade2"
+        },
+        {
+          id: "dusk",
+          name: "Dusk Loop",
+          baseType: "Prismatic Ring",
+          itemLevel: 83,
+          corrupted: false,
+          inPerson: false,
+          seller: "s2",
+          priceAmount: 38,
+          priceCurrency: "exalted",
+          normalizedPriceEx: 38,
+          openSockets: 0,
+          iconUrl: null,
+          mods: { fire: 21, str: 22, es: 54, cold: 10, lightning: 10 },
+          modLines: ["+21% to Fire Resistance", "+22 to Strength", "+54 to maximum Energy Shield"],
+          dpsDelta: 7400,
+          ehpDelta: 3980,
+          whisper: "@s2 Dusk Loop",
+          tradeUrl: "https://www.pathofexile.com/trade2"
+        }
+      ]
+    }));
+
+    const mockClient = {
+      syncCatalog: vi.fn(async () => ({
+        fetchedAt: now.toISOString(),
+        leagues: ["Dawn of the Hunt"],
+        stats: [
+          { id: "explicit.stat_fire", text: "+#% to Fire Resistance", type: "explicit" },
+          { id: "explicit.stat_str", text: "+# to Strength", type: "explicit" }
+        ],
+        itemBases: ["Ruby Ring", "Prismatic Ring"]
+      })),
+      syncEconomyRates: vi.fn(async (league: string) => ({
+        league,
+        fetchedAt: now.toISOString(),
+        exaltedPerDivine: 85,
+        ratesInExalted: { exalted: 1, ex: 1, divine: 85, chaos: 3.5 },
+        itemPricesInExalted: {}
+      })),
+      searchSlot
+    } as unknown as Trade2Client;
+
+    const ws1 = openPlannerWorkspace({ userDataDir, clock: () => now, tradeClient: mockClient });
+    const profileId = (await ws1.getWorkspaceState()).activeProfileId;
+    await ws1.importSnapshot(
+      profileId,
+      createDiffSnapshotPob2Xml({ fireResist: 64, chaosResist: 50, str: 112, reqStr: 114 })
+    );
+    await ws1.saveTargetBuild(profileId, {
+      rawInput: createTargetBuildPob2Xml(),
+      guideUrl: "",
+      guideNotes: ""
+    });
+    await ws1.refreshMarketData(profileId, true);
+
+    const searchState = await ws1.searchSlotListings(profileId, "gear:Ring 1", true);
+    expect(searchSlot).toHaveBeenCalledTimes(1);
+    const ringResult = searchState.slotSearchResults["gear:Ring 1"]!;
+    expect(ringResult.cheapestEligibleEx).toBe(28);
+    expect(ringResult.rankedOffers.map((o) => o.name)).toEqual(["Viper Band", "Dusk Loop"]);
+    expect(
+      searchState.upgradePlan?.queue.find((i) => i.key === "gear:Ring 1")?.estimatedCostEx
+    ).toBe(28);
+
+    // Change browsing sort to Most ES and turn on watchEnabled while attempting to lower fire floor to 0.
+    const savedState = await ws1.saveSlotFilter(profileId, {
+      upgradeKey: "gear:Ring 1",
+      maxPriceEx: null,
+      includeInPerson: false,
+      minItemLevel: 0,
+      minOpenSockets: 0,
+      allowCorrupted: true,
+      showFirst: "es",
+      rankingMode: "",
+      priorities: [],
+      minScore: 0,
+      minStats: { fire: 0 },
+      weights: { fire: 1, str: 1, es: 0.5, life: 0.5 },
+      watchEnabled: true
+    });
+
+    // Zero extra HTTP searches; floor clamped to 11; browsing order flips; cheapest plan price stays 28.
+    expect(searchSlot).toHaveBeenCalledTimes(1);
+    expect(savedState.slotFilters["gear:Ring 1"]?.minStats.fire).toBe(11);
+    expect(savedState.slotFilters["gear:Ring 1"]?.watchEnabled).toBe(true);
+    expect(savedState.slotSearchResults["gear:Ring 1"]?.rankedOffers.map((o) => o.name)).toEqual([
+      "Dusk Loop",
+      "Viper Band"
+    ]);
+    expect(savedState.slotSearchResults["gear:Ring 1"]?.cheapestEligibleEx).toBe(28);
+    expect(
+      savedState.upgradePlan?.queue.find((i) => i.key === "gear:Ring 1")?.estimatedCostEx
+    ).toBe(28);
+    ws1.close();
+
+    // Persistence across restart + watch-preserving reset
+    const ws2 = openPlannerWorkspace({ userDataDir, clock: () => now, tradeClient: mockClient });
+    const reopened = await ws2.getWorkspaceState();
+    expect(reopened.slotFilters["gear:Ring 1"]?.showFirst).toBe("es");
+    expect(reopened.slotFilters["gear:Ring 1"]?.watchEnabled).toBe(true);
+
+    const afterReset = await ws2.resetSlotFilter(profileId, "gear:Ring 1");
+    expect(afterReset.slotFilters["gear:Ring 1"]?.showFirst).toBe("price");
+    expect(afterReset.slotFilters["gear:Ring 1"]?.watchEnabled).toBe(true);
     ws2.close();
   });
 });

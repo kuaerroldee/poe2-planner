@@ -10,6 +10,12 @@ import type {
   Pob2Vitals,
   UpgradePlan
 } from "../core/pob";
+import type {
+  EconomyRatesSnapshot,
+  SlotFilterConfig,
+  SlotTradeSearchResult,
+  TradeCatalogStatus
+} from "../core/trade";
 
 export interface ProfileSummary {
   id: string;
@@ -92,6 +98,10 @@ export interface WorkspaceState {
   activeTargetBuild: TargetBuildSummary | null;
   milestoneBundles: MilestoneBundleDefinition[];
   upgradePlan: UpgradePlan | null;
+  economyRates: EconomyRatesSnapshot | null;
+  catalogStatus: TradeCatalogStatus | null;
+  slotFilters: Record<string, SlotFilterConfig>;
+  slotSearchResults: Record<string, SlotTradeSearchResult>;
 }
 
 export interface CreateProfileInput {
@@ -111,4 +121,12 @@ export interface PlannerApi {
   saveTargetBuild(profileId: string, input: SaveTargetBuildInput): Promise<SaveTargetBuildResult>;
   saveMilestoneBundle(profileId: string, input: SaveMilestoneBundleInput): Promise<WorkspaceState>;
   deleteMilestoneBundle(profileId: string, bundleId: string): Promise<WorkspaceState>;
+  refreshMarketData(profileId: string, force?: boolean): Promise<WorkspaceState>;
+  searchSlotListings(
+    profileId: string,
+    upgradeKey: string,
+    force?: boolean
+  ): Promise<WorkspaceState>;
+  saveSlotFilter(profileId: string, filter: SlotFilterConfig): Promise<WorkspaceState>;
+  resetSlotFilter(profileId: string, upgradeKey: string): Promise<WorkspaceState>;
 }

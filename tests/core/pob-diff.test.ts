@@ -472,4 +472,105 @@ describe("buildUpgradePlan", () => {
       expect(item.summary).not.toMatch(/^Addresses /);
     }
   });
+
+  it("review-7: includes prerequisite floors from bundles whose member detector threw mid-loop", () => {
+    const snapshot = parseBuild(
+      createDiffSnapshotPob2Xml({
+        fireResist: 75,
+        coldResist: 75,
+        lightningResist: 75,
+        chaosResist: 50,
+        spirit: 130,
+        spiritUnreserved: 30
+      })
+    );
+    const target = parseBuild(createTargetBuildPob2Xml());
+    // Trigger a mid-loop exception in detectJewelUpgrades AFTER jewel:26725 was added to targetKeys.
+    const throwingJewel = {
+      nodeId: 99999,
+      itemId: 99,
+      rarity: "RARE",
+      name: "Broken",
+      baseType: "Emerald",
+      get rawText(): string {
+        throw new Error("Simulated patch parse crash");
+      }
+    };
+    target.jewels.push(throwingJewel);
+
+    const plan = buildUpgradePlan({
+      snapshot,
+      targetBuild: target,
+      milestoneBundles: [
+        {
+          id: "bundle-jewel-crash",
+          name: "Jewel Spirit Swap",
+          notes: "",
+          prerequisites: { minSpirit: 160 },
+          memberKeys: ["jewel:26725"]
+        }
+      ]
+    });
+
+    expect(plan.warnings.some((w) => /jewels/.test(w))).toBe(true);
+    expect(plan.milestoneBundles[0]?.status).toBe("locked");
+    expect(plan.milestoneBundles[0]?.members[0]?.reason).toMatch(/Unverified \(jewels diff skipped\)/);
+    expect(plan.hardDeficits.some((d) => d.id === "spirit" && d.required === 160)).toBe(true);
+  });
+
+  it("ranks within a priority tier by value-per-currency when pricing is provided and omits unavailable costs", () => {
+    const snapshot = parseBuild(
+      createDiffSnapshotPob2Xml({
+        fireResist: 75,
+        coldResist: 75,
+        lightningResist: 75,
+        chaosResist: 50,
+        str: 120,
+        reqStr: 114,
+        spirit: 180,
+        spiritUnreserved: 30
+      })
+    );
+    const target = parseBuild(createTargetBuildPob2Xml());
+
+    const plan = buildUpgradePlan({
+      snapshot,
+      targetBuild: target,
+      pricing: {
+        slotPricesEx: {
+          "gear:Weapon 1": 400,
+          "gear:Body Armour": 200
+        },
+        itemPricesInExalted: {
+          "Greater Jeweller's Orb": 38,
+          "Diluted Liquid Ire": 11,
+          "Concentrated Liquid Suffering": 9,
+          "Liquid Paranoia": 8,
+          "Desert Rune": 2
+        }
+      }
+    });
+
+    const weapon = plan.queue.find((i) => i.key === "gear:Weapon 1")!;
+    const body = plan.queue.find((i) => i.key === "gear:Body Armour")!;
+    const links = plan.queue.find((i) => i.key === "links:Whirling Blades")!;
+    const anoint = plan.queue.find((i) => i.key === "anoint:Amulet")!;
+    const charm = plan.queue.find((i) => i.key === "flask-charm:Charm 1")!;
+
+    expect(weapon.estimatedCostEx).toBe(400);
+    expect(body.estimatedCostEx).toBe(200);
+    expect(links.estimatedCostEx).toBe(38);
+    expect(links.materials).toEqual([{ name: "Greater Jeweller's Orb", costEx: 38 }]);
+    expect(anoint.estimatedCostEx).toBe(28);
+    expect(anoint.materials).toEqual([
+      { name: "Diluted Liquid Ire", costEx: 11 },
+      { name: "Concentrated Liquid Suffering", costEx: 9 },
+      { name: "Liquid Paranoia", costEx: 8 }
+    ]);
+    // Unpriced slot stays null (never fabricated 0)
+    expect(charm.estimatedCostEx).toBeNull();
+    // Inside general tier, anoint (66/28 = 2.36) ranks ahead of links (75/38 = 1.97) and weapon (55/400 = 0.14)
+    expect(plan.queue.indexOf(anoint)).toBeLessThan(plan.queue.indexOf(links));
+    expect(plan.queue.indexOf(links)).toBeLessThan(plan.queue.indexOf(weapon));
+  });
 });

@@ -21,6 +21,8 @@ export interface CandidateUpgrade {
   details: string[];
   rawTargetText?: string;
   rawCurrentText?: string;
+  baseType?: string;
+  materialNames?: string[];
 }
 
 export interface DetectionResult {
@@ -204,7 +206,8 @@ function detectEquipmentUpgrades(ctx: DetectorContext): CandidateUpgrade[] {
       addressesDeficits: addressed,
       details: targetMods.length > 0 ? targetMods : [`Equip target ${targetLabel} in ${targetItem.slot}.`],
       rawTargetText,
-      rawCurrentText
+      rawCurrentText,
+      baseType: targetItem.baseType.trim() || undefined
     });
   }
 
@@ -224,11 +227,47 @@ function getGroupBaseName(group: Pob2SkillGroup): string {
   return group.label.trim() || group.slot.trim();
 }
 
+function jewellerOrbName(targetSockets: number): string | null {
+  if (targetSockets >= 6) return "Perfect Jeweller's Orb";
+  if (targetSockets === 5) return "Greater Jeweller's Orb";
+  if (targetSockets === 4) return "Lesser Jeweller's Orb";
+  return null;
+}
+
 function jewellerOrbLabel(targetSockets: number): string {
-  if (targetSockets >= 6) return "Perfect Jeweller's Orb (6-link)";
-  if (targetSockets === 5) return "Greater Jeweller's Orb (5-link)";
-  if (targetSockets === 4) return "Lesser Jeweller's Orb (4-link)";
+  const orb = jewellerOrbName(targetSockets);
+  if (orb) return `${orb} (${targetSockets}-link)`;
   return `${targetSockets} sockets`;
+}
+
+const KNOWN_ANOINT_RECIPES: Record<string, string[]> = {
+  "subterfuge mask": [
+    "Diluted Liquid Ire",
+    "Concentrated Liquid Suffering",
+    "Liquid Paranoia"
+  ]
+};
+
+const KNOWN_RUNE_NAMES = [
+  "Desert Rune",
+  "Glacial Rune",
+  "Storm Rune",
+  "Iron Rune",
+  "Body Rune",
+  "Soul Core of Azcapa"
+] as const;
+
+function extractKnownRuneNames(runeLines: string[]): string[] {
+  const found: string[] = [];
+  for (const line of runeLines) {
+    const lower = line.toLowerCase();
+    for (const name of KNOWN_RUNE_NAMES) {
+      if (lower.includes(name.toLowerCase())) {
+        found.push(name);
+      }
+    }
+  }
+  return found;
 }
 
 function detectGemAndSocketUpgrades(ctx: DetectorContext): CandidateUpgrade[] {
@@ -294,6 +333,7 @@ function detectGemAndSocketUpgrades(ctx: DetectorContext): CandidateUpgrade[] {
 
     if (targetSocketCount > currentSocketCount && (!currentGroup ? targetSocketCount >= 4 : true)) {
       const orbLabel = jewellerOrbLabel(targetSocketCount);
+      const orbName = jewellerOrbName(targetSocketCount);
       results.push({
         key: linkKey,
         category: "gems",
@@ -308,7 +348,8 @@ function detectGemAndSocketUpgrades(ctx: DetectorContext): CandidateUpgrade[] {
         details: [
           `Add sockets on ${uniqueName} using ${orbLabel}.`,
           `Target links: ${validTargetGems.map(getGemIdentifier).join(", ")}`
-        ]
+        ],
+        materialNames: orbName ? [orbName] : undefined
       });
     }
 
@@ -360,6 +401,10 @@ function detectGemAndSocketUpgrades(ctx: DetectorContext): CandidateUpgrade[] {
     }
 
     if (gemDiffs.length > 0) {
+      const hasQualityDelta = validTargetGems.some((targetGem) => {
+        const curGem = currentGemMap.get(getGemIdentifier(targetGem).toLowerCase());
+        return curGem !== undefined && targetGem.quality > curGem.quality;
+      });
       results.push({
         key: gemGroupKey,
         category: "gems",
@@ -371,7 +416,8 @@ function detectGemAndSocketUpgrades(ctx: DetectorContext): CandidateUpgrade[] {
         targetText: `${gemDiffs.length} gem delta${gemDiffs.length === 1 ? "" : "s"}`,
         baseScore: BASE_SCORES.gemDeltaBase + gemDiffs.length * BASE_SCORES.gemDeltaPerGem,
         addressesDeficits: [],
-        details: gemDiffs
+        details: gemDiffs,
+        materialNames: hasQualityDelta ? ["Gemcutter's Prism"] : undefined
       });
     }
   }
@@ -469,7 +515,8 @@ function detectJewelUpgrades(ctx: DetectorContext): CandidateUpgrade[] {
       addressesDeficits: addressed,
       details: extractModSummaryLines(targetJewel.rawText, 4),
       rawTargetText,
-      rawCurrentText
+      rawCurrentText,
+      baseType: targetJewel.baseType.trim() || undefined
     });
   }
 
@@ -522,6 +569,7 @@ function detectAmuletAnointUpgrade(ctx: DetectorContext): CandidateUpgrade[] {
   }
 
   const currentText = currentAnoint.notable ?? "None";
+  const recipe = KNOWN_ANOINT_RECIPES[targetAnoint.notable.toLowerCase()];
   return [
     {
       key,
@@ -534,7 +582,9 @@ function detectAmuletAnointUpgrade(ctx: DetectorContext): CandidateUpgrade[] {
       targetText: targetAnoint.notable,
       baseScore: BASE_SCORES.anoint,
       addressesDeficits: [],
-      details: [`Target notable: Allocates ${targetAnoint.notable}`]
+      details: [`Target notable: Allocates ${targetAnoint.notable}`],
+      baseType: targetAnoint.notable,
+      materialNames: recipe
     }
   ];
 }
@@ -600,7 +650,8 @@ function detectRuneUpgrades(ctx: DetectorContext): CandidateUpgrade[] {
       addressesDeficits: addressed,
       details: targetRunes,
       rawTargetText,
-      rawCurrentText
+      rawCurrentText,
+      materialNames: extractKnownRuneNames(targetRunes)
     });
   }
 
@@ -644,7 +695,8 @@ function detectFlaskAndCharmUpgrades(ctx: DetectorContext): CandidateUpgrade[] {
       targetText: targetLabel,
       baseScore: BASE_SCORES.flaskCharm,
       addressesDeficits: [],
-      details: extractModSummaryLines(targetItem.rawText, 4)
+      details: extractModSummaryLines(targetItem.rawText, 4),
+      baseType: targetItem.baseType.trim() || undefined
     });
   }
 

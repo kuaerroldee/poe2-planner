@@ -8,9 +8,31 @@ import {
   type BuildStateData,
   type MilestoneBundleDefinition,
   type MilestoneBundlePrerequisites,
-  type ParsedPob2Build
+  type ParsedPob2Build,
+  type UpgradePlan
 } from "../../core/pob";
-import { DEFAULT_LEAGUE, PREREQ_KEYS } from "../../shared/constants";
+import {
+  Trade2Client,
+  buildTrade2SearchPayload,
+  clampFilterToRequiredFloors,
+  computePriceComparison,
+  deriveSlotTradeDefaults,
+  matching,
+  orderedMatches,
+  type EconomyRatesSnapshot,
+  type SlotFilterConfig,
+  type SlotTradeSearchResult,
+  type TradeCatalogSnapshot,
+  type TradeCatalogStatus,
+  type TradeListingOffer
+} from "../../core/trade";
+import {
+  DEFAULT_LEAGUE,
+  ECONOMY_RATES_TTL_MS,
+  PREREQ_KEYS,
+  SLOT_SEARCH_TTL_MS,
+  TRADE_CATALOG_TTL_MS
+} from "../../shared/constants";
 import type {
   CreateProfileInput,
   ImportSnapshotResult,
@@ -29,6 +51,7 @@ import { runInTransaction, runWorkspaceMigrations } from "./schema";
 export interface OpenPlannerWorkspaceOptions {
   userDataDir: string;
   clock?: () => Date;
+  tradeClient?: Trade2Client;
 }
 
 export interface PlannerWorkspace extends PlannerApi {
@@ -84,8 +107,35 @@ interface MilestoneBundleRow {
   updated_at: string;
 }
 
+interface CatalogCacheRow {
+  payload_json: string;
+  fetched_at: string;
+}
+
+interface EconomyCacheRow {
+  league: string;
+  payload_json: string;
+  fetched_at: string;
+}
+
+interface SlotFilterRow {
+  upgrade_key: string;
+  filter_json: string;
+}
+
+interface SlotResultRow {
+  upgrade_key: string;
+  league: string;
+  search_id: string | null;
+  trade_url: string | null;
+  raw_offers_json: string;
+  warnings_json: string;
+  fetched_at: string;
+}
+
 const DEFAULT_PROFILE_NAME = "Main Character";
 const ACTIVE_PROFILE_KEY = "active_profile_id";
+const CATALOG_CACHE_KEY = "trade2_catalog";
 
 function extractBuildOverview(parsed: BuildStateData) {
   return {
@@ -158,7 +208,7 @@ function normalizePrerequisites(
 }
 
 export function openPlannerWorkspace(options: OpenPlannerWorkspaceOptions): PlannerWorkspace {
-  const { userDataDir, clock = () => new Date() } = options;
+  const { userDataDir, clock = () => new Date(), tradeClient = new Trade2Client({ clock }) } = options;
   mkdirSync(userDataDir, { recursive: true });
 
   const dbPath = path.join(userDataDir, "poe2planner.sqlite");
@@ -267,9 +317,135 @@ export function openPlannerWorkspace(options: OpenPlannerWorkspaceOptions): Plan
     }));
   };
 
+  const isFresh = (fetchedAtIso: string | null | undefined, ttlMs: number): boolean => {
+    if (!fetchedAtIso) return false;
+    const fetchedMs = Date.parse(fetchedAtIso);
+    if (Number.isNaN(fetchedMs)) return false;
+    return clock().getTime() - fetchedMs < ttlMs;
+  };
+
+  const readCatalog = (): TradeCatalogSnapshot | null => {
+    const row = db
+      .prepare("SELECT payload_json, fetched_at FROM trade_catalog_cache WHERE cache_key = ?")
+      .get(CATALOG_CACHE_KEY) as CatalogCacheRow | undefined;
+    if (!row) return null;
+    try {
+      return JSON.parse(row.payload_json) as TradeCatalogSnapshot;
+    } catch {
+      return null;
+    }
+  };
+
+  const readEconomyRates = (league: string): EconomyRatesSnapshot | null => {
+    const row = db
+      .prepare("SELECT league, payload_json, fetched_at FROM economy_rates_cache WHERE league = ?")
+      .get(league) as EconomyCacheRow | undefined;
+    if (!row) return null;
+    try {
+      return JSON.parse(row.payload_json) as EconomyRatesSnapshot;
+    } catch {
+      return null;
+    }
+  };
+
+  const readSlotFilters = (profileId: string): Record<string, SlotFilterConfig> => {
+    const rows = db
+      .prepare("SELECT upgrade_key, filter_json FROM slot_trade_filters WHERE profile_id = ?")
+      .all(profileId) as unknown as SlotFilterRow[];
+    const out: Record<string, SlotFilterConfig> = {};
+    for (const row of rows) {
+      try {
+        out[row.upgrade_key] = JSON.parse(row.filter_json) as SlotFilterConfig;
+      } catch {
+        // Ignore corrupt cached filter rows safely.
+      }
+    }
+    return out;
+  };
+
+  const readRawSlotResults = (profileId: string): SlotResultRow[] => {
+    return db
+      .prepare(
+        `SELECT upgrade_key, league, search_id, trade_url, raw_offers_json, warnings_json, fetched_at
+         FROM slot_trade_results_cache
+         WHERE profile_id = ?`
+      )
+      .all(profileId) as unknown as SlotResultRow[];
+  };
+
+  const deriveEvaluatedTradeState = (
+    basePlan: UpgradePlan | null,
+    storedFilters: Record<string, SlotFilterConfig>,
+    rawResults: SlotResultRow[]
+  ): {
+    effectiveFilters: Record<string, SlotFilterConfig>;
+    evaluatedResults: Record<string, SlotTradeSearchResult>;
+    slotPricesEx: Record<string, number | null>;
+  } => {
+    const effectiveFilters: Record<string, SlotFilterConfig> = { ...storedFilters };
+    const evaluatedResults: Record<string, SlotTradeSearchResult> = {};
+    const slotPricesEx: Record<string, number | null> = {};
+
+    if (!basePlan) {
+      return { effectiveFilters, evaluatedResults, slotPricesEx };
+    }
+
+    const rawByKey = new Map(rawResults.map((row) => [row.upgrade_key, row]));
+
+    for (const item of basePlan.queue) {
+      if (item.subKind !== "equipment" && item.subKind !== "jewel") continue;
+      const defaults = deriveSlotTradeDefaults(item, basePlan.hardDeficits);
+      const saved = storedFilters[item.key];
+      const effective = saved
+        ? clampFilterToRequiredFloors(saved, defaults)
+        : defaults.defaultFilter;
+      effectiveFilters[item.key] = effective;
+
+      const raw = rawByKey.get(item.key);
+      if (!raw) continue;
+      let offers: TradeListingOffer[] = [];
+      let warnings: string[] = [];
+      try {
+        offers = JSON.parse(raw.raw_offers_json) as TradeListingOffer[];
+        warnings = JSON.parse(raw.warnings_json) as string[];
+      } catch {
+        continue;
+      }
+
+      const eligibleOffers = matching(offers, defaults, effective);
+      const rankedOffers = orderedMatches(offers, defaults, effective);
+      const cheapestEligibleEx = eligibleOffers[0]?.normalizedPriceEx ?? null;
+      const priceComparison = computePriceComparison(rankedOffers, defaults, effective);
+
+      evaluatedResults[item.key] = {
+        upgradeKey: item.key,
+        league: raw.league,
+        searchId: raw.search_id,
+        tradeUrl: raw.trade_url,
+        fetchedAt: raw.fetched_at,
+        warnings,
+        offers,
+        eligibleOffers,
+        rankedOffers,
+        cheapestEligibleEx,
+        priceComparison
+      };
+
+      if (cheapestEligibleEx !== null) {
+        slotPricesEx[item.key] = cheapestEligibleEx;
+      }
+    }
+
+    return { effectiveFilters, evaluatedResults, slotPricesEx };
+  };
+
+  let lastCatalogError: string | null = null;
+
   const readWorkspaceState = (): WorkspaceState => {
     const profiles = listProfilesInternal();
     const activeProfileId = readActiveProfileId(profiles);
+    const activeProfile = profiles.find((p) => p.id === activeProfileId);
+    const league = activeProfile?.league ?? DEFAULT_LEAGUE;
 
     const latestRow = db
       .prepare(
@@ -313,12 +489,59 @@ export function openPlannerWorkspace(options: OpenPlannerWorkspaceOptions): Plan
       targetRow && parsedTarget ? buildTargetBuildSummary(targetRow, parsedTarget) : null;
 
     const milestoneBundles = readMilestoneBundles(activeProfileId);
-    const upgradePlan =
+    const economyRates = readEconomyRates(league);
+    const catalog = readCatalog();
+    const catalogStatus: TradeCatalogStatus | null = catalog
+      ? {
+          fetchedAt: catalog.fetchedAt,
+          leagueCount: catalog.leagues.length,
+          statCount: catalog.stats.length,
+          itemBaseCount: catalog.itemBases.length,
+          stale: !isFresh(catalog.fetchedAt, TRADE_CATALOG_TTL_MS),
+          error: lastCatalogError
+        }
+      : lastCatalogError
+        ? {
+            fetchedAt: null,
+            leagueCount: 0,
+            statCount: 0,
+            itemBaseCount: 0,
+            stale: true,
+            error: lastCatalogError
+          }
+        : null;
+
+    const storedFilters = readSlotFilters(activeProfileId);
+    const rawSlotResults = readRawSlotResults(activeProfileId);
+
+    const basePlan =
       parsedSnapshot && parsedTarget
         ? buildUpgradePlan({
             snapshot: parsedSnapshot,
             targetBuild: parsedTarget,
             milestoneBundles
+          })
+        : null;
+
+    const { effectiveFilters, evaluatedResults, slotPricesEx } = deriveEvaluatedTradeState(
+      basePlan,
+      storedFilters,
+      rawSlotResults
+    );
+
+    const upgradePlan =
+      parsedSnapshot && parsedTarget
+        ? buildUpgradePlan({
+            snapshot: parsedSnapshot,
+            targetBuild: parsedTarget,
+            milestoneBundles,
+            pricing:
+              economyRates || Object.keys(slotPricesEx).length > 0
+                ? {
+                    slotPricesEx,
+                    itemPricesInExalted: economyRates?.itemPricesInExalted
+                  }
+                : undefined
           })
         : null;
 
@@ -340,7 +563,11 @@ export function openPlannerWorkspace(options: OpenPlannerWorkspaceOptions): Plan
       snapshotHistory,
       activeTargetBuild,
       milestoneBundles,
-      upgradePlan
+      upgradePlan,
+      economyRates,
+      catalogStatus,
+      slotFilters: effectiveFilters,
+      slotSearchResults: evaluatedResults
     };
   };
 
@@ -568,6 +795,165 @@ export function openPlannerWorkspace(options: OpenPlannerWorkspaceOptions): Plan
         db.prepare("UPDATE profiles SET updated_at = ? WHERE id = ?").run(nowIso, profileId);
         setAppState(ACTIVE_PROFILE_KEY, profileId);
       });
+      return readWorkspaceState();
+    },
+
+    async refreshMarketData(profileId: string, force = false): Promise<WorkspaceState> {
+      assertProfileExists(profileId);
+      const profileRow = db
+        .prepare("SELECT league FROM profiles WHERE id = ?")
+        .get(profileId) as { league: string };
+      const league = profileRow.league;
+
+      const existingCatalog = readCatalog();
+      if (force || !isFresh(existingCatalog?.fetchedAt, TRADE_CATALOG_TTL_MS)) {
+        try {
+          const freshCatalog = await tradeClient.syncCatalog();
+          lastCatalogError = null;
+          db.prepare(
+            `INSERT INTO trade_catalog_cache (cache_key, payload_json, fetched_at)
+             VALUES (?, ?, ?)
+             ON CONFLICT(cache_key) DO UPDATE SET
+               payload_json = excluded.payload_json,
+               fetched_at = excluded.fetched_at`
+          ).run(CATALOG_CACHE_KEY, JSON.stringify(freshCatalog), freshCatalog.fetchedAt);
+        } catch (err: unknown) {
+          lastCatalogError =
+            err instanceof Error ? err.message : "Failed to refresh Trade2 catalog.";
+          if (!existingCatalog) {
+            throw err;
+          }
+        }
+      }
+
+      const existingRates = readEconomyRates(league);
+      if (force || !isFresh(existingRates?.fetchedAt, ECONOMY_RATES_TTL_MS)) {
+        const freshRates = await tradeClient.syncEconomyRates(league);
+        db.prepare(
+          `INSERT INTO economy_rates_cache (league, payload_json, fetched_at)
+           VALUES (?, ?, ?)
+           ON CONFLICT(league) DO UPDATE SET
+             payload_json = excluded.payload_json,
+             fetched_at = excluded.fetched_at`
+        ).run(league, JSON.stringify(freshRates), freshRates.fetchedAt);
+      }
+
+      return readWorkspaceState();
+    },
+
+    async searchSlotListings(
+      profileId: string,
+      upgradeKey: string,
+      force = false
+    ): Promise<WorkspaceState> {
+      assertProfileExists(profileId);
+      const state = readWorkspaceState();
+      const profile = state.profiles.find((p) => p.id === profileId);
+      const league = profile?.league ?? DEFAULT_LEAGUE;
+      const item = state.upgradePlan?.queue.find((entry) => entry.key === upgradeKey);
+      if (!item || (item.subKind !== "equipment" && item.subKind !== "jewel")) {
+        throw new Error(`No searchable gear upgrade found for "${upgradeKey}".`);
+      }
+
+      const cachedRow = db
+        .prepare(
+          "SELECT fetched_at, league FROM slot_trade_results_cache WHERE profile_id = ? AND upgrade_key = ?"
+        )
+        .get(profileId, upgradeKey) as { fetched_at: string; league: string } | undefined;
+
+      if (!force && cachedRow && cachedRow.league === league && isFresh(cachedRow.fetched_at, SLOT_SEARCH_TTL_MS)) {
+        return state;
+      }
+
+      const defaults = deriveSlotTradeDefaults(item, state.upgradePlan!.hardDeficits);
+      const filter = state.slotFilters[upgradeKey] ?? defaults.defaultFilter;
+      const catalog = readCatalog();
+      const rates = readEconomyRates(league);
+
+      const { payload, warnings: queryWarnings } = buildTrade2SearchPayload(
+        item,
+        defaults,
+        filter,
+        catalog
+      );
+      const raw = await tradeClient.searchSlot(league, payload, rates);
+      const allWarnings = [...queryWarnings, ...raw.warnings];
+
+      db.prepare(
+        `INSERT INTO slot_trade_results_cache (
+           profile_id, upgrade_key, league, search_id, trade_url, raw_offers_json, warnings_json, fetched_at
+         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT(profile_id, upgrade_key) DO UPDATE SET
+           league = excluded.league,
+           search_id = excluded.search_id,
+           trade_url = excluded.trade_url,
+           raw_offers_json = excluded.raw_offers_json,
+           warnings_json = excluded.warnings_json,
+           fetched_at = excluded.fetched_at`
+      ).run(
+        profileId,
+        upgradeKey,
+        league,
+        raw.searchId,
+        raw.tradeUrl,
+        JSON.stringify(raw.offers),
+        JSON.stringify(allWarnings),
+        raw.fetchedAt
+      );
+
+      return readWorkspaceState();
+    },
+
+    async saveSlotFilter(profileId: string, filter: SlotFilterConfig): Promise<WorkspaceState> {
+      assertProfileExists(profileId);
+      const currentState = readWorkspaceState();
+      const item = currentState.upgradePlan?.queue.find((entry) => entry.key === filter.upgradeKey);
+      const clamped =
+        item && currentState.upgradePlan
+          ? clampFilterToRequiredFloors(
+              filter,
+              deriveSlotTradeDefaults(item, currentState.upgradePlan.hardDeficits)
+            )
+          : filter;
+
+      const updatedAt = clock().toISOString();
+      db.prepare(
+        `INSERT INTO slot_trade_filters (profile_id, upgrade_key, filter_json, updated_at)
+         VALUES (?, ?, ?, ?)
+         ON CONFLICT(profile_id, upgrade_key) DO UPDATE SET
+           filter_json = excluded.filter_json,
+           updated_at = excluded.updated_at`
+      ).run(profileId, clamped.upgradeKey, JSON.stringify(clamped), updatedAt);
+
+      return readWorkspaceState();
+    },
+
+    async resetSlotFilter(profileId: string, upgradeKey: string): Promise<WorkspaceState> {
+      assertProfileExists(profileId);
+      const currentState = readWorkspaceState();
+      const item = currentState.upgradePlan?.queue.find((entry) => entry.key === upgradeKey);
+      const existingWatch = currentState.slotFilters[upgradeKey]?.watchEnabled ?? false;
+
+      if (item && currentState.upgradePlan) {
+        const defaults = deriveSlotTradeDefaults(item, currentState.upgradePlan.hardDeficits);
+        const resetFilter: SlotFilterConfig = {
+          ...defaults.defaultFilter,
+          watchEnabled: existingWatch
+        };
+        const updatedAt = clock().toISOString();
+        db.prepare(
+          `INSERT INTO slot_trade_filters (profile_id, upgrade_key, filter_json, updated_at)
+           VALUES (?, ?, ?, ?)
+           ON CONFLICT(profile_id, upgrade_key) DO UPDATE SET
+             filter_json = excluded.filter_json,
+             updated_at = excluded.updated_at`
+        ).run(profileId, upgradeKey, JSON.stringify(resetFilter), updatedAt);
+      } else {
+        db.prepare(
+          "DELETE FROM slot_trade_filters WHERE profile_id = ? AND upgrade_key = ?"
+        ).run(profileId, upgradeKey);
+      }
+
       return readWorkspaceState();
     },
 
