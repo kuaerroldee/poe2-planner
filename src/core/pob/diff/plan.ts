@@ -201,12 +201,17 @@ function resolvePricing(
 
   if (candidate.materialNames && candidate.materialNames.length > 0) {
     const itemPrices = pricing.itemPricesInExalted ?? {};
-    const materials: UpgradeMaterialCost[] = candidate.materialNames.map((name) => {
+    const counts = new Map<string, number>();
+    for (const name of candidate.materialNames) {
+      counts.set(name, (counts.get(name) ?? 0) + 1);
+    }
+    const materials: UpgradeMaterialCost[] = [...counts.entries()].map(([name, quantity]) => {
       const price = itemPrices[name];
-      return {
-        name,
-        costEx: typeof price === "number" && Number.isFinite(price) && price >= 0 ? price : null
-      };
+      const costEx =
+        typeof price === "number" && Number.isFinite(price) && price > 0
+          ? Number((price * quantity).toFixed(2))
+          : null;
+      return quantity > 1 ? { name, costEx, quantity } : { name, costEx };
     });
     const allPriced = materials.every((m) => m.costEx !== null);
     if (allPriced) {
@@ -221,7 +226,7 @@ function resolvePricing(
   }
 
   const slotPrice = pricing.slotPricesEx?.[candidate.key];
-  if (typeof slotPrice === "number" && Number.isFinite(slotPrice) && slotPrice >= 0) {
+  if (typeof slotPrice === "number" && Number.isFinite(slotPrice) && slotPrice > 0) {
     return { estimatedCostEx: Number(slotPrice.toFixed(2)), priceSource: "trade-live" };
   }
 

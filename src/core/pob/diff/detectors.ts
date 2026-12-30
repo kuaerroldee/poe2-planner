@@ -227,16 +227,17 @@ function getGroupBaseName(group: Pob2SkillGroup): string {
   return group.label.trim() || group.slot.trim();
 }
 
-function jewellerOrbName(targetSockets: number): string | null {
-  if (targetSockets >= 6) return "Perfect Jeweller's Orb";
-  if (targetSockets === 5) return "Greater Jeweller's Orb";
-  if (targetSockets === 4) return "Lesser Jeweller's Orb";
-  return null;
+function jewellerOrbsForUpgrade(currentSockets: number, targetSockets: number): string[] {
+  const orbs: string[] = [];
+  if (currentSockets < 4 && targetSockets >= 4) orbs.push("Lesser Jeweller's Orb");
+  if (currentSockets < 5 && targetSockets >= 5) orbs.push("Greater Jeweller's Orb");
+  if (currentSockets < 6 && targetSockets >= 6) orbs.push("Perfect Jeweller's Orb");
+  return orbs;
 }
 
-function jewellerOrbLabel(targetSockets: number): string {
-  const orb = jewellerOrbName(targetSockets);
-  if (orb) return `${orb} (${targetSockets}-link)`;
+function jewellerOrbLabel(currentSockets: number, targetSockets: number): string {
+  const orbs = jewellerOrbsForUpgrade(currentSockets, targetSockets);
+  if (orbs.length > 0) return `${orbs.join(" + ")} (${targetSockets}-link)`;
   return `${targetSockets} sockets`;
 }
 
@@ -268,6 +269,23 @@ function extractKnownRuneNames(runeLines: string[]): string[] {
     }
   }
   return found;
+}
+
+function diffMissingRuneNames(currentRunes: string[], targetRunes: string[]): string[] {
+  const remaining = new Map<string, number>();
+  for (const name of extractKnownRuneNames(currentRunes)) {
+    remaining.set(name, (remaining.get(name) ?? 0) + 1);
+  }
+  const missing: string[] = [];
+  for (const name of extractKnownRuneNames(targetRunes)) {
+    const have = remaining.get(name) ?? 0;
+    if (have > 0) {
+      remaining.set(name, have - 1);
+    } else {
+      missing.push(name);
+    }
+  }
+  return missing;
 }
 
 function detectGemAndSocketUpgrades(ctx: DetectorContext): CandidateUpgrade[] {
@@ -332,8 +350,8 @@ function detectGemAndSocketUpgrades(ctx: DetectorContext): CandidateUpgrade[] {
       : 0;
 
     if (targetSocketCount > currentSocketCount && (!currentGroup ? targetSocketCount >= 4 : true)) {
-      const orbLabel = jewellerOrbLabel(targetSocketCount);
-      const orbName = jewellerOrbName(targetSocketCount);
+      const orbLabel = jewellerOrbLabel(currentSocketCount, targetSocketCount);
+      const orbNames = jewellerOrbsForUpgrade(currentSocketCount, targetSocketCount);
       results.push({
         key: linkKey,
         category: "gems",
@@ -349,7 +367,7 @@ function detectGemAndSocketUpgrades(ctx: DetectorContext): CandidateUpgrade[] {
           `Add sockets on ${uniqueName} using ${orbLabel}.`,
           `Target links: ${validTargetGems.map(getGemIdentifier).join(", ")}`
         ],
-        materialNames: orbName ? [orbName] : undefined
+        materialNames: orbNames.length > 0 ? orbNames : undefined
       });
     }
 
@@ -401,10 +419,11 @@ function detectGemAndSocketUpgrades(ctx: DetectorContext): CandidateUpgrade[] {
     }
 
     if (gemDiffs.length > 0) {
-      const hasQualityDelta = validTargetGems.some((targetGem) => {
+      const qualityDelta = validTargetGems.reduce((sum, targetGem) => {
         const curGem = currentGemMap.get(getGemIdentifier(targetGem).toLowerCase());
-        return curGem !== undefined && targetGem.quality > curGem.quality;
-      });
+        if (!curGem || targetGem.quality <= curGem.quality) return sum;
+        return sum + (targetGem.quality - curGem.quality);
+      }, 0);
       results.push({
         key: gemGroupKey,
         category: "gems",
@@ -417,7 +436,10 @@ function detectGemAndSocketUpgrades(ctx: DetectorContext): CandidateUpgrade[] {
         baseScore: BASE_SCORES.gemDeltaBase + gemDiffs.length * BASE_SCORES.gemDeltaPerGem,
         addressesDeficits: [],
         details: gemDiffs,
-        materialNames: hasQualityDelta ? ["Gemcutter's Prism"] : undefined
+        materialNames:
+          qualityDelta > 0
+            ? Array.from({ length: qualityDelta }, () => "Gemcutter's Prism")
+            : undefined
       });
     }
   }
@@ -634,6 +656,7 @@ function detectRuneUpgrades(ctx: DetectorContext): CandidateUpgrade[] {
     const rawCurrentText = currentRunes.join("\n");
     const addressed = matchAddressedDeficits(rawTargetText, rawCurrentText, hardDeficits);
 
+    const missingRunes = diffMissingRuneNames(currentRunes, targetRunes);
     results.push({
       key,
       category: "gear",
@@ -651,7 +674,7 @@ function detectRuneUpgrades(ctx: DetectorContext): CandidateUpgrade[] {
       details: targetRunes,
       rawTargetText,
       rawCurrentText,
-      materialNames: extractKnownRuneNames(targetRunes)
+      materialNames: missingRunes.length > 0 ? missingRunes : undefined
     });
   }
 

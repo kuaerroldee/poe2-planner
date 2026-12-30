@@ -18,6 +18,7 @@ import {
   computePriceComparison,
   deriveSlotTradeDefaults,
   matching,
+  normalizePriceToExalted,
   orderedMatches,
   type EconomyRatesSnapshot,
   type SlotFilterConfig,
@@ -376,7 +377,8 @@ export function openPlannerWorkspace(options: OpenPlannerWorkspaceOptions): Plan
   const deriveEvaluatedTradeState = (
     basePlan: UpgradePlan | null,
     storedFilters: Record<string, SlotFilterConfig>,
-    rawResults: SlotResultRow[]
+    rawResults: SlotResultRow[],
+    economyRates: EconomyRatesSnapshot | null
   ): {
     effectiveFilters: Record<string, SlotFilterConfig>;
     evaluatedResults: Record<string, SlotTradeSearchResult>;
@@ -406,7 +408,14 @@ export function openPlannerWorkspace(options: OpenPlannerWorkspaceOptions): Plan
       let offers: TradeListingOffer[] = [];
       let warnings: string[] = [];
       try {
-        offers = JSON.parse(raw.raw_offers_json) as TradeListingOffer[];
+        offers = (JSON.parse(raw.raw_offers_json) as TradeListingOffer[]).map((offer) => ({
+          ...offer,
+          normalizedPriceEx: normalizePriceToExalted(
+            offer.priceAmount,
+            offer.priceCurrency,
+            economyRates
+          )
+        }));
         warnings = JSON.parse(raw.warnings_json) as string[];
       } catch {
         continue;
@@ -526,7 +535,8 @@ export function openPlannerWorkspace(options: OpenPlannerWorkspaceOptions): Plan
     const { effectiveFilters, evaluatedResults, slotPricesEx } = deriveEvaluatedTradeState(
       basePlan,
       storedFilters,
-      rawSlotResults
+      rawSlotResults,
+      economyRates
     );
 
     const upgradePlan =

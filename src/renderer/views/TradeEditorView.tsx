@@ -12,6 +12,12 @@ import {
   type TradeShowFirst,
   type TradeStatKey
 } from "../../core/trade";
+import {
+  MAX_FILTER_ITEM_LEVEL,
+  MAX_FILTER_PRICE_EX,
+  MAX_FILTER_SOCKETS,
+  MAX_FILTER_STAT_VALUE
+} from "../../shared/constants";
 import { Icon } from "../icons";
 import { ListingOfferCard } from "./ListingDrawer";
 
@@ -23,7 +29,11 @@ export interface TradeEditorViewProps {
   searching: boolean;
   searchError: string | null;
   onSelectSlot: (upgradeKey: string) => void;
-  onSaveFilter: (filter: SlotFilterConfig) => void;
+  onSaveFilter: (
+    upgradeKey: string,
+    patch: Partial<SlotFilterConfig>,
+    fallbackFilter: SlotFilterConfig
+  ) => void;
   onResetFilter: (upgradeKey: string) => void;
   onSearchSlot: (upgradeKey: string, force: boolean) => void;
   onBackToPlan: () => void;
@@ -75,11 +85,7 @@ export function TradeEditorView({
   const searchResult = slotSearchResults[activeItem.key] ?? null;
 
   const updateFilter = (patch: Partial<SlotFilterConfig>) => {
-    onSaveFilter({
-      ...filter,
-      ...patch,
-      upgradeKey: activeItem.key
-    });
+    onSaveFilter(activeItem.key, patch, filter);
   };
 
   const toggleRankingMode = (mode: Exclude<TradeRankingMode, "">, checked: boolean) => {
@@ -181,12 +187,15 @@ export function TradeEditorView({
         targetIndex = fromIndex;
         return;
       }
-      const relY = moveEvent.clientY - rect.top;
-      const rowHeight = rows[0]?.getBoundingClientRect().height || 44;
-      targetIndex = Math.max(
-        0,
-        Math.min(filter.priorities.length - 1, Math.floor(relY / rowHeight))
-      );
+      let nextIndex = Math.max(0, rows.length - 1);
+      for (let i = 0; i < rows.length; i += 1) {
+        const rowRect = rows[i]!.getBoundingClientRect();
+        if (moveEvent.clientY < rowRect.top + rowRect.height / 2) {
+          nextIndex = i;
+          break;
+        }
+      }
+      targetIndex = Math.max(0, Math.min(filter.priorities.length - 1, nextIndex));
     };
     const cleanup = (commit: boolean) => {
       document.removeEventListener("pointermove", onMove);
@@ -411,9 +420,11 @@ export function TradeEditorView({
             </div>
           ) : null}
 
-          <p className="order-note" aria-hidden="true">
-            {searchResult?.priceComparison.text ?? ""}
-          </p>
+          {searchResult?.priceComparison.text ? (
+            <p className="order-note" role="status">
+              {searchResult.priceComparison.text}
+            </p>
+          ) : null}
 
           <p className="muted" id="preference-help" aria-live="polite">
             {orderHelpText}
@@ -440,15 +451,19 @@ export function TradeEditorView({
                     id={`min-${key}`}
                     type="number"
                     min={floor}
+                    max={MAX_FILTER_STAT_VALUE}
                     step="any"
                     aria-label={`Minimum ${meta.label}`}
                     value={minVal === 0 && floor === 0 ? "" : minVal}
                     placeholder={floor > 0 ? String(floor) : "Any"}
                     onChange={(event) => {
                       const raw = event.target.value;
-                      const parsed = raw === "" ? floor : Math.max(floor, Number(raw));
+                      const parsed =
+                        raw === ""
+                          ? floor
+                          : Math.min(MAX_FILTER_STAT_VALUE, Math.max(floor, Number(raw)));
                       if (Number.isFinite(parsed)) {
-                        updateFilter({ minStats: { ...filter.minStats, [key]: parsed } });
+                        updateFilter({ minStats: { [key]: parsed } });
                       }
                     }}
                   />
@@ -464,7 +479,7 @@ export function TradeEditorView({
                         onChange={(event) => {
                           setHoverExampleStat(key);
                           updateFilter({
-                            weights: { ...filter.weights, [key]: Number(event.target.value) }
+                            weights: { [key]: Number(event.target.value) }
                           });
                         }}
                       />
@@ -480,12 +495,16 @@ export function TradeEditorView({
                 <input
                   type="number"
                   min={0}
+                  max={MAX_FILTER_STAT_VALUE}
                   step="any"
                   aria-label="Minimum points"
                   value={filter.minScore || ""}
                   placeholder="Any"
                   onChange={(event) => {
-                    const parsed = event.target.value === "" ? 0 : Math.max(0, Number(event.target.value));
+                    const parsed =
+                      event.target.value === ""
+                        ? 0
+                        : Math.min(MAX_FILTER_STAT_VALUE, Math.max(0, Number(event.target.value)));
                     if (Number.isFinite(parsed)) updateFilter({ minScore: parsed });
                   }}
                 />
@@ -500,13 +519,17 @@ export function TradeEditorView({
             <input
               type="number"
               min={0}
+              max={MAX_FILTER_PRICE_EX}
               step="any"
               aria-label="Max price in ex"
               value={filter.maxPriceEx ?? ""}
               placeholder="Any"
               onChange={(event) => {
                 const raw = event.target.value;
-                const parsed = raw === "" ? null : Math.max(0, Number(raw));
+                const parsed =
+                  raw === ""
+                    ? null
+                    : Math.min(MAX_FILTER_PRICE_EX, Math.max(0, Number(raw)));
                 if (parsed === null || Number.isFinite(parsed)) {
                   updateFilter({ maxPriceEx: parsed });
                 }
@@ -542,12 +565,15 @@ export function TradeEditorView({
               <input
                 type="number"
                 min={0}
-                max={100}
+                max={MAX_FILTER_ITEM_LEVEL}
                 aria-label="Minimum item level"
                 value={filter.minItemLevel || ""}
                 placeholder="Any"
                 onChange={(event) => {
-                  const parsed = event.target.value === "" ? 0 : Math.max(0, Math.floor(Number(event.target.value)));
+                  const parsed =
+                    event.target.value === ""
+                      ? 0
+                      : Math.min(MAX_FILTER_ITEM_LEVEL, Math.max(0, Math.floor(Number(event.target.value))));
                   if (Number.isFinite(parsed)) updateFilter({ minItemLevel: parsed });
                 }}
               />
@@ -558,12 +584,15 @@ export function TradeEditorView({
                 <input
                   type="number"
                   min={0}
-                  max={6}
+                  max={MAX_FILTER_SOCKETS}
                   aria-label="Minimum open sockets"
                   value={filter.minOpenSockets || ""}
                   placeholder="Any"
                   onChange={(event) => {
-                    const parsed = event.target.value === "" ? 0 : Math.max(0, Math.floor(Number(event.target.value)));
+                    const parsed =
+                      event.target.value === ""
+                        ? 0
+                        : Math.min(MAX_FILTER_SOCKETS, Math.max(0, Math.floor(Number(event.target.value))));
                     if (Number.isFinite(parsed)) updateFilter({ minOpenSockets: parsed });
                   }}
                 />

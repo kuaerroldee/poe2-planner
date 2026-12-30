@@ -58,15 +58,15 @@ export function ListingOfferCard({
   const chosen = preferred.filter((key) => (offer.mods[key] ?? 0) > 0);
 
   const handleCopyWhisper = async () => {
-    if (!offer.whisper) return;
+    if (!offer.whisper || !navigator.clipboard?.writeText) return;
     try {
-      await navigator.clipboard?.writeText(offer.whisper);
+      await navigator.clipboard.writeText(offer.whisper);
+      setCopied(true);
+      if (timerRef.current !== null) window.clearTimeout(timerRef.current);
+      timerRef.current = window.setTimeout(() => setCopied(false), 1800);
     } catch {
-      // Clipboard may be unavailable in headless contexts.
+      setCopied(false);
     }
-    setCopied(true);
-    if (timerRef.current !== null) window.clearTimeout(timerRef.current);
-    timerRef.current = window.setTimeout(() => setCopied(false), 1800);
   };
 
   return (
@@ -88,11 +88,13 @@ export function ListingOfferCard({
       <div className="listing-body">
         <div className="line spread">
           <strong data-testid="trade-offer-name">{offer.name}</strong>
-          <b>
-            {offer.normalizedPriceEx !== null
-              ? `${offer.normalizedPriceEx} ex`
-              : `${offer.priceAmount} ${offer.priceCurrency || "?"}`}
-          </b>
+          {offer.normalizedPriceEx !== null ? (
+            <b>{offer.normalizedPriceEx} ex</b>
+          ) : offer.priceAmount !== null && offer.priceCurrency ? (
+            <b>
+              {offer.priceAmount} {offer.priceCurrency}
+            </b>
+          ) : null}
         </div>
         <small>
           {offer.baseType || "Item"} · {offer.inPerson ? "In-Person" : "Instant Buyout"}
@@ -306,7 +308,11 @@ export function ListingDrawer({
                   <div key={mat.name}>
                     <dt className="line">
                       {art ? <img className={art.className} src={art.src} alt="" /> : null}
-                      <span>{mat.name}</span>
+                      <span>
+                        {mat.quantity && mat.quantity > 1
+                          ? `${mat.quantity}× ${mat.name}`
+                          : mat.name}
+                      </span>
                     </dt>
                     <dd>{mat.costEx !== null ? `${mat.costEx} ex` : "Price unavailable"}</dd>
                   </div>

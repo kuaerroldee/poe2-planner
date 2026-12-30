@@ -70,6 +70,7 @@ export interface MilestoneBundleStatus {
 export interface UpgradeMaterialCost {
   name: string;
   costEx: number | null;
+  quantity?: number;
 }
 
 export type UpgradePriceSource = "trade-live" | "poe-ninja" | "unavailable";

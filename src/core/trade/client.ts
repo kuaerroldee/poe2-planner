@@ -21,6 +21,7 @@ const ECONOMY_CATEGORIES = ["Currency", "Delirium", "Runes", "SoulCores"] as con
 export interface Trade2ClientOptions {
   fetchFn?: typeof fetch;
   rateLimiter?: TradeRateLimiter;
+  economyRateLimiter?: TradeRateLimiter;
   clock?: () => Date;
   userAgent?: string;
 }
@@ -48,11 +49,11 @@ export function normalizeCurrencyKey(currency: string): string {
 }
 
 export function normalizePriceToExalted(
-  amount: number,
+  amount: number | null,
   currency: string,
   rates: EconomyRatesSnapshot | null
 ): number | null {
-  if (!rates || !Number.isFinite(amount) || amount < 0) return null;
+  if (!rates || amount === null || !Number.isFinite(amount) || amount <= 0) return null;
   const key = normalizeCurrencyKey(currency);
   const direct = rates.ratesInExalted[key] ?? rates.ratesInExalted[currency.trim().toLowerCase()];
   if (typeof direct !== "number" || !Number.isFinite(direct) || direct <= 0) {
@@ -155,7 +156,10 @@ function parseRawOffer(
   if (!id || !listing || !item) return null;
 
   const price = asRecord(listing.price);
-  const priceAmount = typeof price?.amount === "number" && Number.isFinite(price.amount) ? price.amount : 0;
+  const priceAmount =
+    typeof price?.amount === "number" && Number.isFinite(price.amount) && price.amount > 0
+      ? price.amount
+      : null;
   const priceCurrency = typeof price?.currency === "string" ? price.currency : "";
   const method = typeof listing.method === "string" ? listing.method.toLowerCase() : "";
   const status = typeof listing.status === "string" ? listing.status.toLowerCase() : "";
@@ -223,12 +227,14 @@ function parseRawOffer(
 export class Trade2Client {
   private readonly fetchFn: typeof fetch;
   private readonly rateLimiter: TradeRateLimiter;
+  private readonly economyRateLimiter: TradeRateLimiter;
   private readonly clock: () => Date;
   private readonly userAgent: string;
 
   constructor(options: Trade2ClientOptions = {}) {
     this.fetchFn = options.fetchFn ?? fetch;
     this.rateLimiter = options.rateLimiter ?? new TradeRateLimiter();
+    this.economyRateLimiter = options.economyRateLimiter ?? new TradeRateLimiter();
     this.clock = options.clock ?? (() => new Date());
     this.userAgent = options.userAgent ?? DEFAULT_USER_AGENT;
   }
@@ -330,7 +336,7 @@ export class Trade2Client {
 
     for (const category of ECONOMY_CATEGORIES) {
       const url = `${POE_NINJA_ORIGIN}/poe2/api/economy/exchange/current/overview?league=${encodedLeague}&type=${encodeURIComponent(category)}`;
-      const response = await this.rateLimiter.schedule("economy", () =>
+      const response = await this.economyRateLimiter.schedule("economy", () =>
         this.fetchFn(url, { headers: this.defaultHeaders() })
       );
 
@@ -353,17 +359,47 @@ export class Trade2Client {
 
       const core = asRecord(payload.core);
       const coreRates = asRecord(core?.rates);
-      if (coreRates) {
+      const primaryKey =
+        typeof core?.primary === "string" && core.primary.trim()
+          ? normalizeCurrencyKey(core.primary)
+          : null;
+
+      let exaltedPerPrimary: number | null = null;
+      if (primaryKey === "exalted") {
+        exaltedPerPrimary = 1;
+      } else if (primaryKey && coreRates) {
+        for (const [key, value] of Object.entries(coreRates)) {
+          if (
+            normalizeCurrencyKey(key) === "exalted" &&
+            typeof value === "number" &&
+            Number.isFinite(value) &&
+            value > 0
+          ) {
+            exaltedPerPrimary = value;
+            break;
+          }
+        }
+      }
+
+      if (exaltedPerPrimary === null) {
+        continue;
+      }
+
+      if (category === "Currency" && coreRates) {
         for (const [key, value] of Object.entries(coreRates)) {
           if (typeof value === "number" && Number.isFinite(value) && value > 0) {
             const norm = normalizeCurrencyKey(key);
-            ratesInExalted[norm] = value;
-            if (norm === "divine") {
-              ratesInExalted.div = value;
-              exaltedPerDivine = value;
-            }
             if (norm === "exalted") {
-              ratesInExalted.ex = value;
+              ratesInExalted.exalted = 1;
+              ratesInExalted.ex = 1;
+              continue;
+            }
+            const inExalted = roundNumber(exaltedPerPrimary / value);
+            if (inExalted <= 0) continue;
+            ratesInExalted[norm] = inExalted;
+            if (norm === "divine") {
+              ratesInExalted.div = inExalted;
+              exaltedPerDivine = inExalted;
             }
           }
         }
@@ -386,18 +422,22 @@ export class Trade2Client {
             : null;
         if (primaryValue === null) continue;
 
+        const priceInExalted = roundNumber(primaryValue * exaltedPerPrimary);
+        if (priceInExalted <= 0) continue;
+
         const id = typeof line.id === "string" ? line.id : "";
         const displayName =
           itemNamesById.get(id) ?? (typeof line.currencyTypeName === "string" ? line.currencyTypeName : id);
         if (displayName) {
-          itemPricesInExalted[displayName] = roundNumber(primaryValue);
+          itemPricesInExalted[displayName] = priceInExalted;
         }
         if (category === "Currency" && id) {
           const norm = normalizeCurrencyKey(id);
-          ratesInExalted[norm] = roundNumber(primaryValue);
+          if (norm === "exalted") continue;
+          ratesInExalted[norm] = priceInExalted;
           if (norm === "divine") {
-            ratesInExalted.div = roundNumber(primaryValue);
-            exaltedPerDivine = roundNumber(primaryValue);
+            ratesInExalted.div = priceInExalted;
+            exaltedPerDivine = priceInExalted;
           }
         }
       }

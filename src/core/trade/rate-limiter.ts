@@ -106,13 +106,13 @@ export class TradeRateLimiter {
   async schedule(scope: string, task: () => Promise<Response>): Promise<Response> {
     const run = async (): Promise<Response> => {
       for (let attempt = 0; ; attempt += 1) {
-        const waitMs = this.computeRequiredWaitMs(scope);
+        const waitMs = this.computeRequiredWaitMs();
         if (waitMs > 0) {
           await this.sleep(waitMs);
         }
 
         const response = await task();
-        this.recordHeaders(scope, response.headers);
+        this.recordHeaders(response.headers);
 
         if (response.status !== 429) {
           return response;
@@ -143,12 +143,11 @@ export class TradeRateLimiter {
     return resultPromise;
   }
 
-  private computeRequiredWaitMs(scope: string): number {
+  private computeRequiredWaitMs(): number {
     const nowMs = this.clock();
     let maxWaitMs = 0;
 
-    for (const [key, buckets] of this.bucketsByKey) {
-      if (!key.startsWith(`${scope}:`)) continue;
+    for (const buckets of this.bucketsByKey.values()) {
       for (const bucket of buckets) {
         if (bucket.blockedUntilMs > nowMs) {
           maxWaitMs = Math.max(maxWaitMs, bucket.blockedUntilMs - nowMs);
@@ -167,14 +166,14 @@ export class TradeRateLimiter {
     return maxWaitMs;
   }
 
-  private recordHeaders(scope: string, headers: Headers): void {
+  private recordHeaders(headers: Headers): void {
     const nowMs = this.clock();
     for (const ruleName of ["Ip", "Account"] as const) {
       const policy = parseRateLimitPolicy(headers.get(`X-Rate-Limit-${ruleName}`));
       const state = parseRateLimitState(headers.get(`X-Rate-Limit-${ruleName}-State`));
       if (policy.length === 0) continue;
 
-      const key = `${scope}:${ruleName}`;
+      const key = ruleName;
       const existing = this.bucketsByKey.get(key) ?? [];
       const nextBuckets: TrackedBucket[] = policy.map((rule, idx) => {
         const periodMs = rule.periodSeconds * 1000;

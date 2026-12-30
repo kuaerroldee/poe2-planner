@@ -599,4 +599,267 @@ describe("App (Redesigned Upgrade plan + Trade editor)", () => {
       "Fresh Profile · Dawn of the Hunt"
     );
   });
+
+  it("does not report Copied when clipboard writeText rejects or is unavailable", async () => {
+    const user = userEvent.setup();
+    const now = new Date("2026-12-30T01:00:00.000Z");
+    const mock = createMockTradeClient(() => now);
+    const { ws } = createTestWorkspace(() => now, undefined, mock.client);
+    const profileId = (await ws.getWorkspaceState()).activeProfileId;
+
+    await ws.importSnapshot(
+      profileId,
+      createDiffSnapshotPob2Xml({ fireResist: 64, chaosResist: 50, str: 112, reqStr: 114 })
+    );
+    await ws.saveTargetBuild(profileId, {
+      rawInput: createTargetBuildPob2Xml(),
+      guideUrl: "",
+      guideNotes: ""
+    });
+    await ws.refreshMarketData(profileId, true);
+
+    render(<App api={ws} now={() => now} />);
+    await screen.findByRole("heading", { name: "Next upgrade" });
+
+    const writeTextSpy = vi
+      .spyOn(navigator.clipboard, "writeText")
+      .mockRejectedValueOnce(new Error("Clipboard denied"));
+
+    await user.click(screen.getByRole("button", { name: /Ring 1 —/i }));
+    const drawer = await screen.findByRole("dialog");
+    expect(await within(drawer).findByText("Viper Band")).toBeInTheDocument();
+
+    await user.click(within(drawer).getAllByRole("button", { name: "Copy Whisper" })[0]!);
+    expect(writeTextSpy).toHaveBeenCalledTimes(1);
+    expect(within(drawer).queryByRole("button", { name: "Copied" })).not.toBeInTheDocument();
+    expect(within(drawer).getAllByRole("button", { name: "Copy Whisper" }).length).toBeGreaterThan(0);
+    writeTextSpy.mockRestore();
+  });
+
+  it("preserves rapid sequential filter edits and clamps out-of-range numeric inputs to IPC bounds", async () => {
+    const user = userEvent.setup();
+    const now = new Date("2026-12-30T01:00:00.000Z");
+    const mock = createMockTradeClient(() => now);
+    const { ws } = createTestWorkspace(() => now, undefined, mock.client);
+    const profileId = (await ws.getWorkspaceState()).activeProfileId;
+
+    await ws.importSnapshot(
+      profileId,
+      createDiffSnapshotPob2Xml({ fireResist: 64, chaosResist: 50, str: 112, reqStr: 114 })
+    );
+    await ws.saveTargetBuild(profileId, {
+      rawInput: createTargetBuildPob2Xml(),
+      guideUrl: "",
+      guideNotes: ""
+    });
+    await ws.refreshMarketData(profileId, true);
+    await ws.searchSlotListings(profileId, "gear:Ring 1", true);
+
+    const savedPayloads: Array<{ includeInPerson: boolean; showFirst: string; minItemLevel: number; maxPriceEx: number | null }> = [];
+    const pendingResolvers: Array<() => void> = [];
+    const wrappedApi = {
+      ...ws,
+      saveSlotFilter: async (pid: string, filter: Parameters<typeof ws.saveSlotFilter>[1]) => {
+        savedPayloads.push({
+          includeInPerson: filter.includeInPerson,
+          showFirst: filter.showFirst,
+          minItemLevel: filter.minItemLevel,
+          maxPriceEx: filter.maxPriceEx
+        });
+        const nextState = await ws.saveSlotFilter(pid, filter);
+        await new Promise<void>((resolve) => {
+          pendingResolvers.push(resolve);
+        });
+        return nextState;
+      }
+    };
+
+    render(<App api={wrappedApi} now={() => now} />);
+    await user.click(await screen.findByRole("button", { name: "Trade" }));
+    expect(await screen.findByRole("heading", { name: "Trade search" })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByLabelText("Include In-Person listings"));
+    fireEvent.change(screen.getByLabelText("Show first"), { target: { value: "es" } });
+
+    await vi.waitFor(() => {
+      expect(savedPayloads.length).toBe(2);
+    });
+    expect(savedPayloads[1]).toMatchObject({ includeInPerson: true, showFirst: "es" });
+
+    await act(async () => {
+      while (pendingResolvers.length > 0) {
+        pendingResolvers.shift()?.();
+      }
+      await Promise.resolve();
+    });
+
+    expect(screen.getByLabelText("Include In-Person listings")).toBeChecked();
+    expect(screen.getByLabelText("Show first")).toHaveValue("es");
+
+    fireEvent.change(screen.getByLabelText("Minimum item level"), { target: { value: "999" } });
+    fireEvent.change(screen.getByLabelText("Max price in ex"), { target: { value: "99999999" } });
+
+    await vi.waitFor(() => {
+      expect(savedPayloads.length).toBe(4);
+    });
+    expect(savedPayloads[3]).toMatchObject({ minItemLevel: 100, maxPriceEx: 1_000_000 });
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    await act(async () => {
+      while (pendingResolvers.length > 0) {
+        pendingResolvers.shift()?.();
+      }
+      await Promise.resolve();
+    });
+  });
+
+  it("ignores stale search errors and late finally clearing after switching slots", async () => {
+    const user = userEvent.setup();
+    const now = new Date("2026-12-30T01:00:00.000Z");
+    const mock = createMockTradeClient(() => now);
+    const { ws } = createTestWorkspace(() => now, undefined, mock.client);
+    const profileId = (await ws.getWorkspaceState()).activeProfileId;
+
+    await ws.importSnapshot(
+      profileId,
+      createDiffSnapshotPob2Xml({ fireResist: 64, chaosResist: 50, str: 112, reqStr: 114 })
+    );
+    await ws.saveTargetBuild(profileId, {
+      rawInput: createTargetBuildPob2Xml(),
+      guideUrl: "",
+      guideNotes: ""
+    });
+    await ws.refreshMarketData(profileId, true);
+
+    let rejectFirst!: (err: Error) => void;
+    let resolveSecond!: (state: Awaited<ReturnType<typeof ws.searchSlotListings>>) => void;
+    let callCount = 0;
+    const wrappedApi = {
+      ...ws,
+      searchSlotListings: (pid: string, key: string, force?: boolean) => {
+        callCount += 1;
+        if (callCount === 1) {
+          return new Promise<Awaited<ReturnType<typeof ws.searchSlotListings>>>((_res, rej) => {
+            rejectFirst = rej;
+          });
+        }
+        return new Promise<Awaited<ReturnType<typeof ws.searchSlotListings>>>((res) => {
+          resolveSecond = res;
+          void pid;
+          void key;
+          void force;
+        });
+      }
+    };
+
+    render(<App api={wrappedApi} now={() => now} />);
+    await user.click(await screen.findByRole("button", { name: "Trade" }));
+    await user.click(screen.getByRole("button", { name: "Search Trade2" }));
+    expect(await screen.findByRole("button", { name: "Searching…" })).toBeDisabled();
+
+    await user.selectOptions(screen.getByLabelText("Slot"), "gear:Body Armour");
+    await user.click(screen.getByRole("button", { name: "Search Trade2" }));
+    expect(screen.getByRole("button", { name: "Searching…" })).toBeDisabled();
+
+    await act(async () => {
+      rejectFirst(new Error("Old slot search failed"));
+      await Promise.resolve();
+    });
+    expect(screen.queryByText("Old slot search failed")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Searching…" })).toBeDisabled();
+
+    const bodyState = await ws.searchSlotListings(profileId, "gear:Body Armour", true);
+    await act(async () => {
+      resolveSecond(bodyState);
+      await Promise.resolve();
+    });
+    expect(screen.getByRole("button", { name: "Search Trade2" })).toBeEnabled();
+  });
+
+  it("exposes editor order-note without aria-hidden as status for narrow-screen parity", async () => {
+    const user = userEvent.setup();
+    const now = new Date("2026-12-30T01:00:00.000Z");
+    const mock = createMockTradeClient(() => now);
+    const { ws } = createTestWorkspace(() => now, undefined, mock.client);
+    const profileId = (await ws.getWorkspaceState()).activeProfileId;
+
+    await ws.importSnapshot(
+      profileId,
+      createDiffSnapshotPob2Xml({ fireResist: 64, chaosResist: 50, str: 112, reqStr: 114 })
+    );
+    await ws.saveTargetBuild(profileId, {
+      rawInput: createTargetBuildPob2Xml(),
+      guideUrl: "",
+      guideNotes: ""
+    });
+    await ws.refreshMarketData(profileId, true);
+    await ws.searchSlotListings(profileId, "gear:Ring 1", true);
+
+    render(<App api={ws} now={() => now} />);
+    await user.click(await screen.findByRole("button", { name: "Trade" }));
+    await user.selectOptions(screen.getByLabelText("Show first"), "es");
+
+    const editorSection = screen.getByRole("region", { name: /search filters$/i });
+    const editorNote = within(editorSection).getByRole("status");
+    expect(editorNote).toHaveTextContent(/\+54 Energy Shield.*10 ex more/i);
+    expect(editorNote).not.toHaveAttribute("aria-hidden");
+  });
+
+  it("computes drag-reorder drop index from actual row midpoints when rows have variable heights", async () => {
+    const user = userEvent.setup();
+    const now = new Date("2026-12-30T01:00:00.000Z");
+    const mock = createMockTradeClient(() => now);
+    const { ws } = createTestWorkspace(() => now, undefined, mock.client);
+    const profileId = (await ws.getWorkspaceState()).activeProfileId;
+
+    await ws.importSnapshot(
+      profileId,
+      createDiffSnapshotPob2Xml({ fireResist: 64, chaosResist: 50, str: 112, reqStr: 114 })
+    );
+    await ws.saveTargetBuild(profileId, {
+      rawInput: createTargetBuildPob2Xml(),
+      guideUrl: "",
+      guideNotes: ""
+    });
+    await ws.refreshMarketData(profileId, true);
+    await ws.searchSlotListings(profileId, "gear:Ring 1", true);
+
+    render(<App api={ws} now={() => now} />);
+    await user.click(await screen.findByRole("button", { name: "Trade" }));
+    await user.click(screen.getByLabelText("Prioritize stats"));
+    await user.selectOptions(screen.getByLabelText("Add priority"), "fire");
+
+    const list = screen.getByRole("list", { name: "Stat priorities" });
+    const rows = [...list.querySelectorAll<HTMLDivElement>(".priority-row")];
+    expect(rows).toHaveLength(3);
+
+    const rectMock = (top: number, height: number): DOMRect =>
+      ({
+        top,
+        bottom: top + height,
+        left: 0,
+        right: 200,
+        width: 200,
+        height,
+        x: 0,
+        y: top,
+        toJSON: () => ({})
+      }) as DOMRect;
+
+    vi.spyOn(list, "getBoundingClientRect").mockReturnValue(rectMock(0, 180));
+    vi.spyOn(rows[0]!, "getBoundingClientRect").mockReturnValue(rectMock(0, 40));
+    vi.spyOn(rows[1]!, "getBoundingClientRect").mockReturnValue(rectMock(40, 100));
+    vi.spyOn(rows[2]!, "getBoundingClientRect").mockReturnValue(rectMock(140, 40));
+
+    // With uniform rowHeight=40, clientY=85 would map to index 2; using row midpoints (20, 90, 160), 85 maps to index 1.
+    fireEvent.pointerDown(rows[0]!, { button: 0, isPrimary: true, pointerId: 1, clientX: 50, clientY: 20 });
+    fireEvent.pointerMove(document, { pointerId: 1, clientX: 50, clientY: 85 });
+    fireEvent.pointerUp(document, { pointerId: 1, clientX: 50, clientY: 85 });
+
+    await vi.waitFor(() => {
+      const updated = [...list.querySelectorAll<HTMLDivElement>(".priority-row span")].map(
+        (el) => el.textContent
+      );
+      expect(updated).toEqual(["Life", "Energy Shield", "Fire resistance"]);
+    });
+  });
 });

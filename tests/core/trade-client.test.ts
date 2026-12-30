@@ -34,10 +34,13 @@ function jsonResponse(body: unknown, status = 200): Response {
 }
 
 describe("normalizePriceToExalted", () => {
-  it("converts Exalted, Chaos, and Divine prices accurately and returns null on unknown rates", () => {
+  it("converts Exalted, Chaos, and Divine prices accurately and returns null on unknown, non-positive, or missing rates", () => {
     expect(normalizePriceToExalted(28, "exalted", SAMPLE_RATES)).toBe(28);
     expect(normalizePriceToExalted(10, "chaos", SAMPLE_RATES)).toBe(35);
     expect(normalizePriceToExalted(2, "divine", SAMPLE_RATES)).toBe(170);
+    expect(normalizePriceToExalted(0, "exalted", SAMPLE_RATES)).toBeNull();
+    expect(normalizePriceToExalted(-1, "exalted", SAMPLE_RATES)).toBeNull();
+    expect(normalizePriceToExalted(null, "exalted", SAMPLE_RATES)).toBeNull();
     expect(normalizePriceToExalted(1, "mirror", SAMPLE_RATES)).toBeNull();
     expect(normalizePriceToExalted(5, "exalted", null)).toBeNull();
     expect(normalizePriceToExalted(Number.NaN, "exalted", SAMPLE_RATES)).toBeNull();
@@ -104,22 +107,24 @@ describe("Trade2Client", () => {
     expect(catalog.itemBases).toEqual(["Ruby Ring", "Solar Amulet"]);
   });
 
-  it("parses poe.ninja PoE 2 economy exchange feeds and tolerates optional 404 categories", async () => {
+  it("converts poe.ninja core.primary='divine' responses into Exalted Orbs, isolates ratesInExalted to Currency, and omits values without an Exalted factor", async () => {
     const fetchFn = vi.fn(async (input: string | URL | Request) => {
       const url = String(input);
       if (url.includes("type=Currency")) {
         return jsonResponse({
           core: {
-            primary: "exalted",
-            rates: { exalted: 1, chaos: 3.5, divine: 85 }
+            primary: "divine",
+            rates: { divine: 1, exalted: 85, chaos: 24 }
           },
           lines: [
-            { id: "divine", primaryValue: 85 },
-            { id: "chaos", primaryValue: 3.5 },
-            { id: "greater-jewellers-orb", primaryValue: 38 }
+            { id: "divine", primaryValue: 1 },
+            { id: "exalted", primaryValue: 1 / 85 },
+            { id: "chaos", primaryValue: 1 / 24 },
+            { id: "greater-jewellers-orb", primaryValue: 38 / 85 }
           ],
           items: [
             { id: "divine", name: "Divine Orb", detailsId: "divine-orb" },
+            { id: "exalted", name: "Exalted Orb", detailsId: "exalted-orb" },
             { id: "chaos", name: "Chaos Orb", detailsId: "chaos-orb" },
             { id: "greater-jewellers-orb", name: "Greater Jeweller's Orb", detailsId: "greater-jewellers-orb" }
           ]
@@ -127,16 +132,30 @@ describe("Trade2Client", () => {
       }
       if (url.includes("type=Delirium")) {
         return jsonResponse({
+          core: {
+            primary: "divine",
+            rates: { divine: 1, exalted: 85, chaos: 24 }
+          },
           lines: [
-            { id: "diluted-liquid-ire", primaryValue: 11 },
-            { id: "concentrated-liquid-suffering", primaryValue: 9 },
-            { id: "liquid-paranoia", primaryValue: 8 }
+            { id: "diluted-liquid-ire", primaryValue: 11 / 85 },
+            { id: "concentrated-liquid-suffering", primaryValue: 9 / 85 },
+            { id: "liquid-paranoia", primaryValue: 8 / 85 }
           ],
           items: [
             { id: "diluted-liquid-ire", name: "Diluted Liquid Ire" },
             { id: "concentrated-liquid-suffering", name: "Concentrated Liquid Suffering" },
             { id: "liquid-paranoia", name: "Liquid Paranoia" }
           ]
+        });
+      }
+      if (url.includes("type=Runes")) {
+        return jsonResponse({
+          core: {
+            primary: "chaos",
+            rates: { chaos: 1 }
+          },
+          lines: [{ id: "desert-rune", primaryValue: 0.5 }],
+          items: [{ id: "desert-rune", name: "Desert Rune" }]
         });
       }
       return jsonResponse({}, 404);
@@ -151,10 +170,130 @@ describe("Trade2Client", () => {
     const rates = await client.syncEconomyRates("Dawn of the Hunt");
     expect(rates.league).toBe("Dawn of the Hunt");
     expect(rates.exaltedPerDivine).toBe(85);
-    expect(rates.ratesInExalted.chaos).toBe(3.5);
+    expect(rates.ratesInExalted.exalted).toBe(1);
+    expect(rates.ratesInExalted.divine).toBe(85);
+    expect(rates.ratesInExalted.div).toBe(85);
+    expect(rates.ratesInExalted.chaos).toBe(3.54);
     expect(rates.itemPricesInExalted["Greater Jeweller's Orb"]).toBe(38);
     expect(rates.itemPricesInExalted["Diluted Liquid Ire"]).toBe(11);
+    expect(rates.itemPricesInExalted["Concentrated Liquid Suffering"]).toBe(9);
     expect(rates.itemPricesInExalted["Liquid Paranoia"]).toBe(8);
+    expect(rates.itemPricesInExalted["Desert Rune"]).toBeUndefined();
+  });
+
+  it("inverts core.rates when poe.ninja uses core.primary='exalted'", async () => {
+    const fetchFn = vi.fn(async (input: string | URL | Request) => {
+      const url = String(input);
+      if (url.includes("type=Currency")) {
+        return jsonResponse({
+          core: {
+            primary: "exalted",
+            rates: { exalted: 1, chaos: 1 / 3.5, divine: 1 / 85 }
+          },
+          lines: [{ id: "exalted", primaryValue: 1 }],
+          items: [{ id: "exalted", name: "Exalted Orb" }]
+        });
+      }
+      return jsonResponse({}, 404);
+    });
+
+    const client = new Trade2Client({
+      fetchFn,
+      rateLimiter: new TradeRateLimiter({ clock: () => 0, sleep: async () => undefined }),
+      clock: () => new Date("2026-12-30T12:00:00.000Z")
+    });
+
+    const rates = await client.syncEconomyRates("Dawn of the Hunt");
+    expect(rates.exaltedPerDivine).toBe(85);
+    expect(rates.ratesInExalted.divine).toBe(85);
+    expect(rates.ratesInExalted.chaos).toBe(3.5);
+  });
+
+  it("keeps economy refreshes isolated from an active Trade2 penalty window", async () => {
+    const tradeSleeps: number[] = [];
+    const economySleeps: number[] = [];
+    const tradeLimiter = new TradeRateLimiter({
+      clock: () => 1_000,
+      sleep: async (ms) => {
+        tradeSleeps.push(ms);
+      }
+    });
+    const economyLimiter = new TradeRateLimiter({
+      clock: () => 1_000,
+      sleep: async (ms) => {
+        economySleeps.push(ms);
+      }
+    });
+
+    const fetchFn = vi.fn(async (input: string | URL | Request) => {
+      const url = String(input);
+      if (url.includes("/api/trade2/data/")) {
+        return new Response(JSON.stringify({ result: [] }), {
+          status: 200,
+          headers: {
+            "Content-Type": "application/json",
+            "X-Rate-Limit-Ip": "1:60:60",
+            "X-Rate-Limit-Ip-State": "1:60:30"
+          }
+        });
+      }
+      if (url.includes("type=Currency")) {
+        return jsonResponse({
+          core: { primary: "divine", rates: { divine: 1, exalted: 80 } },
+          lines: [],
+          items: []
+        });
+      }
+      return jsonResponse({}, 404);
+    });
+
+    const client = new Trade2Client({
+      fetchFn,
+      rateLimiter: tradeLimiter,
+      economyRateLimiter: economyLimiter,
+      clock: () => new Date("2026-12-30T12:00:00.000Z")
+    });
+
+    await client.syncCatalog();
+    const rates = await client.syncEconomyRates("Dawn of the Hunt");
+    expect(tradeSleeps.length).toBeGreaterThan(0);
+    expect(economySleeps).toEqual([]);
+    expect(rates.exaltedPerDivine).toBe(80);
+  });
+
+  it("keeps missing, invalid, or zero listing price amounts as null instead of fabricating 0 ex", async () => {
+    const badPrices: Array<Record<string, unknown>> = [
+      {},
+      { price: { currency: "exalted" } },
+      { price: { amount: null, currency: "exalted" } },
+      { price: { amount: "5", currency: "exalted" } },
+      { price: { amount: 0, currency: "exalted" } }
+    ];
+    const fetchFn = vi.fn(async (input: string | URL | Request) => {
+      const url = String(input);
+      if (url.includes("/api/trade2/search/poe2/")) {
+        return jsonResponse({ id: "s1", result: badPrices.map((_, i) => `b-${i}`) });
+      }
+      return jsonResponse({
+        result: badPrices.map((listingExtra, i) => ({
+          id: `b-${i}`,
+          listing: { method: "instant", account: { name: "seller" }, ...listingExtra },
+          item: { name: `Item ${i}`, typeLine: "Ruby Ring", ilvl: 80, explicitMods: [] }
+        }))
+      });
+    });
+
+    const client = new Trade2Client({
+      fetchFn,
+      rateLimiter: new TradeRateLimiter({ clock: () => 0, sleep: async () => undefined }),
+      clock: () => new Date("2026-12-30T12:00:00.000Z")
+    });
+
+    const raw = await client.searchSlot("Dawn of the Hunt", { query: {} }, SAMPLE_RATES);
+    for (const offer of raw.offers) {
+      expect(offer.priceAmount).toBeNull();
+      expect(offer.normalizedPriceEx).toBeNull();
+    }
   });
 
   it("searches Trade2, batches fetch IDs at max 10 per request, validates icon URLs to web.poecdn.com, and marks Instant Buyout vs In-Person", async () => {

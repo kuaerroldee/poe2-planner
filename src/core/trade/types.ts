@@ -60,7 +60,7 @@ export interface TradeListingOffer {
   corrupted: boolean;
   inPerson: boolean;
   seller: string;
-  priceAmount: number;
+  priceAmount: number | null;
   priceCurrency: string;
   normalizedPriceEx: number | null;
   openSockets: number;

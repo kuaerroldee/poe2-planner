@@ -253,6 +253,93 @@ describe("deriveSlotTradeDefaults and buildTrade2SearchPayload", () => {
     expect((inPersonPayload.payload.query.status as { option: string }).option).toBe("available");
     expect(inPersonPayload.warnings.some((w) => /unmapped/i.test(w))).toBe(true);
   });
+
+  it("maps Buckler and Focus categories and retains sound reduced armor floor filters or empty-socket count groups", () => {
+    const baseItem = {
+      key: "gear:Body Armour",
+      category: "gear" as const,
+      subKind: "equipment" as const,
+      slot: "Body Armour",
+      title: "Body Armour",
+      summary: "",
+      currentText: "",
+      targetText: "",
+      priorityTier: "cap-fix" as const,
+      priorityScore: 100,
+      bundleId: null,
+      bundleName: null,
+      bundleLocked: false,
+      lockReason: null,
+      addressesDeficits: ["Spirit"],
+      details: []
+    };
+
+    const highSpirit = buildTrade2SearchPayload(
+      baseItem,
+      ARMOUR_DEFAULTS,
+      makeFilter(ARMOUR_DEFAULTS, { minStats: { spirit: 50 }, allowCorrupted: true }),
+      CATALOG
+    );
+    const highSpiritAnd = (highSpirit.payload.query.stats as Array<{ type: string; filters: Array<{ id: string; value: { min?: number } }> }>).find(
+      (g) => g.type === "and"
+    );
+    expect(highSpiritAnd?.filters).toContainEqual({ id: "explicit.stat_spirit", value: { min: 5 } });
+
+    const uncorruptedSpirit = buildTrade2SearchPayload(
+      baseItem,
+      ARMOUR_DEFAULTS,
+      makeFilter(ARMOUR_DEFAULTS, { minStats: { spirit: 50 }, allowCorrupted: false }),
+      CATALOG
+    );
+    const uncorruptedAnd = (uncorruptedSpirit.payload.query.stats as Array<{ type: string; filters: Array<{ id: string; value: { min?: number } }> }>).find(
+      (g) => g.type === "and"
+    );
+    expect(uncorruptedAnd?.filters).toContainEqual({ id: "explicit.stat_spirit", value: { min: 20 } });
+
+    const catalogWithEmptySocket: TradeCatalogSnapshot = {
+      ...CATALOG,
+      stats: [...CATALOG.stats, { id: "pseudo.empty_socket", text: "# Empty Rune Socket", type: "pseudo" }]
+    };
+    const socketCovered = buildTrade2SearchPayload(
+      baseItem,
+      ARMOUR_DEFAULTS,
+      makeFilter(ARMOUR_DEFAULTS, { minStats: { spirit: 30 } }),
+      catalogWithEmptySocket
+    );
+    const countGroup = (socketCovered.payload.query.stats as Array<{ type: string; value?: { min?: number }; filters: Array<{ id: string; value: { min?: number } }> }>).find(
+      (g) => g.type === "count"
+    );
+    expect(countGroup).toEqual({
+      type: "count",
+      value: { min: 1 },
+      filters: [
+        { id: "explicit.stat_spirit", value: { min: 30 } },
+        { id: "pseudo.empty_socket", value: { min: 1 } }
+      ]
+    });
+
+    const buckler = buildTrade2SearchPayload(
+      { ...baseItem, key: "gear:Buckler", slot: "Buckler" },
+      { ...ARMOUR_DEFAULTS, upgradeKey: "gear:Buckler", slot: "Buckler" },
+      makeFilter(ARMOUR_DEFAULTS, { minStats: { spirit: 30 } }),
+      CATALOG
+    );
+    expect(
+      (buckler.payload.query.filters as { type_filters: { filters: { category: { option: string } } } })
+        .type_filters.filters.category.option
+    ).toBe("armour.buckler");
+
+    const focus = buildTrade2SearchPayload(
+      { ...baseItem, key: "gear:Focus", slot: "Focus" },
+      { ...ARMOUR_DEFAULTS, upgradeKey: "gear:Focus", slot: "Focus" },
+      makeFilter(ARMOUR_DEFAULTS, { minStats: { spirit: 30 } }),
+      CATALOG
+    );
+    expect(
+      (focus.payload.query.filters as { type_filters: { filters: { category: { option: string } } } })
+        .type_filters.filters.category.option
+    ).toBe("armour.focus");
+  });
 });
 
 describe("evaluateOpenSocketCredit", () => {

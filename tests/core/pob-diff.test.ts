@@ -573,4 +573,62 @@ describe("buildUpgradePlan", () => {
     expect(plan.queue.indexOf(anoint)).toBeLessThan(plan.queue.indexOf(links));
     expect(plan.queue.indexOf(links)).toBeLessThan(plan.queue.indexOf(weapon));
   });
+
+  it("rejects zero-cost prices and quotes exact material quantities for gem quality, skipped Jeweller's Orb tiers, and missing runes", () => {
+    const snapshot = parseBuild(createDiffSnapshotPob2Xml({ spirit: 180 }));
+    const target = parseBuild(createTargetBuildPob2Xml());
+
+    // 3 -> 5 sockets requires both Lesser and Greater Jeweller's Orbs.
+    snapshot.skills[0]!.socketCount = 3;
+    snapshot.skills[0]!.gems = snapshot.skills[0]!.gems.slice(0, 3);
+    snapshot.skills[0]!.gems[0]!.quality = 0;
+    target.skills[0]!.gems[0]!.quality = 20;
+
+    // 1 -> 2 Desert Runes on Body Armour should quote only 1 missing Desert Rune.
+    const snapChest = snapshot.items.find((i) => i.slot === "Body Armour")!;
+    const targetChest = target.items.find((i) => i.slot === "Body Armour")!;
+    snapChest.rawText = `${snapChest.rawText}\n{rune}Desert Rune: +12% to Fire Resistance`;
+    targetChest.rawText = `${targetChest.rawText}\n{rune}Desert Rune: +12% to Fire Resistance\n{rune}Desert Rune: +12% to Fire Resistance`;
+
+    const plan = buildUpgradePlan({
+      snapshot,
+      targetBuild: target,
+      pricing: {
+        slotPricesEx: {
+          "gear:Weapon 1": 0
+        },
+        itemPricesInExalted: {
+          "Lesser Jeweller's Orb": 5,
+          "Greater Jeweller's Orb": 38,
+          "Gemcutter's Prism": 3,
+          "Desert Rune": 2,
+          "Diluted Liquid Ire": 0
+        }
+      }
+    });
+
+    const weapon = plan.queue.find((i) => i.key === "gear:Weapon 1")!;
+    expect(weapon.estimatedCostEx).toBeNull();
+    expect(weapon.priceSource).toBe("unavailable");
+
+    const anoint = plan.queue.find((i) => i.key === "anoint:Amulet")!;
+    expect(anoint.estimatedCostEx).toBeNull();
+
+    const links = plan.queue.find((i) => i.key === "links:Whirling Blades")!;
+    expect(links.estimatedCostEx).toBe(43);
+    expect(links.materials).toEqual([
+      { name: "Lesser Jeweller's Orb", costEx: 5 },
+      { name: "Greater Jeweller's Orb", costEx: 38 }
+    ]);
+
+    const gemUpgrade = plan.queue.find((i) => i.key === "gem:Whirling Blades")!;
+    expect(gemUpgrade.estimatedCostEx).toBe(60);
+    expect(gemUpgrade.materials).toEqual([
+      { name: "Gemcutter's Prism", quantity: 20, costEx: 60 }
+    ]);
+
+    const chestRunes = plan.queue.find((i) => i.key === "rune:Body Armour")!;
+    expect(chestRunes.estimatedCostEx).toBe(2);
+    expect(chestRunes.materials).toEqual([{ name: "Desert Rune", costEx: 2 }]);
+  });
 });

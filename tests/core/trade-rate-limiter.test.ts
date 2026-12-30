@@ -74,6 +74,33 @@ describe("TradeRateLimiter", () => {
     expect(fake.sleeps).toEqual([4000]);
   });
 
+  it("shares Ip and Account rate-limit buckets globally across search, fetch, and catalog scopes", async () => {
+    const fake = makeFakeClock();
+    const limiter = new TradeRateLimiter({
+      clock: fake.clock,
+      sleep: fake.sleep,
+      random: () => 0
+    });
+
+    await limiter.schedule("search", async () => {
+      return new Response("{}", {
+        status: 200,
+        headers: headers({
+          "X-Rate-Limit-Ip": "2:4:60",
+          "X-Rate-Limit-Ip-State": "2:4:0",
+          "X-Rate-Limit-Account": "5:10:60",
+          "X-Rate-Limit-Account-State": "5:10:9"
+        })
+      });
+    });
+
+    await limiter.schedule("fetch", async () => new Response("{}", { status: 200 }));
+    await limiter.schedule("catalog", async () => new Response("{}", { status: 200 }));
+
+    expect(fake.sleeps[0]).toBe(9_000);
+    expect(fake.nowMs).toBe(1_009_000);
+  });
+
   it("honors active server penalty seconds in -State headers across concurrent calls", async () => {
     const fake = makeFakeClock();
     const limiter = new TradeRateLimiter({

@@ -202,6 +202,13 @@ function findTradeStatId(
   return null;
 }
 
+function maxArmorRuneSockets(slot: string, allowCorrupted: boolean): number {
+  if (/^Body Armour$/i.test(slot)) {
+    return allowCorrupted ? 3 : 2;
+  }
+  return allowCorrupted ? 2 : 1;
+}
+
 function trade2CategoryForSlot(item: UpgradeQueueItem): string | null {
   if (JEWEL_KEY_RE.test(item.key) || item.subKind === "jewel") return "jewel";
   if (RING_SLOT_RE.test(item.slot)) return "accessory.ring";
@@ -212,6 +219,8 @@ function trade2CategoryForSlot(item: UpgradeQueueItem): string | null {
   if (/^Gloves$/i.test(item.slot)) return "armour.gloves";
   if (/^Boots$/i.test(item.slot)) return "armour.boots";
   if (/^Shield$/i.test(item.slot)) return "armour.shield";
+  if (/^Buckler$/i.test(item.slot)) return "armour.buckler";
+  if (/^Focus$/i.test(item.slot)) return "armour.focus";
   if (WEAPON_SLOT_RE.test(item.slot)) return "weapon";
   return null;
 }
@@ -225,7 +234,10 @@ export function buildTrade2SearchPayload(
   const effective = clampFilterToRequiredFloors(filter, defaults);
   const warnings: string[] = [];
   const andFilters: Array<Record<string, unknown>> = [];
+  const countGroups: Array<Record<string, unknown>> = [];
   const weightFilters: Array<Record<string, unknown>> = [];
+  const emptySocketStatId =
+    catalog?.stats.find((entry) => /\bempty\s+rune\s+socket/i.test(entry.text))?.id ?? null;
 
   for (const statKey of defaults.statKeys) {
     const statId = findTradeStatId(statKey, catalog);
@@ -240,12 +252,30 @@ export function buildTrade2SearchPayload(
     }
 
     if (minVal > 0) {
-      // Leave room for open rune sockets on armor when querying resistance/Spirit floors.
-      const canCreditSocket =
-        defaults.supportsOpenSockets &&
-        !defaults.isWeapon &&
-        ARMOR_RUNE_CREDITS.some((c) => c.stat === statKey);
-      if (!canCreditSocket) {
+      const runeCredit =
+        defaults.supportsOpenSockets && !defaults.isWeapon
+          ? ARMOR_RUNE_CREDITS.find((c) => c.stat === statKey)
+          : undefined;
+      if (runeCredit) {
+        const maxSockets = maxArmorRuneSockets(item.slot, effective.allowCorrupted);
+        const reducedMin = Math.max(0, minVal - runeCredit.amount * maxSockets);
+        if (reducedMin > 0) {
+          andFilters.push({ id: statId, value: { min: reducedMin } });
+        } else if (emptySocketStatId) {
+          countGroups.push({
+            type: "count",
+            value: { min: 1 },
+            filters: [
+              { id: statId, value: { min: minVal } },
+              { id: emptySocketStatId, value: { min: 1 } }
+            ]
+          });
+        } else {
+          warnings.push(
+            `"${formatTradeStatLabel(statKey)}" floor (${minVal}) can be met with open rune sockets — applied locally only.`
+          );
+        }
+      } else {
         andFilters.push({ id: statId, value: { min: minVal } });
       }
     }
@@ -259,6 +289,7 @@ export function buildTrade2SearchPayload(
   if (andFilters.length > 0) {
     statsGroups.push({ type: "and", filters: andFilters });
   }
+  statsGroups.push(...countGroups);
   if (weightFilters.length > 0) {
     const group: Record<string, unknown> = { type: "weight", filters: weightFilters };
     if (effective.rankingMode === "score" && effective.minScore > 0) {

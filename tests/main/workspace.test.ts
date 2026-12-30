@@ -806,4 +806,85 @@ describe("openPlannerWorkspace", () => {
     expect(afterReset.slotFilters["gear:Ring 1"]?.watchEnabled).toBe(true);
     ws2.close();
   });
+
+  it("re-normalizes cached offer prices when economy rates are refreshed or changed", async () => {
+    const userDataDir = createTempUserDataDir();
+    let now = new Date("2026-12-30T10:00:00.000Z");
+    let currentDivRate = 85;
+    let ratesAvailable = false;
+
+    const mockClient = {
+      syncCatalog: vi.fn(async () => ({
+        fetchedAt: now.toISOString(),
+        leagues: ["Dawn of the Hunt"],
+        stats: [{ id: "explicit.stat_fire", text: "+#% to Fire Resistance", type: "explicit" }],
+        itemBases: ["Ruby Ring"]
+      })),
+      syncEconomyRates: vi.fn(async (league: string) => {
+        if (!ratesAvailable) throw new Error("offline");
+        return {
+          league,
+          fetchedAt: now.toISOString(),
+          exaltedPerDivine: currentDivRate,
+          ratesInExalted: { exalted: 1, ex: 1, divine: currentDivRate, div: currentDivRate, chaos: 3.5 },
+          itemPricesInExalted: {}
+        };
+      }),
+      searchSlot: vi.fn(async () => ({
+        searchId: "search-div",
+        tradeUrl: "https://www.pathofexile.com/trade2/search/poe2/Dawn%20of%20the%20Hunt/search-div",
+        fetchedAt: now.toISOString(),
+        warnings: [],
+        offers: [
+          {
+            id: "div-ring",
+            name: "Divine Band",
+            baseType: "Ruby Ring",
+            itemLevel: 82,
+            corrupted: false,
+            inPerson: false,
+            seller: "s1",
+            priceAmount: 2,
+            priceCurrency: "divine",
+            normalizedPriceEx: null,
+            openSockets: 0,
+            iconUrl: null,
+            mods: { fire: 24, str: 24 },
+            modLines: ["+24% to Fire Resistance", "+24 to Strength"],
+            dpsDelta: null,
+            ehpDelta: null,
+            whisper: "@s1 Divine Band",
+            tradeUrl: "https://www.pathofexile.com/trade2"
+          }
+        ]
+      }))
+    } as unknown as Trade2Client;
+
+    const ws = openPlannerWorkspace({ userDataDir, clock: () => now, tradeClient: mockClient });
+    const profileId = (await ws.getWorkspaceState()).activeProfileId;
+    await ws.importSnapshot(
+      profileId,
+      createDiffSnapshotPob2Xml({ fireResist: 64, chaosResist: 50, str: 112, reqStr: 114 })
+    );
+    await ws.saveTargetBuild(profileId, {
+      rawInput: createTargetBuildPob2Xml(),
+      guideUrl: "",
+      guideNotes: ""
+    });
+
+    const offlineState = await ws.searchSlotListings(profileId, "gear:Ring 1", true);
+    expect(offlineState.slotSearchResults["gear:Ring 1"]?.cheapestEligibleEx).toBeNull();
+
+    ratesAvailable = true;
+    const at85 = await ws.refreshMarketData(profileId, true);
+    expect(at85.slotSearchResults["gear:Ring 1"]?.cheapestEligibleEx).toBe(170);
+    expect(at85.upgradePlan?.queue.find((i) => i.key === "gear:Ring 1")?.estimatedCostEx).toBe(170);
+
+    currentDivRate = 100;
+    now = new Date("2026-12-30T10:35:00.000Z");
+    const at100 = await ws.refreshMarketData(profileId, true);
+    expect(at100.slotSearchResults["gear:Ring 1"]?.cheapestEligibleEx).toBe(200);
+    expect(at100.upgradePlan?.queue.find((i) => i.key === "gear:Ring 1")?.estimatedCostEx).toBe(200);
+    ws.close();
+  });
 });
