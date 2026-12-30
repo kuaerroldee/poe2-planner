@@ -448,6 +448,25 @@ describe("openPlannerWorkspace", () => {
       expect(preservedTitle.targetBuild.title).toBe("Peuget2 Whirling Blades v2");
     }
 
+    // Replacing PoB2 export with cleared title derives fallback title from the new export
+    const replacedWithClearedTitle = await ws1.saveTargetBuild(shadowId, {
+      rawInput: createTargetBuildPob2Xml(),
+      title: "",
+      guideUrl: "https://poe.ninja/poe2/pob/31d08",
+      guideNotes: "Replaced target"
+    });
+    expect(replacedWithClearedTitle.ok).toBe(true);
+    if (replacedWithClearedTitle.ok) {
+      expect(replacedWithClearedTitle.targetBuild.title).toBe("Peuget2 Immortal Whirling Blades");
+    }
+
+    // Restore custom title for subsequent persistence check
+    await ws1.saveTargetBuild(shadowId, {
+      title: "Peuget2 Whirling Blades v2",
+      guideUrl: "https://mobalytics.gg/poe-2/builds/pueget2-shadow-league-starter",
+      guideNotes: "Updated Immortal notes"
+    });
+
     // Profile isolation
     const withAlt = await ws1.createProfile({ name: "Alt Monk", league: "Standard" });
     expect(withAlt.activeTargetBuild).toBeNull();

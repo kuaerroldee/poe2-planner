@@ -11,7 +11,12 @@ import type {
   UpgradePriorityTier,
   UpgradeQueueItem
 } from "../plan-types";
-import { detectAllUpgrades, getModuleForKey, type CandidateUpgrade } from "./detectors";
+import {
+  BASE_SCORES,
+  detectAllUpgrades,
+  getModuleForKey,
+  type CandidateUpgrade
+} from "./detectors";
 import { computeHardDeficits, matchAddressedDeficits } from "./stats";
 
 const TIER_RANK: Record<UpgradePriorityTier, number> = {
@@ -215,14 +220,20 @@ export function buildUpgradePlan(input: BuildUpgradePlanInput): UpgradePlan {
       candidate.addressesDeficits = addressed;
       if (addressed.length > 0) {
         if (candidate.subKind === "rune") {
-          candidate.summary = `Addresses ${addressed.join(", ")} · Update runes/soul cores`;
-          candidate.baseScore = Math.max(candidate.baseScore, 98 + addressed.length * 10);
+          candidate.baseScore = Math.max(
+            candidate.baseScore,
+            BASE_SCORES.runeCapBase + addressed.length * BASE_SCORES.runeCapPerDeficit
+          );
         } else if (candidate.subKind === "jewel") {
-          candidate.summary = `Addresses ${addressed.join(", ")} · ${candidate.currentText} → ${candidate.targetText}`;
-          candidate.baseScore = Math.max(candidate.baseScore, 95 + addressed.length * 10);
+          candidate.baseScore = Math.max(
+            candidate.baseScore,
+            BASE_SCORES.jewelCapBase + addressed.length * BASE_SCORES.jewelCapPerDeficit
+          );
         } else {
-          candidate.summary = `Addresses ${addressed.join(", ")} · ${candidate.currentText} → ${candidate.targetText}`;
-          candidate.baseScore = Math.max(candidate.baseScore, 100 + addressed.length * 15);
+          candidate.baseScore = Math.max(
+            candidate.baseScore,
+            BASE_SCORES.equipmentCapBase + addressed.length * BASE_SCORES.equipmentCapPerDeficit
+          );
         }
       }
     }
@@ -254,13 +265,21 @@ export function buildUpgradePlan(input: BuildUpgradePlanInput): UpgradePlan {
       priorityTier = "general";
     }
 
+    const addressesDeficits = isLocked ? [] : candidate.addressesDeficits;
+    const summary =
+      addressesDeficits.length > 0
+        ? candidate.subKind === "rune"
+          ? `Addresses ${addressesDeficits.join(", ")} · Update runes/soul cores`
+          : `Addresses ${addressesDeficits.join(", ")} · ${candidate.currentText} → ${candidate.targetText}`
+        : candidate.summary;
+
     return {
       key: candidate.key,
       category: candidate.category,
       subKind: candidate.subKind,
       slot: candidate.slot,
       title: candidate.title,
-      summary: candidate.summary,
+      summary,
       currentText: candidate.currentText,
       targetText: candidate.targetText,
       priorityTier,
@@ -269,7 +288,7 @@ export function buildUpgradePlan(input: BuildUpgradePlanInput): UpgradePlan {
       bundleName: bundle?.name ?? null,
       bundleLocked: isLocked,
       lockReason,
-      addressesDeficits: isLocked ? [] : candidate.addressesDeficits,
+      addressesDeficits,
       details: candidate.details
     };
   });

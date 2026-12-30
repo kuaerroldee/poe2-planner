@@ -33,7 +33,12 @@ function zeroStats(): StatContribution {
 function addRuneAliasContribution(line: string, stats: StatContribution): void {
   const lower = line.toLowerCase();
   // Skip lines that already carry explicit numeric stat values (parsed above).
-  if (lower.includes("%") || /\+\d+\s+to\b/i.test(line)) {
+  if (
+    lower.includes("%") ||
+    /\+\d+\s+to\b/i.test(line) ||
+    line.includes(":") ||
+    /\badds\s+\d+/i.test(line)
+  ) {
     return;
   }
   if (lower.includes("desert rune")) stats.fireResist += 12;

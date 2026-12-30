@@ -354,6 +354,7 @@ export function App({ api, now = () => new Date() }: AppProps) {
 
   const handleCreateProfileSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
+    const seq = ++selectSeqRef.current;
     setProfileBusy(true);
     setProfileError(null);
     try {
@@ -361,13 +362,17 @@ export function App({ api, now = () => new Date() }: AppProps) {
         name: profileName,
         league: profileLeague
       });
-      setState(nextState);
-      setProfileName("");
-      setProfileLeague(DEFAULT_LEAGUE);
-      setProfileOpen(false);
-      setShowSnapshotDetails(false);
+      if (seq === selectSeqRef.current) {
+        setState(nextState);
+        setProfileName("");
+        setProfileLeague(DEFAULT_LEAGUE);
+        setProfileOpen(false);
+        setShowSnapshotDetails(false);
+      }
     } catch (err: unknown) {
-      setProfileError(err instanceof Error ? err.message : "Failed to create profile.");
+      if (seq === selectSeqRef.current) {
+        setProfileError(err instanceof Error ? err.message : "Failed to create profile.");
+      }
     } finally {
       setProfileBusy(false);
     }

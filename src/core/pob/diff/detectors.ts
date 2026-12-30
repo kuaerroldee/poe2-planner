@@ -29,7 +29,7 @@ export interface DetectionResult {
   failedModules: Set<string>;
 }
 
-const BASE_SCORES = {
+export const BASE_SCORES = {
   equipmentCapBase: 100,
   equipmentCapPerDeficit: 15,
   equipmentGeneral: 55,
@@ -194,10 +194,7 @@ function detectEquipmentUpgrades(ctx: DetectorContext): CandidateUpgrade[] {
       subKind: "equipment",
       slot: targetItem.slot,
       title: `${targetItem.slot} — ${targetItem.name.trim() || targetItem.baseType.trim() || "Target item"}`,
-      summary:
-        addressed.length > 0
-          ? `Addresses ${addressed.join(", ")} · ${currentLabel} → ${targetLabel}`
-          : `Replace ${currentLabel} with ${targetLabel}`,
+      summary: `Replace ${currentLabel} with ${targetLabel}`,
       currentText: currentLabel,
       targetText: targetLabel,
       baseScore:
@@ -277,6 +274,8 @@ function detectGemAndSocketUpgrades(ctx: DetectorContext): CandidateUpgrade[] {
     const uniqueName = occurrence > 1 ? `${primaryName} #${occurrence}` : primaryName;
     const linkKey = `links:${uniqueName}`;
     const gemGroupKey = `gem:${uniqueName}`;
+    targetKeys.add(linkKey);
+    targetKeys.add(gemGroupKey);
 
     // Prefer an unused snapshot group in the same slot; otherwise take the first unused matching group.
     const candidates = (currentGroupsByName.get(primaryLower) ?? []).filter(
@@ -294,7 +293,6 @@ function detectGemAndSocketUpgrades(ctx: DetectorContext): CandidateUpgrade[] {
       : 0;
 
     if (targetSocketCount > currentSocketCount && (!currentGroup ? targetSocketCount >= 4 : true)) {
-      targetKeys.add(linkKey);
       const orbLabel = jewellerOrbLabel(targetSocketCount);
       results.push({
         key: linkKey,
@@ -313,8 +311,6 @@ function detectGemAndSocketUpgrades(ctx: DetectorContext): CandidateUpgrade[] {
         ]
       });
     }
-
-    targetKeys.add(gemGroupKey);
 
     if (!currentGroup) {
       results.push({
@@ -463,10 +459,7 @@ function detectJewelUpgrades(ctx: DetectorContext): CandidateUpgrade[] {
       subKind: "jewel",
       slot: `Jewel ${targetJewel.nodeId}`,
       title: `Jewel (Node ${targetJewel.nodeId}) — ${targetJewel.name.trim() || targetJewel.baseType.trim() || "Target jewel"}`,
-      summary:
-        addressed.length > 0
-          ? `Addresses ${addressed.join(", ")} · ${currentLabel} → ${targetLabel}`
-          : `Replace ${currentLabel} with ${targetLabel}`,
+      summary: `Replace ${currentLabel} with ${targetLabel}`,
       currentText: currentLabel,
       targetText: targetLabel,
       baseScore:
@@ -597,10 +590,7 @@ function detectRuneUpgrades(ctx: DetectorContext): CandidateUpgrade[] {
       subKind: "rune",
       slot: `${targetItem.slot} Runes`,
       title: `${targetItem.slot} Runes — ${targetRunes.length} socketed`,
-      summary:
-        addressed.length > 0
-          ? `Addresses ${addressed.join(", ")} · Update runes/soul cores`
-          : `${currentRunes.length} → ${targetRunes.length} target rune(s)`,
+      summary: `${currentRunes.length} → ${targetRunes.length} target rune(s)`,
       currentText: currentRunes.length > 0 ? currentRunes.join(", ") : "None",
       targetText: targetRunes.join(", "),
       baseScore:

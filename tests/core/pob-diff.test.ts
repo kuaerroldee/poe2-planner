@@ -208,6 +208,8 @@ describe("buildUpgradePlan", () => {
     for (const piece of [lockedBody, lockedAmulet, lockedJewel]) {
       expect(piece.bundleLocked).toBe(true);
       expect(piece.priorityTier).toBe("milestone-locked");
+      expect(piece.addressesDeficits).toEqual([]);
+      expect(piece.summary).not.toMatch(/^Addresses /);
       expect(piece.lockReason).toContain("Immortal Defensive Swap");
       expect(lockedPlan.queue.indexOf(piece)).toBeGreaterThan(lockedPlan.queue.indexOf(lockedWeapon));
     }
@@ -367,5 +369,107 @@ describe("buildUpgradePlan", () => {
     // Ring dual-attribute mod credits Strength deficit
     const ringItem = plan.queue.find((i) => i.key === "gear:Ring 1");
     expect(ringItem?.addressesDeficits).toContain("Strength");
+  });
+
+  it("marks links: bundle members complete once the Snapshot reaches the Target socket count", () => {
+    const snapshot = parseBuild(createDiffSnapshotPob2Xml({ spirit: 160 }));
+    const target = parseBuild(createTargetBuildPob2Xml());
+    const bundle: MilestoneBundleDefinition = {
+      id: "bundle-links",
+      name: "Whirling 5-Link",
+      notes: "",
+      prerequisites: {},
+      memberKeys: ["links:Whirling Blades"]
+    };
+
+    const pendingPlan = buildUpgradePlan({
+      snapshot,
+      targetBuild: target,
+      milestoneBundles: [bundle]
+    });
+    expect(pendingPlan.milestoneBundles[0]!.status).toBe("ready");
+    expect(pendingPlan.milestoneBundles[0]!.readyCount).toBe(0);
+
+    snapshot.skills[0]!.socketCount = 5;
+    const completedPlan = buildUpgradePlan({
+      snapshot,
+      targetBuild: target,
+      milestoneBundles: [bundle]
+    });
+    expect(completedPlan.queue.some((i) => i.key === "links:Whirling Blades")).toBe(false);
+    expect(completedPlan.milestoneBundles[0]!.status).toBe("complete");
+    expect(completedPlan.milestoneBundles[0]!.readyCount).toBe(1);
+    expect(completedPlan.milestoneBundles[0]!.members[0]?.satisfied).toBe(true);
+    expect(completedPlan.milestoneBundles[0]!.unmetPrerequisites).toEqual([]);
+  });
+
+  it("ignores weapon rune alias fallbacks when an explicit stat payload is present", () => {
+    const snapshot = parseBuild(
+      createDiffSnapshotPob2Xml({
+        fireResist: 64,
+        coldResist: 64,
+        lightningResist: 64,
+        spirit: 130,
+        spiritUnreserved: 30
+      })
+    );
+    const target = parseBuild(
+      createDiffSnapshotPob2Xml({
+        fireResist: 64,
+        coldResist: 64,
+        lightningResist: 64,
+        spirit: 130,
+        spiritUnreserved: 30
+      })
+    );
+
+    const targetWeapon = target.items.find((i) => i.slot === "Weapon 1")!;
+    targetWeapon.rawText = [
+      targetWeapon.rawText,
+      "{rune}Desert Rune: Adds 7 to 11 Fire Damage",
+      "{rune}Glacial Rune: Adds 4 to 8 Cold Damage",
+      "{rune}Storm Rune: Adds 1 to 14 Lightning Damage",
+      "{rune}Soul Core of Azcapa: Increased Mana Regeneration"
+    ].join("\n");
+
+    const plan = buildUpgradePlan({ snapshot, targetBuild: target });
+    const weaponRune = plan.queue.find((i) => i.key === "rune:Weapon 1");
+    expect(weaponRune).toBeDefined();
+    expect(weaponRune?.addressesDeficits).toEqual([]);
+    expect(weaponRune?.priorityTier).toBe("general");
+  });
+
+  it("clears deficit summary prefix on locked rune and jewel bundle members promoted by bundle floors", () => {
+    const snapshot = parseBuild(
+      createDiffSnapshotPob2Xml({
+        fireResist: 75,
+        coldResist: 75,
+        lightningResist: 75,
+        chaosResist: 50,
+        spirit: 130,
+        spiritUnreserved: 30
+      })
+    );
+    const target = parseBuild(createTargetBuildPob2Xml());
+    const targetJewel = target.jewels.find((j) => j.nodeId === 26725)!;
+    targetJewel.rawText = `${targetJewel.rawText}\n+12 to Spirit`;
+    const targetWeapon = target.items.find((i) => i.slot === "Weapon 1")!;
+    targetWeapon.rawText = `${targetWeapon.rawText}\n{rune}Soul Core of Azcapa: +15 to Spirit`;
+
+    const bundle: MilestoneBundleDefinition = {
+      id: "bundle-spirit-lock",
+      name: "Spirit Swap",
+      notes: "",
+      prerequisites: { minSpirit: 160 },
+      memberKeys: ["gear:Body Armour", "jewel:26725", "rune:Weapon 1"]
+    };
+
+    const plan = buildUpgradePlan({ snapshot, targetBuild: target, milestoneBundles: [bundle] });
+    for (const key of ["gear:Body Armour", "jewel:26725", "rune:Weapon 1"]) {
+      const item = plan.queue.find((i) => i.key === key)!;
+      expect(item.bundleLocked).toBe(true);
+      expect(item.addressesDeficits).toEqual([]);
+      expect(item.summary).not.toMatch(/^Addresses /);
+    }
   });
 });

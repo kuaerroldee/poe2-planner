@@ -365,19 +365,24 @@ describe("App", () => {
 
     const tablist = screen.getByRole("tablist", { name: "Filter upgrades by category" });
     const allTab = within(tablist).getByRole("tab", { name: /All/ });
+    const gearTab = within(tablist).getByRole("tab", { name: /Gear/ });
     const gemsTab = within(tablist).getByRole("tab", { name: /Gems/ });
+    const anointTab = within(tablist).getByRole("tab", { name: /Anoint & Jewels/ });
     const passivesTab = within(tablist).getByRole("tab", { name: /Passives/ });
 
-    const state = await ws.getWorkspaceState();
-    const counts = state.upgradePlan!.categoryCounts;
-    expect(allTab).toHaveTextContent(String(counts.all));
-    expect(gemsTab).toHaveTextContent(String(counts.gems));
-    expect(passivesTab).toHaveTextContent(String(counts.passives));
+    // Independent expected counts from createDiffSnapshotPob2Xml vs createTargetBuildPob2Xml:
+    // gear (4 equipment + 1 charm + 1 rune = 6), gems (1 links + 3 gem = 4),
+    // anoint & jewels (1 anoint + 1 jewel = 2), passives (1 tree = 1), total = 13.
+    expect(allTab).toHaveTextContent("13");
+    expect(gearTab).toHaveTextContent("6");
+    expect(gemsTab).toHaveTextContent("4");
+    expect(anointTab).toHaveTextContent("2");
+    expect(passivesTab).toHaveTextContent("1");
 
     // Arrow key navigation moves selection across tabs
     allTab.focus();
     await user.keyboard("{ArrowRight}");
-    expect(within(tablist).getByRole("tab", { name: /Gear/ })).toHaveAttribute("aria-selected", "true");
+    expect(gearTab).toHaveAttribute("aria-selected", "true");
 
     await user.click(gemsTab);
     expect(gemsTab).toHaveAttribute("aria-selected", "true");
@@ -385,7 +390,7 @@ describe("App", () => {
     const gemTitles = within(panel)
       .getAllByTestId("queue-item-title")
       .map((el) => el.textContent ?? "");
-    expect(gemTitles.length).toBe(counts.gems);
+    expect(gemTitles).toHaveLength(4);
     expect(gemTitles.some((t) => t.includes("Whirling Blades"))).toBe(true);
 
     // Click row summary to expand detailed diff breakdown
@@ -397,5 +402,51 @@ describe("App", () => {
     expect(
       within(detailsEl).getByText(/Add sockets on Whirling Blades using Greater Jeweller's Orb/)
     ).toBeInTheDocument();
+  });
+
+  it("ignores a stale in-flight profile switch that resolves after creating a new profile", async () => {
+    const user = userEvent.setup();
+    const now = new Date("2026-12-30T01:00:00.000Z");
+    const { ws } = createTestWorkspace(() => now);
+    const initialState = await ws.getWorkspaceState();
+    const mainProfileId = initialState.activeProfileId;
+    const withAlt = await ws.createProfile({ name: "Stale Target", league: "Standard" });
+    const staleProfileId = withAlt.activeProfileId;
+    await ws.selectProfile(mainProfileId);
+
+    let resolveStaleSelect!: (value: Awaited<ReturnType<typeof ws.selectProfile>>) => void;
+    const wrappedApi = {
+      ...ws,
+      selectProfile: (profileId: string) => {
+        if (profileId === staleProfileId) {
+          return new Promise<Awaited<ReturnType<typeof ws.selectProfile>>>((resolve) => {
+            resolveStaleSelect = resolve;
+          });
+        }
+        return ws.selectProfile(profileId);
+      }
+    };
+
+    render(<App api={wrappedApi} now={() => now} />);
+    const select = await screen.findByLabelText("Active character profile and league");
+    expect(select).toHaveDisplayValue("Main Character · Dawn of the Hunt");
+
+    await user.selectOptions(select, "Stale Target · Standard");
+
+    await user.click(screen.getByRole("button", { name: "New Profile" }));
+    const profileDialog = screen.getByRole("dialog", { name: "Create Profile" });
+    await user.type(within(profileDialog).getByLabelText("Profile name"), "Fresh Profile");
+    await user.click(within(profileDialog).getByRole("button", { name: "Create Profile" }));
+    expect(await screen.findByDisplayValue("Fresh Profile · Dawn of the Hunt")).toBeInTheDocument();
+
+    const staleResolvedState = await ws.selectProfile(staleProfileId);
+    await act(async () => {
+      resolveStaleSelect(staleResolvedState);
+      await Promise.resolve();
+    });
+
+    expect(screen.getByLabelText("Active character profile and league")).toHaveDisplayValue(
+      "Fresh Profile · Dawn of the Hunt"
+    );
   });
 });

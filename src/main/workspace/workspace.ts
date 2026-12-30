@@ -459,7 +459,10 @@ export function openPlannerWorkspace(options: OpenPlannerWorkspaceOptions): Plan
         }
 
         const title =
-          input.title?.trim() || existing?.title || formatFallbackTargetTitle(parsedWithoutRaw);
+          input.title?.trim() ||
+          (decodedNew
+            ? formatFallbackTargetTitle(parsedWithoutRaw)
+            : existing?.title || formatFallbackTargetTitle(parsedWithoutRaw));
 
         db.prepare(
           `INSERT INTO target_builds (
