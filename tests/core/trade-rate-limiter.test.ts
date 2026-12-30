@@ -137,10 +137,14 @@ describe("TradeRateLimiter", () => {
   });
 
   it("resets prior blockedUntilMs when an endpoint periodMs changes and avoids prefix scope collisions", async () => {
-    const fake = makeFakeClock();
+    let nowMs = 1_000_000;
+    const sleeps: number[] = [];
     const limiter = new TradeRateLimiter({
-      clock: fake.clock,
-      sleep: fake.sleep,
+      clock: () => nowMs,
+      sleep: async (ms: number) => {
+        sleeps.push(ms);
+        nowMs += ms;
+      },
       random: () => 0
     });
 
@@ -163,9 +167,10 @@ describe("TradeRateLimiter", () => {
         })
       });
     });
-    expect(fake.sleeps).toEqual([]);
+    expect(sleeps).toEqual([]);
 
     await limiter.schedule("search", async () => {
+      nowMs = 1_005_000;
       return new Response("{}", {
         status: 200,
         headers: headers({
@@ -174,10 +179,10 @@ describe("TradeRateLimiter", () => {
         })
       });
     });
-    expect(fake.sleeps).toEqual([10_000]);
+    expect(sleeps).toEqual([10_000]);
 
     await limiter.schedule("search", async () => new Response("{}", { status: 200 }));
-    expect(fake.sleeps).toEqual([10_000]);
+    expect(sleeps).toEqual([10_000]);
   });
 
   it("honors active server penalty seconds in -State headers across concurrent calls", async () => {

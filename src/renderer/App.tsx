@@ -138,14 +138,28 @@ export function App({ api, now = () => new Date() }: AppProps) {
         }
         return {
           ...prev,
+          upgradePlan: filterSeq >= maxConfirmedSeq ? nextState.upgradePlan : prev.upgradePlan,
           slotFilters,
           slotSearchResults: nextSearchResult
             ? { ...prev.slotSearchResults, [upgradeKey]: nextSearchResult }
             : prev.slotSearchResults
         };
       });
+      if (pendingByKeyRef.current.size === 0 && filterSeq < maxConfirmedSeq) {
+        const refreshFilterSeq = filterSeqRef.current;
+        void api
+          .getWorkspaceState()
+          .then((fresh) => {
+            if (seq === selectSeqRef.current) {
+              applyNonFilterState(fresh, refreshFilterSeq);
+            }
+          })
+          .catch(() => {
+            // Keep existing state if background reconciliation fails.
+          });
+      }
     },
-    []
+    [api, applyNonFilterState]
   );
 
   const failFilterMutation = useCallback(

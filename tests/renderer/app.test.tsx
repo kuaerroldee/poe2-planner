@@ -1064,4 +1064,72 @@ describe("App (Redesigned Upgrade plan + Trade editor)", () => {
     });
     expect(screen.getByLabelText("Show first")).toHaveValue("es");
   });
+
+  it("updates upgradePlan prices when filter saves across different slots settle out of order", async () => {
+    const user = userEvent.setup();
+    const now = new Date("2026-12-30T01:00:00.000Z");
+    const mock = createMockTradeClient(() => now);
+    const { ws } = createTestWorkspace(() => now, undefined, mock.client);
+    const profileId = (await ws.getWorkspaceState()).activeProfileId;
+
+    await ws.importSnapshot(
+      profileId,
+      createDiffSnapshotPob2Xml({ fireResist: 64, chaosResist: 50, str: 112, reqStr: 114 })
+    );
+    await ws.saveTargetBuild(profileId, {
+      rawInput: createTargetBuildPob2Xml(),
+      guideUrl: "",
+      guideNotes: ""
+    });
+    await ws.refreshMarketData(profileId, true);
+    await ws.searchSlotListings(profileId, "gear:Ring 1", true);
+    await ws.searchSlotListings(profileId, "gear:Body Armour", true);
+
+    let resolveRing!: () => void;
+    let resolveBody!: () => void;
+
+    const wrappedApi = {
+      ...ws,
+      saveSlotFilter: async (pid: string, filter: Parameters<typeof ws.saveSlotFilter>[1]) => {
+        const saved = await ws.saveSlotFilter(pid, filter);
+        if (filter.upgradeKey === "gear:Ring 1") {
+          return new Promise<Awaited<ReturnType<typeof ws.saveSlotFilter>>>((resolve) => {
+            resolveRing = () => resolve(saved);
+          });
+        }
+        return new Promise<Awaited<ReturnType<typeof ws.saveSlotFilter>>>((resolve) => {
+          resolveBody = () => resolve(saved);
+        });
+      }
+    };
+
+    render(<App api={wrappedApi} now={() => now} />);
+    await user.click(await screen.findByRole("button", { name: "Trade" }));
+
+    fireEvent.change(screen.getByLabelText("Max price in ex"), { target: { value: "25" } });
+    await vi.waitFor(() => {
+      expect(typeof resolveRing).toBe("function");
+    });
+
+    await user.selectOptions(screen.getByLabelText("Slot"), "gear:Body Armour");
+    fireEvent.click(screen.getByLabelText("Include In-Person listings"));
+    await vi.waitFor(() => {
+      expect(typeof resolveBody).toBe("function");
+    });
+
+    await act(async () => {
+      resolveBody();
+      await Promise.resolve();
+    });
+    await act(async () => {
+      resolveRing();
+      await Promise.resolve();
+    });
+
+    await user.click(screen.getByRole("button", { name: "Upgrade plan" }));
+    const bodyRow = await screen.findByRole("button", { name: /Body Armour —/i });
+    expect(within(bodyRow).getByText("185 ex")).toBeInTheDocument();
+    const ringRow = screen.getByRole("button", { name: /Ring 1 —/i });
+    expect(within(ringRow).queryByText("28 ex")).not.toBeInTheDocument();
+  });
 });
