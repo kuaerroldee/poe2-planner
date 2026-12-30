@@ -1,5 +1,6 @@
 import type {
   Pob2BuildMetadata,
+  Pob2DecodeError,
   Pob2Item,
   Pob2Jewel,
   Pob2PassiveTree,
@@ -59,7 +60,7 @@ export interface CreateProfileInput {
 
 export type ImportSnapshotResult =
   | { ok: true; state: WorkspaceState; snapshot: SnapshotSummary }
-  | { ok: false; error: { code: string; message: string } };
+  | { ok: false; error: Pob2DecodeError };
 
 export interface PlannerApi {
   getWorkspaceState(): Promise<WorkspaceState>;

@@ -546,7 +546,7 @@ dialog.planner-dialog::backdrop {
   gap: 12px;
 }
 
-.modal-head h1 {
+.modal-head h2 {
   margin: 0;
   font-size: 15.5px;
   font-weight: 600;
@@ -614,6 +614,18 @@ textarea.input {
   border: 1px solid var(--bad-border);
   color: var(--bad);
   font-size: 12.5px;
+}
+
+.error-banner-row {
+  margin-top: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.gem-disabled {
+  color: var(--text-3);
 }
 
 .modal-actions {

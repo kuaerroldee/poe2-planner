@@ -14,6 +14,9 @@ if (typeof window !== "undefined") {
         this: HTMLDialogElement,
         returnValue?: string
       ) {
+        if (!this.hasAttribute("open")) {
+          return;
+        }
         if (returnValue !== undefined) {
           this.returnValue = returnValue;
         }

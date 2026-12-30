@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { decodePob2Input, encodePob2ShareCode } from "../../src/core/pob";
-import { createSamplePob2Xml } from "../fixtures/pob2-xml";
+import { decodePob2Input } from "../../src/core/pob";
+import { createSamplePob2Xml, encodePob2ShareCode } from "../fixtures/pob2-xml";
 
 describe("decodePob2Input", () => {
   it("extracts build metadata and PlayerStat vitals from raw PathOfBuilding2 XML", () => {
@@ -50,7 +50,9 @@ describe("decodePob2Input", () => {
 
   it("falls back through CombinedDPS, TotalDPS, and WithDotDPS when FullDPS is absent or zero", () => {
     const combined = decodePob2Input(
-      createSamplePob2Xml({ stats: { FullDPS: 0, CombinedDPS: 68200, TotalDPS: 62000, TotalEHP: 19400 } })
+      createSamplePob2Xml({
+        stats: { FullDPS: 0, CombinedDPS: 68200, TotalDPS: 62000, TotalEHP: 19400 }
+      })
     );
     expect(combined.ok && combined.data.vitals.dps).toBe(68200);
 
@@ -92,8 +94,10 @@ describe("decodePob2Input", () => {
     expect(shareResult.data).toEqual(rawResult.data);
   });
 
-  it("extracts equipped items, skills/gems, jewels, passive nodes, and notes from the active sets", () => {
-    const result = decodePob2Input(createSamplePob2Xml({ activeItemSet: 1, activeSkillSet: 1, activeSpec: 1 }));
+  it("extracts equipped items (including MAGIC baseType), skills with socket counts, jewels, passive nodes, and notes", () => {
+    const result = decodePob2Input(
+      createSamplePob2Xml({ activeItemSet: 1, activeSkillSet: 1, activeSpec: 1 })
+    );
     expect(result.ok).toBe(true);
     if (!result.ok) return;
 
@@ -105,6 +109,13 @@ describe("decodePob2Input", () => {
       name: "Tempest Edge",
       baseType: "Piercing Dagger"
     });
+    expect(result.data.items[2]).toMatchObject({
+      id: 3,
+      slot: "Flask 1",
+      rarity: "MAGIC",
+      name: "Seething Life Flask",
+      baseType: "Ultimate Life Flask"
+    });
     expect(result.data.items[0]?.rawText).toContain("+42% increased Physical Damage");
     expect(result.data.items[0]?.rawText).toContain("+14% increased Attack Speed");
     expect(result.data.items.map((item) => item.slot)).toEqual(["Weapon 1", "Ring 1", "Flask 1"]);
@@ -115,6 +126,7 @@ describe("decodePob2Input", () => {
         label: "Main Attack",
         enabled: true,
         mainActiveSkill: 1,
+        socketCount: 3,
         gems: [
           {
             nameSpec: "Whirling Blades",
@@ -147,6 +159,7 @@ describe("decodePob2Input", () => {
         label: "Spirit Aura",
         enabled: true,
         mainActiveSkill: 1,
+        socketCount: 1,
         gems: [
           {
             nameSpec: "Ghost Dance",
@@ -181,8 +194,45 @@ describe("decodePob2Input", () => {
     expect(result.data.notes).toBe("Follow Immortal Defensive Swap once Spirit reaches 160.");
   });
 
+  it("handles Item Class headers, single-line rare items, direct Slot elements, gem count, whitespace level, and missing Spec", () => {
+    const xml = `<PathOfBuilding2>
+      <Build level="   " className="Shadow" ascendClassName="" mainSocketGroup="1"/>
+      <Items>
+        <Item id="1">
+Item Class: Rings
+Rarity: RARE
+Solo Band
++24% to Fire Resistance
+        </Item>
+        <Slot name="Ring 1" itemId="1"/>
+      </Items>
+      <Skills>
+        <Skill enabled="true" slot="Ring 1" label="Test" mainActiveSkill="1">
+          <Gem nameSpec="Spark" skillId="Spark" gemId="SparkGem" level="20" quality="0" enabled="true" count="3"/>
+        </Skill>
+      </Skills>
+    </PathOfBuilding2>`;
+
+    const result = decodePob2Input(xml);
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+
+    expect(result.data.build.level).toBe(1);
+    expect(result.data.items).toHaveLength(1);
+    expect(result.data.items[0]).toMatchObject({
+      rarity: "RARE",
+      name: "Solo Band",
+      baseType: "Solo Band"
+    });
+    expect(result.data.skills[0]?.socketCount).toBe(1);
+    expect(result.data.skills[0]?.gems[0]?.count).toBe(3);
+    expect(result.data.passiveTree.activeSpec).toBe(0);
+  });
+
   it("respects non-default activeItemSet, activeSkillSet, and activeSpec selections", () => {
-    const result = decodePob2Input(createSamplePob2Xml({ activeItemSet: 2, activeSkillSet: 2, activeSpec: 2 }));
+    const result = decodePob2Input(
+      createSamplePob2Xml({ activeItemSet: 2, activeSkillSet: 2, activeSpec: 2 })
+    );
     expect(result.ok).toBe(true);
     if (!result.ok) return;
 
@@ -199,6 +249,7 @@ describe("decodePob2Input", () => {
     if (!result.ok) return;
 
     expect(result.data.skills).toHaveLength(1);
+    expect(result.data.skills[0]?.socketCount).toBe(2);
     expect(result.data.skills[0]?.gems.map((g) => g.nameSpec)).toEqual([
       "Whirling Blades",
       "Martial Tempo"
@@ -222,15 +273,23 @@ describe("decodePob2Input", () => {
     if (!plainBase64.ok) expect(plainBase64.error.code).toBe("INVALID_SHARE_CODE");
   });
 
-  it("rejects malformed XML", () => {
-    const result = decodePob2Input("<PathOfBuilding2><Build level=\"88\"></PathOfBuilding2>");
-    expect(result.ok).toBe(false);
-    if (result.ok) return;
-    expect(result.error.code).toBe("INVALID_XML");
+  it("rejects malformed XML and DOCTYPE entity declarations", () => {
+    const malformed = decodePob2Input('<PathOfBuilding2><Build level="88"></PathOfBuilding2>');
+    expect(malformed.ok).toBe(false);
+    if (!malformed.ok) expect(malformed.error.code).toBe("INVALID_XML");
+
+    const doctype = decodePob2Input(
+      '<!DOCTYPE PathOfBuilding2 [<!ENTITY x "boom">]><PathOfBuilding2><Build level="88"/></PathOfBuilding2>'
+    );
+    expect(doctype.ok).toBe(false);
+    if (!doctype.ok) {
+      expect(doctype.error.code).toBe("INVALID_XML");
+      expect(doctype.error.message).toMatch(/DOCTYPE/i);
+    }
   });
 
   it("rejects PoB1 PathOfBuilding and non-PoB2 root elements", () => {
-    const pob1 = decodePob2Input("<PathOfBuilding><Build level=\"90\"/></PathOfBuilding>");
+    const pob1 = decodePob2Input('<PathOfBuilding><Build level="90"/></PathOfBuilding>');
     expect(pob1.ok).toBe(false);
     if (!pob1.ok) {
       expect(pob1.error.code).toBe("UNSUPPORTED_ROOT");

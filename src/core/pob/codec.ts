@@ -1,5 +1,6 @@
-import { deflateSync, inflateRawSync, inflateSync } from "node:zlib";
+import { inflateSync } from "node:zlib";
 import { XMLParser, XMLValidator } from "fast-xml-parser";
+import { MAX_POB2_INPUT_BYTES } from "../../shared/constants";
 import type {
   ParsedPob2Build,
   Pob2DecodeResult,
@@ -32,6 +33,9 @@ const parser = new XMLParser({
 });
 
 type XmlNode = Record<string, unknown>;
+type Pob2ItemEntry = Omit<Pob2Item, "id" | "slot">;
+
+const MULTI_LINE_RARITIES = new Set(["RARE", "UNIQUE", "MAGIC", "RELIC"]);
 
 function asNode(value: unknown): XmlNode | undefined {
   return value !== null && typeof value === "object" && !Array.isArray(value)
@@ -53,9 +57,16 @@ function getAttr(node: XmlNode | undefined, key: string): string {
 }
 
 function parseNum(raw: string | undefined, fallback = 0): number {
-  if (!raw) return fallback;
-  const num = Number(raw);
+  const trimmed = raw?.trim();
+  if (!trimmed) return fallback;
+  const num = Number(trimmed);
   return Number.isFinite(num) ? num : fallback;
+}
+
+function parseBoolAttr(node: XmlNode, key: string, fallback: boolean): boolean {
+  const value = getAttr(node, key).trim();
+  if (!value) return fallback;
+  return value.toLowerCase() === "true";
 }
 
 function extractText(value: unknown): string {
@@ -68,51 +79,63 @@ function extractText(value: unknown): string {
   return extractText(node["#text"]);
 }
 
+function selectActiveSet(sets: XmlNode[], activeId: string): XmlNode | undefined {
+  return sets.find((set) => getAttr(set, "id") === activeId) ?? sets[0];
+}
+
+function looksLikeModOrMetadataLine(line: string): boolean {
+  return /^[A-Za-z ]+:/.test(line) || /^[+\-\d]/.test(line) || /%/.test(line);
+}
+
 function parseItemHeader(rawText: string): { rarity: string; name: string; baseType: string } {
   const lines = rawText
     .split(/\r?\n/)
     .map((line) => line.trim())
     .filter((line) => line.length > 0 && !line.startsWith("--------"));
 
-  let rarity = "NORMAL";
   let idx = 0;
-  if (lines[0]?.toUpperCase().startsWith("RARITY:")) {
-    rarity = lines[0].slice("RARITY:".length).trim().toUpperCase();
-    idx = 1;
+  if (lines[idx]?.toUpperCase().startsWith("ITEM CLASS:")) {
+    idx += 1;
   }
+
+  let rarity = "NORMAL";
+  if (lines[idx]?.toUpperCase().startsWith("RARITY:")) {
+    rarity = lines[idx]!.slice("RARITY:".length).trim().toUpperCase();
+    idx += 1;
+  }
+
   const first = lines[idx] ?? "";
   const second = lines[idx + 1] ?? "";
-  const secondIsMeta = /^[A-Za-z ]+:/.test(second);
-  if (second && !secondIsMeta && (rarity === "RARE" || rarity === "UNIQUE")) {
+  if (second && MULTI_LINE_RARITIES.has(rarity) && !looksLikeModOrMetadataLine(second)) {
     return { rarity, name: first, baseType: second };
   }
   return { rarity, name: first, baseType: first };
 }
 
-function parseItemCatalog(itemsNode: XmlNode | undefined): Map<number, { rarity: string; name: string; baseType: string; rawText: string }> {
-  const catalog = new Map<number, { rarity: string; name: string; baseType: string; rawText: string }>();
+function parseItemCatalog(itemsNode: XmlNode | undefined): Map<number, Pob2ItemEntry> {
+  const catalog = new Map<number, Pob2ItemEntry>();
   for (const itemNode of asNodeArray(itemsNode?.Item)) {
     const id = parseNum(getAttr(itemNode, "id"), 0);
     if (id <= 0) continue;
     const rawText = extractText(itemNode).trim();
-    const header = parseItemHeader(rawText);
-    catalog.set(id, { ...header, rawText });
+    catalog.set(id, { ...parseItemHeader(rawText), rawText });
   }
   return catalog;
 }
 
 function parseEquippedItems(
   itemsNode: XmlNode | undefined,
-  catalog: Map<number, { rarity: string; name: string; baseType: string; rawText: string }>
+  catalog: Map<number, Pob2ItemEntry>
 ): Pob2Item[] {
-  const itemSets = asNodeArray(itemsNode?.ItemSet);
-  const activeItemSetId = getAttr(itemsNode, "activeItemSet");
-  const activeSet =
-    itemSets.find((set) => getAttr(set, "id") === activeItemSetId) ?? itemSets[0];
-  if (!activeSet) return [];
+  if (!itemsNode) return [];
+  const itemSets = asNodeArray(itemsNode.ItemSet);
+  const slotNodes =
+    itemSets.length > 0
+      ? asNodeArray(selectActiveSet(itemSets, getAttr(itemsNode, "activeItemSet"))?.Slot)
+      : asNodeArray(itemsNode.Slot);
 
   const items: Pob2Item[] = [];
-  for (const slotNode of asNodeArray(activeSet.Slot)) {
+  for (const slotNode of slotNodes) {
     const slot = getAttr(slotNode, "name");
     const itemId = parseNum(getAttr(slotNode, "itemId"), 0);
     if (!slot || itemId <= 0) continue;
@@ -123,40 +146,37 @@ function parseEquippedItems(
   return items;
 }
 
-function parseBoolAttr(node: XmlNode, key: string, fallback: boolean): boolean {
-  const value = getAttr(node, key);
-  if (!value) return fallback;
-  return value.toLowerCase() === "true";
-}
-
 function parseSkills(skillsNode: XmlNode | undefined): Pob2SkillGroup[] {
   if (!skillsNode) return [];
   const skillSets = asNodeArray(skillsNode.SkillSet);
-  let skillNodes: XmlNode[];
-  if (skillSets.length > 0) {
-    const activeSkillSetId = getAttr(skillsNode, "activeSkillSet");
-    const activeSet =
-      skillSets.find((set) => getAttr(set, "id") === activeSkillSetId) ?? skillSets[0];
-    skillNodes = asNodeArray(activeSet?.Skill);
-  } else {
-    skillNodes = asNodeArray(skillsNode.Skill);
-  }
+  const skillNodes =
+    skillSets.length > 0
+      ? asNodeArray(selectActiveSet(skillSets, getAttr(skillsNode, "activeSkillSet"))?.Skill)
+      : asNodeArray(skillsNode.Skill);
 
   return skillNodes.map((skillNode) => {
-    const gems: Pob2Gem[] = asNodeArray(skillNode.Gem).map((gemNode) => ({
-      nameSpec: getAttr(gemNode, "nameSpec"),
-      skillId: getAttr(gemNode, "skillId"),
-      gemId: getAttr(gemNode, "gemId"),
-      level: parseNum(getAttr(gemNode, "level"), 1),
-      quality: parseNum(getAttr(gemNode, "quality"), 0),
-      enabled: parseBoolAttr(gemNode, "enabled", true)
-    }));
+    const gems: Pob2Gem[] = asNodeArray(skillNode.Gem).map((gemNode) => {
+      const gem: Pob2Gem = {
+        nameSpec: getAttr(gemNode, "nameSpec"),
+        skillId: getAttr(gemNode, "skillId"),
+        gemId: getAttr(gemNode, "gemId"),
+        level: parseNum(getAttr(gemNode, "level"), 1),
+        quality: parseNum(getAttr(gemNode, "quality"), 0),
+        enabled: parseBoolAttr(gemNode, "enabled", true)
+      };
+      const rawCount = getAttr(gemNode, "count").trim();
+      if (rawCount) {
+        gem.count = parseNum(rawCount, 1);
+      }
+      return gem;
+    });
 
     return {
       slot: getAttr(skillNode, "slot"),
       label: getAttr(skillNode, "label"),
       enabled: parseBoolAttr(skillNode, "enabled", true),
       mainActiveSkill: parseNum(getAttr(skillNode, "mainActiveSkill"), 1),
+      socketCount: gems.length,
       gems
     };
   });
@@ -164,7 +184,7 @@ function parseSkills(skillsNode: XmlNode | undefined): Pob2SkillGroup[] {
 
 function parseTreeAndJewels(
   treeNode: XmlNode | undefined,
-  catalog: Map<number, { rarity: string; name: string; baseType: string; rawText: string }>
+  catalog: Map<number, Pob2ItemEntry>
 ): { passiveTree: Pob2PassiveTree; jewels: Pob2Jewel[] } {
   const specs = asNodeArray(treeNode?.Spec);
   const requestedSpec = parseNum(getAttr(treeNode, "activeSpec"), 1);
@@ -175,7 +195,7 @@ function parseTreeAndJewels(
   if (!spec) {
     return {
       passiveTree: {
-        activeSpec: 1,
+        activeSpec: 0,
         title: "",
         treeVersion: "",
         classId: 0,
@@ -271,16 +291,6 @@ function parseVitals(buildNode: XmlNode): Pob2Vitals {
   };
 }
 
-const MAX_DECOMPRESSED_BYTES = 10 * 1024 * 1024;
-
-export function encodePob2ShareCode(xml: string): string {
-  const compressed = deflateSync(Buffer.from(xml.trim(), "utf8"));
-  return compressed
-    .toString("base64")
-    .replaceAll("+", "-")
-    .replaceAll("/", "_");
-}
-
 function decodeShareCodeToXml(raw: string): string | null {
   const compact = raw.replace(/\s+/g, "");
   if (!compact || !/^[A-Za-z0-9+/_-]+={0,2}$/.test(compact)) {
@@ -297,17 +307,23 @@ function decodeShareCodeToXml(raw: string): string | null {
     return null;
   }
   try {
-    return inflateSync(buffer, { maxOutputLength: MAX_DECOMPRESSED_BYTES }).toString("utf8");
+    return inflateSync(buffer, { maxOutputLength: MAX_POB2_INPUT_BYTES }).toString("utf8");
   } catch {
-    try {
-      return inflateRawSync(buffer, { maxOutputLength: MAX_DECOMPRESSED_BYTES }).toString("utf8");
-    } catch {
-      return null;
-    }
+    return null;
   }
 }
 
 export function decodePob2Input(input: string): Pob2DecodeResult {
+  if (Buffer.byteLength(input, "utf8") > MAX_POB2_INPUT_BYTES) {
+    return {
+      ok: false,
+      error: {
+        code: "INVALID_SHARE_CODE",
+        message: "PoB2 input exceeds the maximum supported size (10 MB)."
+      }
+    };
+  }
+
   const trimmed = input.trim();
   if (!trimmed) {
     return {
@@ -318,6 +334,7 @@ export function decodePob2Input(input: string): Pob2DecodeResult {
       }
     };
   }
+
   const decodedXml = trimmed.startsWith("<") ? trimmed : decodeShareCodeToXml(trimmed);
   if (decodedXml === null) {
     return {
@@ -328,7 +345,18 @@ export function decodePob2Input(input: string): Pob2DecodeResult {
       }
     };
   }
+
   const rawXml = decodedXml.trim();
+  if (/<!(?:DOCTYPE|ENTITY)\b/i.test(rawXml)) {
+    return {
+      ok: false,
+      error: {
+        code: "INVALID_XML",
+        message: "Invalid PoB2 XML: DOCTYPE and custom ENTITY declarations are not allowed."
+      }
+    };
+  }
+
   const validation = XMLValidator.validate(rawXml);
   if (validation !== true) {
     return {
@@ -339,6 +367,7 @@ export function decodePob2Input(input: string): Pob2DecodeResult {
       }
     };
   }
+
   const parsed = parser.parse(rawXml) as XmlNode;
   const root = asNode(parsed.PathOfBuilding2);
   if (!root) {
@@ -350,6 +379,7 @@ export function decodePob2Input(input: string): Pob2DecodeResult {
       }
     };
   }
+
   const buildNode = asNode(root.Build);
   if (!buildNode) {
     return {
@@ -361,9 +391,9 @@ export function decodePob2Input(input: string): Pob2DecodeResult {
     };
   }
 
-  const itemsNode = asNode(root?.Items);
+  const itemsNode = asNode(root.Items);
   const catalog = parseItemCatalog(itemsNode);
-  const { passiveTree, jewels } = parseTreeAndJewels(asNode(root?.Tree), catalog);
+  const { passiveTree, jewels } = parseTreeAndJewels(asNode(root.Tree), catalog);
 
   const data: ParsedPob2Build = {
     rawXml,
@@ -375,10 +405,10 @@ export function decodePob2Input(input: string): Pob2DecodeResult {
     },
     vitals: parseVitals(buildNode),
     items: parseEquippedItems(itemsNode, catalog),
-    skills: parseSkills(asNode(root?.Skills)),
+    skills: parseSkills(asNode(root.Skills)),
     jewels,
     passiveTree,
-    notes: extractText(root?.Notes).trim()
+    notes: extractText(root.Notes).trim()
   };
 
   return { ok: true, data };

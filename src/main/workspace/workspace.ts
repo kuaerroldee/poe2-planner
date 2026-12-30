@@ -3,6 +3,7 @@ import { mkdirSync } from "node:fs";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { decodePob2Input, type ParsedPob2Build } from "../../core/pob";
+import { DEFAULT_LEAGUE } from "../../shared/constants";
 import type {
   CreateProfileInput,
   ImportSnapshotResult,
@@ -51,15 +52,18 @@ interface SnapshotHistoryRow {
 }
 
 const DEFAULT_PROFILE_NAME = "Main Character";
-const DEFAULT_LEAGUE = "Dawn of the Hunt";
 const ACTIVE_PROFILE_KEY = "active_profile_id";
 
-function toSnapshotSummary(row: SnapshotRow): SnapshotSummary {
-  const parsed = JSON.parse(row.parsed_json) as Omit<ParsedPob2Build, "rawXml">;
+function buildSnapshotSummary(
+  id: string,
+  profileId: string,
+  importedAt: string,
+  parsed: Omit<ParsedPob2Build, "rawXml">
+): SnapshotSummary {
   return {
-    id: row.id,
-    profileId: row.profile_id,
-    importedAt: row.imported_at,
+    id,
+    profileId,
+    importedAt,
     build: parsed.build,
     vitals: parsed.vitals,
     equippedItemCount: parsed.items.length,
@@ -74,12 +78,19 @@ function toSnapshotSummary(row: SnapshotRow): SnapshotSummary {
   };
 }
 
+function toSnapshotSummary(row: SnapshotRow): SnapshotSummary {
+  const parsed = JSON.parse(row.parsed_json) as Omit<ParsedPob2Build, "rawXml">;
+  return buildSnapshotSummary(row.id, row.profile_id, row.imported_at, parsed);
+}
+
 export function openPlannerWorkspace(options: OpenPlannerWorkspaceOptions): PlannerWorkspace {
   const { userDataDir, clock = () => new Date() } = options;
   mkdirSync(userDataDir, { recursive: true });
 
   const dbPath = path.join(userDataDir, "poe2planner.sqlite");
   const db = new DatabaseSync(dbPath);
+  let closed = false;
+  db.exec("PRAGMA busy_timeout = 5000;");
   db.exec("PRAGMA foreign_keys = ON;");
   db.exec("PRAGMA journal_mode = WAL;");
   db.exec(WORKSPACE_SCHEMA_SQL);
@@ -267,16 +278,22 @@ export function openPlannerWorkspace(options: OpenPlannerWorkspaceOptions): Plan
         setAppState(ACTIVE_PROFILE_KEY, profileId);
         db.exec("COMMIT");
       } catch (err) {
-        db.exec("ROLLBACK");
+        try {
+          db.exec("ROLLBACK");
+        } catch {
+          // Preserve the original failure if SQLite already rolled back.
+        }
         throw err;
       }
 
       const state = readWorkspaceState();
-      const snapshot = state.activeSnapshot!;
+      const snapshot = buildSnapshotSummary(id, profileId, importedAt, parsedWithoutRaw);
       return { ok: true, state, snapshot };
     },
 
     close(): void {
+      if (closed) return;
+      closed = true;
       db.close();
     }
   };

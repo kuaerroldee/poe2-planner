@@ -2,9 +2,12 @@ import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { encodePob2ShareCode } from "../../src/core/pob";
 import { openPlannerWorkspace, resolveUserDataDir } from "../../src/main/workspace";
-import { createAltProfilePob2Xml, createSamplePob2Xml } from "../fixtures/pob2-xml";
+import {
+  createAltProfilePob2Xml,
+  createSamplePob2Xml,
+  encodePob2ShareCode
+} from "../fixtures/pob2-xml";
 
 const tempDirs: string[] = [];
 function createTempUserDataDir(): string {
@@ -250,5 +253,42 @@ describe("openPlannerWorkspace", () => {
     expect(afterFailures.snapshotHistory).toHaveLength(1);
     expect(afterFailures.activeSnapshot?.vitals.dps).toBe(142800);
     ws.close();
+  });
+
+  it("ignores relative env path overrides and handles backward clocks and double close safely", async () => {
+    expect(
+      resolveUserDataDir({
+        platform: "linux",
+        env: { XDG_CONFIG_HOME: "relative/config" },
+        homeDir: "/home/errol",
+        appDir: "/opt/poe2planner"
+      })
+    ).toBe("/home/errol/.config/poe2planner");
+
+    expect(
+      resolveUserDataDir({
+        platform: "win32",
+        env: { LOCALAPPDATA: "relative\\dir" },
+        homeDir: "C:\\Users\\Errol",
+        appDir: "C:\\Program Files\\POE2Planner"
+      })
+    ).toBe("C:\\Users\\Errol\\AppData\\Local\\POE2Planner");
+
+    const userDataDir = createTempUserDataDir();
+    let now = new Date("2026-12-30T02:00:00.000Z");
+    const ws = openPlannerWorkspace({ userDataDir, clock: () => now });
+    const profileId = (await ws.getWorkspaceState()).activeProfileId;
+
+    await ws.importSnapshot(profileId, createSamplePob2Xml({ level: 88 }));
+    now = new Date("2026-12-30T01:55:00.000Z");
+    const olderTsResult = await ws.importSnapshot(profileId, createSamplePob2Xml({ level: 89 }));
+    expect(olderTsResult.ok).toBe(true);
+    if (olderTsResult.ok) {
+      expect(olderTsResult.snapshot.build.level).toBe(89);
+      expect(olderTsResult.snapshot.importedAt).toBe("2026-12-30T01:55:00.000Z");
+    }
+
+    ws.close();
+    expect(() => ws.close()).not.toThrow();
   });
 });

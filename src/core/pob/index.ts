@@ -1,4 +1,4 @@
-export { decodePob2Input, encodePob2ShareCode } from "./codec";
+export { decodePob2Input } from "./codec";
 export type {
   ParsedPob2Build,
   Pob2Attributes,

@@ -14,6 +14,10 @@ const PRODUCTION_CSP =
 let workspace: PlannerWorkspace | null = null;
 let mainWindow: BrowserWindow | null = null;
 
+function getDevServerUrl(): string | undefined {
+  return !app.isPackaged ? process.env.VITE_DEV_SERVER_URL : undefined;
+}
+
 function createMainWindow(): BrowserWindow {
   const window = new BrowserWindow({
     width: 1280,
@@ -32,7 +36,17 @@ function createMainWindow(): BrowserWindow {
 
   window.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
 
-  const devServerUrl = process.env.VITE_DEV_SERVER_URL;
+  const devServerUrl = getDevServerUrl();
+  window.webContents.on("will-navigate", (event, targetUrl) => {
+    if (devServerUrl && targetUrl.startsWith(devServerUrl)) {
+      return;
+    }
+    if (targetUrl.startsWith("file://")) {
+      return;
+    }
+    event.preventDefault();
+  });
+
   if (devServerUrl) {
     void window.loadURL(devServerUrl);
   } else {
@@ -68,7 +82,7 @@ app.on("window-all-closed", () => {
 });
 
 void app.whenReady().then(() => {
-  if (!process.env.VITE_DEV_SERVER_URL) {
+  if (!getDevServerUrl()) {
     session.defaultSession.webRequest.onHeadersReceived((details, callback) => {
       callback({
         responseHeaders: {

@@ -1,3 +1,12 @@
+import { deflateSync } from "node:zlib";
+
+export function encodePob2ShareCode(xml: string): string {
+  return deflateSync(Buffer.from(xml.trim(), "utf8"))
+    .toString("base64")
+    .replaceAll("+", "-")
+    .replaceAll("/", "_");
+}
+
 export interface SampleBuildOptions {
   level?: number;
   className?: string;

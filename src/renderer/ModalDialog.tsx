@@ -35,6 +35,10 @@ export function ModalDialog({
 
     if (open && !dialog.open) {
       dialog.showModal();
+      const target = dialog.querySelector<HTMLElement>(
+        "[data-initial-focus], textarea, input, select"
+      );
+      target?.focus();
     } else if (!open && dialog.open) {
       dialog.close();
     }
@@ -84,7 +88,7 @@ export function ModalDialog({
       {...({ closedby: "any" } as Record<string, string>)}
     >
       <div className="modal-head">
-        <h1 id={titleId}>{title}</h1>
+        <h2 id={titleId}>{title}</h2>
         <button
           type="button"
           className="btn btn-ghost btn-icon"
@@ -98,6 +102,7 @@ export function ModalDialog({
             stroke="currentColor"
             strokeWidth="1.7"
             strokeLinecap="round"
+            aria-hidden="true"
           >
             <path d="M4 4l8 8M12 4l-8 8" />
           </svg>

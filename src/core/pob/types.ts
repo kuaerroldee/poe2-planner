@@ -69,6 +69,7 @@ export interface Pob2Gem {
   level: number;
   quality: number;
   enabled: boolean;
+  count?: number;
 }
 
 export interface Pob2SkillGroup {
@@ -76,6 +77,7 @@ export interface Pob2SkillGroup {
   label: string;
   enabled: boolean;
   mainActiveSkill: number;
+  socketCount: number;
   gems: Pob2Gem[];
 }
 
