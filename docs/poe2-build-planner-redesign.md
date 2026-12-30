@@ -1,6 +1,6 @@
 # PoE 2 Planner redesign proposal
 
-[Try the new plan](poe2-build-planner-redesign.html) · [Compare the original](poe2-build-planner-visual.html) · [Read the product scope](poe2-build-planner-design.md)
+[Try the new plan](poe2-build-planner-redesign.html) · [Edit trade filters](poe2-build-planner-redesign.html#trade) · [Compare the original](poe2-build-planner-visual.html) · [Read the product scope](poe2-build-planner-design.md)
 
 **Lead with the next safe upgrade, why it matters, and what it costs.** In the sample, replacing Ring 2 starts at **28 ex**. The cheapest match brings fire resistance from 64% to the 75% cap and Strength from 112 to 128, above the required 114. A player can decide whether to shop before opening a listing.
 
@@ -17,15 +17,24 @@ At the app’s minimum window size (960 × 620), the original puts the first row
 | What do I do next? | One recommendation with the slot, reason, relevant stat changes and cost. **View listings** for gear or **View steps** for a change the player makes directly. |
 | What else could I do? | **Up next** keeps gear, anoints, jewels, skills and passives in one queue. Show one relevant gain, one price and any blocking condition. Filtering affects only these alternatives. |
 | How does this affect my build? | **Character** holds the full Snapshot and requirements. **Guide** holds the Target Build, progression notes and Milestone Bundles. Keep the Snapshot age and **Sync PoB2** close to the plan. |
-| What can I afford? | Open one side panel. Compare eligible listings cheapest first. Keep the budget and watch controls beside the results. The bell opens alerts on demand. |
+| What can I afford? | **View listings** compares eligible items cheapest first. The bell shows the cheapest match for each watched slot. |
+| How do I change the search? | Open **Trade** and choose a slot, or use **Edit search filters** in a listing panel to open the same editor for that slot. |
 
 The trade-off is one extra click for full stats or a live feed. Keep a blocker that could invalidate the recommendation in the recommendation itself. The [visual guide](../DESIGN.md) describes the type, colours and spacing.
+
+## Trade search
+
+Each slot keeps its own settings while the preview is open. **Minimum** sets the lowest acceptable value for a stat. Ring 2 always needs at least 11% fire resistance and 2 Strength. The body armour needs 30 Spirit. **Weight** changes how many points each unit of the stat contributes. A weight of zero still enforces the minimum. Set **Minimum score** to exclude items below the total you want.
+
+**Max price** is in Exalted Orbs. Clear it to remove the limit. Instant Buyout is the default. **Include In-Person listings** also shows offers that need a whisper. Item level and open sockets, where applicable, are below the watch controls. Search results, upgrade prices and simulated alerts use the same filters. On narrow screens, tap the match count to jump to results.
+
+**Reset filters** restores the selected slot and preserves its watch setting. **Reset** in the footer starts the whole preview over.
 
 ## Scope changes I recommend
 
 1. **Replace the always-visible dashboard in Q14.** Remove the permanent vitals strip, expanded milestone checklist, repeated watch counts and default-open listings. Keep the information in the views above. Move preset actions into Guide and optional connections into Settings. Let a player see a plan before asking about Live Search or Discord.
 2. **Split collection from equipping for Q11.** A bought bundle piece goes into a collected list. Only a complete, eligible swap changes projected character stats. For the Immortal defensive swap, the amulet is equipped. The missing armour (245 ex) and jewel (58 ex) cost **303 ex** together. Show the six-node respec separately in gold. The sample checks fire resistance and Strength first, then projects 182 Spirit with the armour against the 160 minimum.
-3. **Ship the planning loop before advanced trade controls.** Start with Snapshot, Target Build, the next action, requirements and grouped milestones. Add listing prices and verification when the data exists. Bring in advanced weights, rate-limit status, watch management and Discord with their respective integrations. Keep these capabilities in scope.
+3. **Keep detailed trade controls in Trade.** The prototype demonstrates per-slot filters with a small set of sample modifiers and offers. When the app connects to Trade2, use live stat IDs, enforce query limits and account for corruption and rune socket credit. Keep external watches and Discord optional.
 
 ## Implementation sequence
 
@@ -35,6 +44,7 @@ The trade-off is one extra click for full stats or a live feed. Keep a blocker t
 
 ## Review the example
 
-- Open **View listings**, select Dusk Loop, and check how Strength changes. Set the budget below 28 ex to see the empty state. Restore the budget, mark a purchase and undo it.
+- Open **View listings → Edit search filters**. Set **Energy Shield** to **54**. Only Dusk Loop remains. Check the 38 ex price and the change from 112 to 126 Strength on the plan.
+- In **Trade**, reset Ring 2 filters and set **Max price** to **27.8**. No Instant Buyout matches. Enable **Include In-Person listings** to see Gloom Twirl at 20 ex. Mark it bought, undo, then reset the filters.
 - Open **Immortal defensive swap** and collect both pieces first. Character Spirit stays at 130. Fix Ring 2 and the ready set moves to the front. Apply the set together and check for 182 Spirit.
 - Use **Sync PoB2** to simulate a matching Snapshot. The unverified notice clears. The prototype demonstrates the interaction only. It has no importer, trade connection, background watcher or credential storage.

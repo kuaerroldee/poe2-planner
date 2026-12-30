@@ -115,7 +115,9 @@ Use Source Serif 4 for the wordmark, headings and featured item. Inter carries c
 
 ## Layout
 
-Center comparisons within 90% of the window (1016px maximum). At 1050px and below, tighten gaps and widen the column to 92%. At 830px, move the price and action below the stats. At 640px, give navigation its own line and stack each row’s price above its gain or lock state.
+Center comparisons within 90% of the window (1016px maximum). At 1050px and below, tighten gaps and widen the column to 92%. At 830px, move the price and action below the stats. At 700px, give navigation its own line and stack each row’s price above its gain or lock state.
+
+Keep stat minimums and weights together in Trade, with the matching listings alongside. At 700px and below, stack the results beneath the editor. Keep the match count visible while scrolling through filters and let players tap it to jump to results.
 
 ## Elevation & Depth
 

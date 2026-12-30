@@ -232,6 +232,68 @@ li::marker { color: var(--gold); font-weight: 600 }
 dialog p + p, details p { margin-top: 12px }
 .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%) }
 
+/* Trade has one editor per slot. Keep the plan free of search controls. */
+.slot-picker { color: var(--muted); gap: 10px }
+.slot-picker select { min-width: 145px; padding-left: 12px; border-color: var(--edge); color: var(--ink); background-color: var(--header) }
+.trade { display: grid; grid-template-columns: 42% minmax(0,1fr); gap: clamp(24px,5vw,64px); border-block: 1px solid var(--line); padding: 24px 0 }
+.trade-head { min-height: 34px; margin-bottom: 12px; position: sticky; top: 0; background: var(--base); z-index: 1 }
+.jump { display: none }
+.trade input, #match-count { scroll-margin-top: 58px }
+.trade-head h2 { font-size: 1.62rem }
+.trade .option { padding: 9px 0; min-height: 46px; color: var(--body) }
+.trade details { margin: 12px 0 0 }
+.hint { color: var(--body); margin: 0 0 16px; text-wrap: pretty }
+.mod-row { display: grid; grid-template-columns: minmax(0,1fr) 78px 30%; align-items: center; gap: 14px; padding-block: 5px }
+.mod-row.muted { padding-bottom: 3px }
+.mod-row label { color: var(--body) }
+.trade input[type=number] { padding: 5px 8px; height: 34px; text-align: right; background-color: var(--header) }
+.trade input::placeholder { color: var(--muted); font-size: .9rem }
+.mod-row input[type=number] { width: 100% }
+.trade input[type=number]:invalid { border-color: var(--gold) }
+.weight { display: flex; gap: 8px; align-items: center }
+.weight input { width: 100%; min-width: 0; height: 24px; cursor: pointer; margin: 0 }
+.weight span { min-width: 2em; text-align: right; font-size: .94rem }
+.score-help { margin: 9px 0 6px; padding-bottom: 16px; border-bottom: 1px solid var(--line) }
+.listing-tools { margin: 18px 0 4px; flex-wrap: wrap }
+.listing .art.tall { height: 55px }
+.listing b, .listing .score { white-space: nowrap }
+.listing .mods { display: block; margin-top: 5px; color: var(--body); line-height: 1.6; font-size: .96rem }
+.results h3 { margin: 24px 0 6px }
+.results .fields { margin: 0 }
+.results .fields > div { padding: 11px 0 }
+.results .empty { padding: 36px 0; color: var(--body) }
+.results .empty p { margin: 6px auto; color: var(--muted) }
+.purchased { padding: 18px 0 }
+@media (max-width: 900px) {
+  .trade { grid-template-columns: 45% minmax(0,1fr); gap: 24px }
+  .mod-row { grid-template-columns: minmax(0,1fr) 68px 28%; gap: 9px; font-size: .93rem }
+  .weight { gap: 4px }
+  .trade input[type=number] { padding-inline: 5px }
+  .offers .listing { gap: 8px }
+  .offers .listing .art { width: 32px }
+  .offers .listing .mods { font-size: .92rem }
+}
+@media (max-width: 700px) {
+  .trade { display: flex; flex-direction: column; padding-top: 15px; gap: 18px }
+  .trade-head { gap: 6px; padding-block: 5px }
+  .trade-head button { font-size: .93rem }
+  .jump { display: inline-flex; gap: 3px; color: var(--gold); min-height: 34px }
+  .jump .icon { width: 15px }
+  .offers .muted.order { display: none }
+  .trade .offers .trade-head { position: static }
+  .slot-picker select { min-width: 0 }
+  .mod-row { grid-template-columns: minmax(0,1fr) 67px 29% }
+  .offers { border-top: 1px solid var(--line); padding-top: 14px }
+}
+@media (max-width: 385px) {
+  .slot-picker { font-size: .9rem; gap: 6px }
+  .slot-picker select { padding-left: 8px }
+  .trade-head h2 { font-size: 1.38rem }
+  .trade-head button { font-size: .88rem }
+  .mod-row { gap: 6px }
+  .results .fields { font-size: .93rem }
+}
+
 @media (max-width: 1050px) {
   main { width: 92%; margin-top: 28px }
   .feature { min-height: 185px; padding: 22px 25px 22px 0; grid-template-columns: 20% minmax(0,1fr) auto }
@@ -241,7 +303,7 @@ dialog p + p, details p { margin-top: 12px }
   .changes { margin-top: 16px; column-gap: 22px }
   .offer { padding-left: 16px }
   .header-inner { gap: 32px }
-  nav { gap: 22px }
+  nav { gap: 20px }
 }
 @media (max-width: 830px) {
   .identity { display: none }
@@ -258,9 +320,9 @@ dialog p + p, details p { margin-top: 12px }
   .changes { column-gap: 30px }
   .heading h1 { font-size: 2.1rem }
 }
-@media (max-width: 640px) {
+@media (max-width: 700px) {
   .header-inner { flex-wrap: wrap; gap: 0; padding: 9px 5% 0 }
-  nav { order: 3; width: 100%; height: 46px; gap: 26px; margin-top: 3px }
+  nav { order: 3; width: 100%; height: 46px; gap: clamp(10px, 4.5vw, 26px); margin-top: 3px; font-size: clamp(12px, 3.7vw, 14px) }
   .brand { font-size: 1.3rem }
   .mark { width: 28px }
   main { width: 90%; margin-top: 22px }
@@ -325,6 +387,7 @@ dialog p + p, details p { margin-top: 12px }
       </div>
       <nav aria-label="Planner views">
         <button data-view="plan" aria-current="page">Upgrade plan</button>
+        <button data-view="trade">Trade</button>
         <button data-view="character">Character</button>
         <button data-view="guide">Guide</button>
       </nav>
@@ -399,9 +462,8 @@ const orbits = `<svg class="orbits" viewBox="-170 -170 340 340" fill="none" stro
 // This fixed scenario is for reviewing the interaction. No account or network access.
 const upgrades = {
   ring: {
-    name: 'Ruby Ring', slot: 'Ring 2', type: 'Gear', cost: 28,
-    why: 'Caps fire resistance and meets the 114 Strength requirement.',
-    changes: [['Fire resistance','64%','75%'], ['Strength',112,128]]
+    name: 'Ruby Ring', type: 'Gear',
+    why: 'Caps fire resistance and meets the 114 Strength requirement.'
   },
   amulet: {
     name: 'Subterfuge Mask', slot: 'Amulet anoint', type: 'Anoints', cost: 28,
@@ -422,28 +484,129 @@ const upgrades = {
     stats: { dps: 26275 }
   },
   dagger: {
-    name: 'Honed Dagger', slot: 'Main hand', type: 'Gear', cost: 335,
+    name: 'Honed Dagger', type: 'Gear',
     why: 'Raise physical damage and attack speed without losing a resistance.',
-    gains: ['dps'],
-    stats: { dps: 37840 }
+    gains: ['dps']
   }
 };
-const rings = [
-  { name: 'Viper Band', base: 'Ruby Ring', cost: 28, fire: 24, str: 16, extra: '+62 Life, +19% chaos resistance',
-    stats: { fire: 24, str: 16, chaos: 19, dps: 6100, ehp: 4320 } },
-  { name: 'Dusk Loop', base: 'Prismatic Ring', cost: 38, fire: 21, str: 14, extra: '+54 Energy Shield, +10% cold and lightning resistance',
-    stats: { fire: 21, str: 14, cold: 10, lightning: 10, dps: 7400, ehp: 3980 } }
-];
-const pieces = {
-  armour: { name: 'Mirage Shroud', base: 'Sleek Jacket', mod: '+52 Spirit', cost: 245 },
-  jewel: { name: 'Gale Prism', base: 'Emerald', mod: 'Life recoup', cost: 58 }
+// These are illustrative, per-slot searches. Required minimums survive every edit.
+const market = {
+  ring: {
+    slot: 'Ring 2', budget: 60, watch: true,
+    hint: 'You need at least 11% fire resistance and 2 Strength to meet your build requirements.',
+    mods: {
+      fire: ['Fire resistance %', 11, 1], str: ['Strength', 2, 1], life: ['Life', 0, 0.5],
+      es: ['Energy Shield', 0, 0.5], chaos: ['Chaos resistance %', 0, 1],
+      cold: ['Cold resistance %', 0, 0.5], lightning: ['Lightning resistance %', 0, 0.5]
+    },
+    listings: [
+      { name: 'Viper Band', base: 'Ruby Ring', cost: 28, level: 81,
+        mods: { fire: 24, str: 16, life: 62, chaos: 19 }, dps: 6100, ehp: 4320 },
+      { name: 'Dusk Loop', base: 'Prismatic Ring', cost: 38, level: 83,
+        mods: { fire: 21, str: 14, es: 54, cold: 10, lightning: 10 }, dps: 7400, ehp: 3980 },
+      { name: 'Gloom Twirl', base: 'Ruby Ring', cost: 20, level: 80, inPerson: true,
+        mods: { fire: 22, str: 12, life: 71 }, dps: 4800, ehp: 4410 }
+    ]
+  },
+  dagger: {
+    slot: 'Main hand', budget: 420, watch: true,
+    hint: 'Compare physical damage, speed and critical strike chance for Whirling Blades.',
+    mods: {
+      physical: ['Physical DPS', 0, 0.5], speed: ['Attack speed %', 0, 2], crit: ['Base crit chance %', 0, 3]
+    },
+    listings: [
+      { name: 'Rapture Fang', base: 'Honed Dagger', cost: 335, level: 82, sockets: 2,
+        mods: { physical: 348, speed: 19, crit: 3.4 }, dps: 37840 },
+      { name: 'Bitter Edge', base: 'Honed Dagger', cost: 395, level: 84, sockets: 1,
+        mods: { physical: 372, speed: 16, crit: 3.8 }, dps: 40600 }
+    ]
+  },
+  armour: {
+    slot: 'Body armour', budget: 320, watch: true,
+    hint: 'The full defensive swap needs at least 30 more Spirit. Collect the armour before changing passives.',
+    mods: {
+      spirit: ['Spirit', 30, 2], evasion: ['Evasion', 0, 0.1], es: ['Energy Shield', 0, 0.5],
+      fire: ['Fire resistance %', 0, 1], cold: ['Cold resistance %', 0, 1]
+    },
+    listings: [
+      { name: 'Mirage Shroud', base: 'Sleek Jacket', cost: 245, level: 81, sockets: 2,
+        mods: { spirit: 52, evasion: 1180, es: 340, fire: 24 }, dps: 2550, ehp: 6340 },
+      { name: 'Blight Coat', base: 'Sleek Jacket', cost: 185, level: 83, sockets: 2, inPerson: true,
+        mods: { spirit: 54, evasion: 1220, es: 365, cold: 28 }, dps: 2600, ehp: 6600 },
+      { name: 'Dread Veil', base: 'Sleek Jacket', cost: 285, level: 84, sockets: 1,
+        mods: { spirit: 56, evasion: 1080, es: 390, fire: 18 }, dps: 2790, ehp: 6950 }
+    ]
+  },
+  jewel: {
+    slot: 'Jewel', budget: 90, watch: false,
+    hint: 'Look for life recoup and damage for the defensive swap.',
+    mods: {
+      recoup: ['Life recoup %', 0, 2], speed: ['Attack speed %', 0, 2],
+      crit: ['Crit chance %', 0, 1], multiplier: ['Crit damage %', 0, 1], chaos: ['Chaos resistance %', 0, 1]
+    },
+    listings: [
+      { name: 'Gale Prism', base: 'Emerald', cost: 58, level: 80,
+        mods: { recoup: 8, speed: 6, crit: 14, chaos: 8 }, dps: 9700, ehp: 1620 },
+      { name: 'Foe Heart', base: 'Emerald', cost: 74, level: 82,
+        mods: { recoup: 7, speed: 5, multiplier: 18 }, dps: 10900, ehp: 1410 }
+    ]
+  }
 };
-const swapStats = { spirit: 52, fire: 24, chaos: 8, dps: 2550 + 9700 - 1710, ehp: 6340 + 1620 + 2700 };
+const pieces = ['armour', 'jewel'];
 const baseStats = { fire: 64, cold: 75, lightning: 78, chaos: 22, str: 112, dex: 198, int: 142, spirit: 130, dps: 142800, ehp: 28450 };
-const pageNames = { plan: 'Next upgrade', character: 'Character', guide: 'Build guide' };
-let view = 'plan', category = 'All types', changesLog = [], synced = 0;
-let unread = true, watching = true, selected = 0, budget = 60, refreshed = false;
+const pageNames = { plan: 'Next upgrade', trade: 'Trade search', character: 'Character', guide: 'Build guide' };
+let view = location.hash === '#trade' ? 'trade' : 'plan';
+let category = 'All types', changesLog = [], synced = 0;
+let unread = true, refreshed = false, tradeSlot = 'ring';
 const has = id => changesLog.some(change => change.id === id);
+function defaultSearch(id, watch = market[id].watch) {
+  const { budget, mods } = market[id];
+  const search = { budget, score: 0, level: 0, sockets: 0, inPerson: false, watch };
+  for (const [key, [, floor, weight]] of Object.entries(mods)) {
+    search['min-' + key] = floor;
+    search['weight-' + key] = weight;
+  }
+  return search;
+}
+const defaultSearches = () => Object.fromEntries(Object.keys(market).map(id => [id, defaultSearch(id)]));
+let searches = defaultSearches();
+
+function matching(id) {
+  const search = searches[id];
+  const keys = Object.keys(market[id].mods);
+  return market[id].listings.filter(item =>
+    item.cost <= search.budget && (!item.inPerson || search.inPerson) &&
+    item.level >= search.level && (item.sockets || 0) >= search.sockets &&
+    keys.every(key => (item.mods[key] || 0) >= search['min-' + key])
+  ).map(item => {
+    const total = keys.reduce((sum, key) => sum + (item.mods[key] || 0) * search['weight-' + key], 0);
+    return { ...item, score: Number(total.toFixed(2)) };
+  }).filter(item => item.score >= search.score).sort((a, b) => a.cost - b.cost);
+}
+function selectedListing(id, results = matching(id)) {
+  return results.find(item => item.name === searches[id].selected) || results[0];
+}
+function itemStats(item) {
+  const gains = { dps: item.dps, ehp: item.ehp || 0 };
+  for (const [key, value] of Object.entries(item.mods)) {
+    if (key in baseStats) gains[key] = value;
+  }
+  return gains;
+}
+function upgrade(id) {
+  if (!(id in market)) return upgrades[id];
+  const item = matching(id)[0];
+  if (!item) return { ...upgrades[id], slot: market[id].slot, unavailable: true };
+  const result = { ...upgrades[id], name: item.base, slot: market[id].slot, cost: item.cost,
+    inPerson: item.inPerson, stats: itemStats(item) };
+  if (id === 'ring') {
+    result.changes = [['Fire resistance','64%','75%'], ['Strength',baseStats.str,baseStats.str + item.mods.str]];
+  }
+  return result;
+}
+function piece(id) {
+  return changesLog.find(change => change.id === id)?.listing || matching(id)[0];
+}
 function openUpgrades() {
   const ids = Object.keys(upgrades).filter(id => !has(id));
   if (!has('swap')) {
@@ -460,9 +623,9 @@ function stats() {
   return totals;
 }
 function milestone() {
-  const missing = Object.keys(pieces).filter(id => !has(id));
-  const cost = missing.reduce((sum,id) => sum + pieces[id].cost, 0);
-  const projected = baseStats.spirit + (has('armour') ? swapStats.spirit : 0);
+  const missing = pieces.filter(id => !has(id)).map(piece);
+  const cost = missing.every(Boolean) ? missing.reduce((sum, item) => sum + item.cost, 0) : null;
+  const projected = baseStats.spirit + (has('armour') ? piece('armour').mods.spirit : 0);
   const ready = !missing.length && projected >= 160 && has('ring');
   return { count: 3 - missing.length, cost, projected, ready };
 }
@@ -486,16 +649,21 @@ function recommendation(id) {
   if (id === 'swap') {
     const { cost, ready } = milestone();
     return `<section class="feature" aria-label="Defensive swap">
-      <div class="showcase">${orbits}${art(pieces.armour.base)}</div>
+      <div class="showcase">${orbits}${art(market.armour.listings[0].base)}</div>
       <div><h2 class="feature-title">Immortal defensive swap</h2>
         <p class="reason">${ready ? 'All three pieces are ready. Switch the six passives with the set to keep your defences intact.' :
           'Collect the missing pieces before changing your passives. The full set needs 160 Spirit.'}</p></div>
-      <div class="offer"><div class="price"><strong>${cost ? cost + ' ex left' : '28,400 gold'}</strong></div>
+      <div class="offer"><div class="price"><strong>${cost === null ? 'No matches' : cost ? cost + ' ex left' : '28,400 gold'}</strong></div>
         <button class="action" data-panel="swap">Review set ${icon('arrow')}</button></div>
     </section>`;
   }
-  const item = upgrades[id];
-  const overBudget = id === 'ring' && budget < item.cost;
+  const item = upgrade(id);
+  if (item.unavailable) return `<section class="feature" aria-label="Recommended upgrade">
+    <div class="showcase">${orbits}${art(item.name)}</div>
+    <div><h2 class="feature-title">${item.slot}</h2>
+      <p class="reason">No listings match this search. ${market[id].hint}</p></div>
+    <div class="offer"><button class="action" data-trade="${id}">Edit search filters ${icon('arrow')}</button></div>
+  </section>`;
   return `<section class="feature" aria-label="Recommended upgrade">
     <div class="showcase">${orbits}${art(item.name)}</div>
     <div>
@@ -506,9 +674,8 @@ function recommendation(id) {
       </div>`).join('')}</dl>
     </div>
     <div class="offer">
-      <div class="price">${item.steps ? 'Est.' : 'From'} <strong>${item.cost} ex</strong></div>
-      <button class="action" data-panel="${id}">${overBudget ? 'Adjust budget' : item.steps ? 'View steps' : id === 'ring' ? 'View listings' : 'View listing'} ${icon('arrow')}</button>
-      ${overBudget ? `<p class="muted">Over your ${budget} ex limit</p>` : ''}
+      <div class="price">${item.steps ? 'Est.' : item.inPerson ? 'In-Person' : 'From'} <strong>${item.cost} ex</strong></div>
+      <button class="action" data-panel="${id}">${item.steps ? 'View steps' : 'View listings'} ${icon('arrow')}</button>
     </div>
   </section>`;
 }
@@ -519,13 +686,19 @@ function queueRows() {
       if (!['All types','Milestones'].includes(category)) continue;
       const { count, cost } = milestone();
       rows += `<button class="grid entry" data-panel="swap">
-        ${summary(pieces.armour.base, 'Immortal defensive swap', `${count} of 3 pieces · Requires 160 Spirit`)}
+        ${summary(market.armour.listings[0].base, 'Immortal defensive swap', `${count} of 3 pieces · Requires 160 Spirit`)}
         <span class="lock">${icon('lock')} Locked</span>
-        <span class="numeric">${cost ? cost + ' ex' : 'Collected'}</span>${icon('next')}</button>`;
+        <span class="numeric">${cost === null ? 'No matches' : cost ? cost + ' ex' : 'Collected'}</span>${icon('next')}</button>`;
       continue;
     }
-    const item = upgrades[id];
+    const item = upgrade(id);
     if (category !== 'All types' && item.type !== category) continue;
+    if (item.unavailable) {
+      rows += `<button class="grid entry" data-trade="${id}">
+        ${summary(item.name, item.name, item.slot)}<span class="lock">Edit filters</span>
+        <span class="numeric">No matches</span>${icon('next')}</button>`;
+      continue;
+    }
     const stat = item.gains[0];
     const gain = (100 * item.stats[stat] / stats()[stat]).toFixed(1);
     rows += `<button class="grid entry" data-panel="${id}">
@@ -570,7 +743,7 @@ function guide() {
     <h3 class="callout">Progression notes</h3>
     <p>Reach 75% fire resistance and 114 Strength. Then improve evasion and Whirling Blades before spending on a weapon.</p>
     <p class="callout">Collect the armour and jewel first. Change the six passive nodes with the whole set once it supplies at least 160 Spirit.</p>
-    <button class="choice" data-panel="swap">${summary(pieces.armour.base,'Immortal defensive swap',has('swap') ? 'Complete' : milestone().count + ' of 3 pieces collected')}${icon('next')}</button>
+    <button class="choice" data-panel="swap">${summary(market.armour.listings[0].base,'Immortal defensive swap',has('swap') ? 'Complete' : milestone().count + ' of 3 pieces collected')}${icon('next')}</button>
     <details><summary>Target Build and Guide Preset</summary>
     <p>Sample target from poe.ninja/poe2/pob/31d08, paired with the Immortal Version guide notes.</p>
     <p>A shared preset includes the target, guide notes, milestones and stat weights. Personal Snapshots and account credentials stay local.</p></details>
@@ -581,18 +754,17 @@ function render() {
     if (view === tab.dataset.view) tab.setAttribute('aria-current', 'page');
     else tab.removeAttribute('aria-current');
   }
-  bell.classList.toggle('unread', unread);
-  bell.setAttribute('aria-label', unread ? 'Alerts, new matches' : 'Alerts');
+  updateBell();
   const dirty = changesLog.length > synced;
-  page.innerHTML = `<div class="${view === 'plan' ? '' : 'detail'}">
+  page.innerHTML = `<div class="${view === 'plan' || view === 'trade' ? '' : 'detail'}">
     <div class="heading line spread">
       <h1 tabindex="-1">${pageNames[view]}</h1>
-      <div class="line sync"><span class="muted">Sample Snapshot · ${refreshed ? 'Just now' : '18 min ago'}</span>${syncButton}</div>
+      ${view === 'trade' ? slotPicker() : `<div class="line sync"><span class="muted">Sample Snapshot · ${refreshed ? 'Just now' : '18 min ago'}</span>${syncButton}</div>`}
     </div>
-    <p class="muted mobile-context">Sample Snapshot · ${view === 'plan' ? 'Estimated gains' : 'VexWhirl, level 89'}</p>
+    ${view === 'trade' ? '' : `<p class="muted mobile-context">Sample Snapshot · ${view === 'plan' ? 'Estimated gains' : 'VexWhirl, level 89'}</p>`}
     ${dirty ? `<div class="line notice">${changesLog.at(-1).label} · Unverified local changes
       <button class="text" data-do="undo">Undo last</button></div>` : ''}
-    ${{ plan, character, guide }[view]()}
+    ${{ plan, trade, character, guide }[view]()}
     <footer>
       ${view === 'guide' ? '<span>Guide preview</span>' : `<button data-view="guide">${icon('book')} Immortal Whirling Blades · Peuget2</button>`}
       <span class="line">Sample data <button data-do="reset">${icon('sync')} Reset</button></span>
@@ -600,55 +772,146 @@ function render() {
   </div>`;
 }
 
-// One detail panel at a time keeps the plan in place while comparing options.
-function matches() {
-  const visible = rings.filter(ring => ring.cost <= budget);
-  if (!visible.length) return '<p class="empty">No matches under this limit. <button class="text" data-do="restore-budget">Restore 60 ex</button></p>';
-  if (selected >= visible.length) selected = 0;
-  const pick = rings[selected];
-  return visible.map((ring,i) => `
+// The full editor and the quick comparison use the same filtered offers.
+const matchCount = count => count + (count === 1 ? ' match' : ' matches');
+function slotPicker() {
+  return `<label class="line slot-picker">Slot <span class="filter line">
+    <select id="trade-slot">${Object.entries(market).map(([id, data]) =>
+      `<option value="${id}" ${tradeSlot === id ? 'selected' : ''}>${data.slot}</option>`).join('')}</select>
+    ${icon('down')}</span></label>`;
+}
+function watchOption(id) {
+  return `<label class="option">Watch ${market[id].slot} for matches
+    <input type="checkbox" data-watch="${id}" ${searches[id].watch ? 'checked' : ''}></label>`;
+}
+function trade() {
+  const id = tradeSlot;
+  const { mods, slot, hint, listings } = market[id];
+  const search = searches[id];
+  const purchase = changesLog.find(change => change.id === id);
+  if (purchase) return `<section class="purchased">${summary(purchase.listing.base, purchase.label, slot + ' · Watch paused')}
+    <p class="callout">This slot is complete in the sample plan.</p>
+    <button class="text" data-view="plan">Back to upgrade plan ${icon('arrow')}</button></section>`;
+  function number(key, label, floor = 0) {
+    const value = key === 'budget' ? search[key] : search[key] || '';
+    return `<input type="number" id="${key}" data-filter="${key}" aria-label="${label}"
+      min="${floor}" step="any" placeholder="${floor || 'Any'}" value="${value === Infinity ? '' : value}">`;
+  }
+  const results = matching(id);
+  return `<div class="trade">
+    <section class="editor" aria-label="${slot} search filters">
+      <div class="line spread trade-head">
+        <h2 id="filters-title" tabindex="-1">Stat filters</h2>
+        <button class="jump" data-do="show-matches"><span>${matchCount(results.length)}</span>${icon('down')}</button>
+        <button class="text" data-do="reset-filters">Reset filters</button>
+      </div>
+      <p class="hint">${hint}</p>
+      <div class="mod-row muted" aria-hidden="true"><span>Stat</span><span>Minimum</span><span>Weight</span></div>
+      ${Object.entries(mods).map(([key, [label, floor]]) => {
+        const weight = search['weight-' + key];
+        return `<div class="mod-row">
+          <label for="min-${key}">${label.replace(' %', '&nbsp;%')}</label>${number('min-' + key, 'Minimum ' + label, floor)}
+          <span class="weight"><input type="range" min="0" max="4" step="0.1" value="${weight}"
+            data-filter="weight-${key}" aria-label="${label} weight"><span>${weight.toFixed(1)}</span></span>
+        </div>`;
+      }).join('')}
+      <p class="muted score-help">Each stat adds its value × weight to the score. A weight of 0 keeps the minimum in effect.</p>
+      <label class="option">Minimum score ${number('score', 'Minimum score')}</label>
+      <label class="option">Max price (ex) ${number('budget', 'Max price in ex')}</label>
+      <label class="option">Include In-Person listings <input type="checkbox" id="in-person" data-filter="inPerson" ${search.inPerson ? 'checked' : ''}></label>
+      ${watchOption(id)}
+      <details ${search.level || search.sockets ? 'open' : ''}><summary>Item level${listings[0].sockets ? ' and sockets' : ''}</summary>
+        <label class="option">Minimum item level ${number('level', 'Minimum item level')}</label>
+        ${listings[0].sockets ? `<label class="option">Minimum open sockets ${number('sockets', 'Minimum open sockets')}</label>` : ''}
+      </details>
+    </section>
+    <section class="offers" aria-label="${slot} results">
+      <div class="line spread trade-head">
+        <h2 aria-live="polite" id="match-count" tabindex="-1">${matchCount(results.length)}</h2>
+        <span class="muted order">Lowest price first</span>
+        <button class="jump" data-do="show-filters">${icon('filter')} Edit filters</button>
+      </div>
+      <div class="results" data-slot="${id}">${matches(id, results, 'page')}</div>
+      <p class="muted callout">Sample listings only. Marking an item bought updates this plan. Purchases are manual.</p>
+    </section>
+  </div>`;
+}
+function listingMods(id, item) {
+  return Object.entries(item.mods).map(([key, value]) => {
+    const label = market[id].mods[key][0];
+    const percent = label.endsWith('%');
+    return `${value}${percent ? '%' : ''} ${percent ? label.slice(0, -2) : label}`;
+  }).join(' · ');
+}
+function matches(id, results, context) {
+  if (!results.length) return `<div class="empty">No listings match these filters.
+    <p>Lower a minimum or raise your max price.</p>
+    <button class="text" data-do="reset-filters" data-slot="${id}">Reset ${market[id].slot} filters</button></div>`;
+  const pick = selectedListing(id, results);
+  const gains = [];
+  if (id === 'ring') gains.push(['Fire resistance','64% → 75% (capped)'],['Strength',`112 → ${112 + pick.mods.str} (need 114)`]);
+  if (id === 'armour') gains.push(['Spirit with set', `130 → ${130 + pick.mods.spirit} (need 160)`]);
+  gains.push(['Estimated damage',`+${pick.dps.toLocaleString('en-US')} DPS`]);
+  if (pick.ehp) gains.push(['Estimated effective HP', '+' + pick.ehp.toLocaleString('en-US')]);
+  return results.map(item => `
     <label class="listing">
-      <input type="radio" name="ring" value="${i}" ${selected === i ? 'checked' : ''}>
-      ${art(ring.base)}
+      <input type="radio" name="listing-${context}" value="${item.name}" ${pick === item ? 'checked' : ''}>
+      ${art(item.base)}
       <span>
-        <span class="line spread"><strong>${ring.name}</strong><b>${ring.cost} ex</b></span>
-        <small>${ring.base} · +${ring.fire}% fire resistance, +${ring.str} Strength, ${ring.extra}</small>
+        <span class="line spread"><strong>${item.name}</strong><b>${item.cost} ex</b></span>
+        <small>${item.base} · ${item.inPerson ? 'In-Person' : 'Instant Buyout'} · <span class="score">Score ${item.score}</span></small>
+        <span class="mods">${listingMods(id, item)}</span>
+        ${searches[id].level || item.sockets ? `<small>Item level ${item.level}${item.sockets ? ' · ' + item.sockets + ' open socket' + (item.sockets === 1 ? '' : 's') : ''}</small>` : ''}
       </span>
     </label>`).join('') + `
     <h3>With ${pick.name}</h3>
-    ${fields([['Fire resistance','64% → 75% (capped)'],['Strength',`112 → ${112 + pick.str} (need 114)`],
-    ['Estimated damage',`+${pick.stats.dps.toLocaleString('en-US')} DPS`],
-    ['Estimated effective HP',`+${pick.stats.ehp.toLocaleString('en-US')}`]])}
-    <div class="panel-bottom">${action('ring','Mark ' + pick.name + ' bought')}</div>`;
+    ${pieces.includes(id) ? '<p class="muted">These gains apply when you equip the full set.</p>' : ''}
+    ${fields(gains)}
+    <div class="panel-bottom">${action(id,'Mark ' + pick.name + ' bought')}</div>`;
 }
-function ringPanel() {
-  return `<p>Ring 2 needs at least 11% more fire resistance and 2 more Strength. Both sample listings meet those requirements.</p>
-    <details ${budget < rings[0].cost ? 'open' : ''}><summary>Budget and alerts</summary>
-      <label class="option">Max price in ex <input type="number" id="budget" value="${budget}" min="0" step="any"></label>
-      <label class="option">Watch for matching rings <input type="checkbox" id="watch" ${watching ? 'checked' : ''}></label>
-      <p class="muted">Watches are simulated. Recording a purchase pauses this watch.</p>
-    </details>
-    <h3>Instant Buyout · Lowest price first</h3>
-    <div id="matches">${matches()}</div>
+function listingsPanel(id) {
+  const results = matching(id);
+  return `<p>${market[id].hint}</p>
+    <div class="line spread listing-tools">
+      <button class="quiet" data-trade="${id}">${icon('filter')} Edit search filters</button>
+      <span class="muted">${matchCount(results.length)}${Number.isFinite(searches[id].budget) ? ` · Max ${searches[id].budget} ex` : ''}</span>
+    </div>
+    <div class="results" data-slot="${id}">${matches(id, results, 'panel')}</div>
     <p class="callout muted">Recording a purchase only updates this preview. It won’t buy or equip anything in the game.</p>`;
+}
+function updateResults() {
+  const results = matching(tradeSlot);
+  const search = searches[tradeSlot];
+  if (search.selected && !results.some(item => item.name === search.selected)) delete search.selected;
+  page.querySelector('#match-count').textContent = matchCount(results.length);
+  page.querySelector('.editor .jump span').textContent = matchCount(results.length);
+  page.querySelector('.results').innerHTML = matches(tradeSlot, results, 'page');
+  updateBell();
 }
 function swapPanel() {
   if (has('swap')) return '<p class="positive">The full set and six passive changes are applied in this preview.</p>';
   const { count, cost, projected, ready } = milestone();
+  const armour = piece('armour');
   return `<p>Keep your current defences until all three pieces are available. Equip them together and switch six passive nodes to recoup.</p>
     <h3>${count} of 3 pieces collected</h3>
     <dl class="fields materials">
       <div><dt>${summary('Solar Amulet','Solar Amulet','Amulet · Spirit')}</dt><dd>Equipped</dd></div>
-      ${Object.entries(pieces).map(([id,item]) => `<div>
-        <dt>${summary(item.base,item.name,item.base + ' · ' + item.mod)}</dt>
-        <dd>${has(id) ? 'Collected' : `${item.cost} ex
-          <button class="text" data-do="${id}" aria-label="Mark bought, ${item.name}">Mark bought</button>`}</dd>
-      </div>`).join('')}
+      ${pieces.map(id => {
+        const item = piece(id);
+        const description = item ? item.base + ' · ' + (id === 'armour' ? '+' + item.mods.spirit + ' Spirit' : 'Life recoup') : 'No matches';
+        return `<div>
+          <dt>${summary(item?.base || market[id].listings[0].base, item?.name || market[id].slot, description)}</dt>
+          <dd>${has(id) ? 'Collected' : item ? `${item.cost} ex
+            <button class="text" data-panel="${id}" aria-label="View listings, ${market[id].slot}">View listings</button>` :
+            `<button class="text" data-trade="${id}">Edit search filters</button>`}</dd>
+        </div>`;
+      }).join('')}
     </dl>
-    <p>${cost ? `${cost} ex remaining, plus 28,400 gold for the passive changes.` : 'All pieces collected. Allow 28,400 gold for the passive changes.'}</p>
+    <p>${cost === null ? 'Adjust the filters to price the remaining pieces.' : cost ? `${cost} ex remaining, plus 28,400 gold for the passive changes.` : 'All pieces collected. Allow 28,400 gold for the passive changes.'}</p>
     <h3>Before you switch</h3>
     <p>${has('ring') ? 'Fire resistance and Strength requirements met.' : 'Fix fire resistance and Strength with Ring 2 first.'}</p>
-    <p>${has('armour') ? `The collected armour projects ${projected} Spirit, above the 160 required.` : 'You have 130 of 160 Spirit. Mirage Shroud adds 52 when equipped.'}</p>
+    <p>${has('armour') ? `The collected armour projects ${projected} Spirit, above the 160 required.` :
+      'You have 130 of 160 Spirit.' + (armour ? ` ${armour.name} adds ${armour.mods.spirit} when equipped.` : '')}</p>
     <details><summary>Passive changes</summary>
       <p>Refund four Precision Salvo and two Swift Blades nodes. Allocate three Patient Barrier and three Hale Heart Recoup nodes with the swap.</p>
     </details>
@@ -656,35 +919,36 @@ function swapPanel() {
 }
 function otherPanel(id) {
   const item = upgrades[id];
-  const instructions = item.steps ?
-    `<dl class="fields materials">${item.materials.map(([base, cost]) =>
+  return `<p>${item.why}</p>
+    <dl class="fields materials">${item.materials.map(([base, cost]) =>
       `<div><dt class="line">${art(base)}${base}</dt><dd>${cost} ex</dd></div>`).join('')}</dl>
-      <ol>${item.steps.map(step => '<li>' + step + '</li>').join('')}</ol>` :
-    `<h3 class="line">${art(item.name)}Rapture Fang · Instant Buyout</h3>
-      <p>348 physical DPS, +19% attack speed and +3.4% base critical strike chance.</p>`;
-  return `<p>${item.why}</p>${instructions}
+    <ol>${item.steps.map(step => '<li>' + step + '</li>').join('')}</ol>
     ${fields([['Estimated cost',item.cost + ' ex'], ...projectedChanges(item).map(([key,from,to]) => [key, from + ' → ' + to])])}
-    <div class="panel-bottom">${action(id, item.steps ? 'Mark complete' : 'Mark Rapture Fang bought')}</div>
+    <div class="panel-bottom">${action(id, 'Mark complete')}</div>
     <p class="callout muted">Sample estimates. This only changes the preview.</p>`;
 }
+function alerts() {
+  return Object.keys(market).filter(id => !has(id) && searches[id].watch && matching(id).length);
+}
+function updateBell() {
+  const active = unread && alerts().length > 0;
+  bell.classList.toggle('unread', active);
+  bell.setAttribute('aria-label', active ? 'Alerts, new matches' : 'Alerts');
+}
 function alertsPanel() {
-  const alerts = [
-    ['ring', rings[0].name, rings[0].base, rings[0].cost],
-    ['armour', pieces.armour.name, pieces.armour.base, pieces.armour.cost],
-    ['dagger', 'Rapture Fang', upgrades.dagger.name, upgrades.dagger.cost]
-  ].filter(([id,,,cost]) => !has(id) && (id !== 'ring' || (watching && cost <= budget)));
-  return `<p>Sample matches for your watched items. Recorded purchases leave this list.</p>
-    ${alerts.map(([id,name,base,cost]) => `<button class="choice" data-panel="${id === 'armour' ? 'swap' : id}">
-      ${summary(base,name,base)}<span class="numeric">${cost} ex</span>${icon('next')}</button>`).join('') ||
-      '<p class="empty">No new matches for your watches.</p>'}
+  return `<p>Cheapest sample match for each watched slot. Recorded purchases leave this list.</p>
+    ${alerts().map(id => {
+      const item = matching(id)[0];
+      return `<button class="choice" data-panel="${id}">
+        ${summary(item.base,item.name,market[id].slot)}<span class="numeric">${item.cost} ex</span>${icon('next')}</button>`;
+    }).join('') || '<p class="empty">No new matches for your watches.</p>'}
     <button class="text callout" data-panel="settings">Alert settings ${icon('arrow')}</button>`;
 }
 function settingsPanel() {
   return `<h3>Profile</h3>${fields([['Character','VexWhirl'],['League','Dawn of the Hunt']])}
     <button class="quiet" data-panel="sync">${icon('sync')} Sync PoB2</button>
     <h3>Optional alerts</h3>
-    ${has('ring') ? '<p>Ring 2 watch paused after purchase.</p>' :
-      `<label class="option">Watch Ring 2 in this preview <input id="watch" type="checkbox" ${watching ? 'checked' : ''}></label>`}
+    ${Object.keys(market).map(id => has(id) ? `<p>${market[id].slot} watch paused after purchase.</p>` : watchOption(id)).join('')}
     <p class="callout">In the app, Live Search and Discord would be optional connections. No credentials are used here.</p>
     <h3>Design preview</h3>
     <p>One sample profile with illustrative prices and estimates. Refreshing the file clears all changes.</p>
@@ -698,7 +962,7 @@ function syncPanel() {
     <div class="panel-bottom">${action('sync','Simulate matching Snapshot')}</div>`;
 }
 const panels = {
-  ring: ['Ring 2 listings', ringPanel],
+  ...Object.fromEntries(Object.entries(market).map(([id, {slot}]) => [id, [slot + ' listings', () => listingsPanel(id)]])),
   alerts: ['Alerts', alertsPanel],
   settings: ['Settings', settingsPanel],
   sync: ['Sync PoB2', syncPanel],
@@ -706,7 +970,7 @@ const panels = {
 };
 let activePanel, previousPanel;
 function openPanel(id, previous = '') {
-  if (previous === 'alerts' && id === 'ring') selected = 0;
+  if (previous === 'alerts' && id in market) delete searches[id].selected;
   if (id === 'alerts') {
     unread = false;
     bell.classList.remove('unread');
@@ -732,26 +996,35 @@ function refresh(message) {
 }
 function record(id) {
   if (has(id) || (id === 'swap' && !milestone().ready)) return;
-  if (id === 'ring') {
-    const item = rings[selected];
-    changesLog.push({ id, label: item.name + ' bought', stats: item.stats });
-  } else if (id in pieces) {
-    changesLog.push({ id, label: pieces[id].name + ' collected' });
+  if (id in market) {
+    const listing = selectedListing(id);
+    if (!listing) return;
+    const collect = pieces.includes(id);
+    changesLog.push({ id, listing, label: listing.name + (collect ? ' collected' : ' bought'),
+      stats: collect ? null : itemStats(listing) });
   } else if (id === 'swap') {
-    changesLog.push({ id, label: 'Defensive swap applied', stats: swapStats });
+    // Only the full swap applies the purchased pieces and the six passive changes.
+    const stats = { dps: -1710, ehp: 2700 };
+    for (const key of pieces) {
+      for (const [stat, gain] of Object.entries(itemStats(piece(key)))) stats[stat] = (stats[stat] || 0) + gain;
+    }
+    changesLog.push({ id, label: 'Defensive swap applied', stats });
   } else {
     changesLog.push({ id, label: upgrades[id].name + ' complete', stats: upgrades[id].stats });
   }
   category = 'All types';
+  view = 'plan';
   refresh(changesLog.at(-1).label);
-  if (id in pieces) openPanel('swap');
+  window.scrollTo(0,0);
+  if (pieces.includes(id)) openPanel('swap');
 }
 document.addEventListener('click', event => {
   const button = event.target.closest('button');
   if (!button) return;
-  const { view: target, panel, do: command } = button.dataset;
-  if (target) {
-    view = target;
+  const { view: target, trade: slot, panel, do: command } = button.dataset;
+  if (target || slot) {
+    if (slot) tradeSlot = slot;
+    view = target || 'trade';
     refresh(pageNames[view]);
     window.scrollTo(0,0);
   } else if (panel) {
@@ -764,9 +1037,16 @@ document.addEventListener('click', event => {
     category = 'All types';
     render();
     document.querySelector('#category').focus();
-  } else if (command === 'restore-budget') {
-    budget = 60;
-    openPanel('ring', previousPanel);
+  } else if (command === 'show-matches' || command === 'show-filters') {
+    const heading = page.querySelector(command === 'show-matches' ? '#match-count' : '#filters-title');
+    heading.scrollIntoView();
+    heading.focus({ preventScroll: true });
+  } else if (command === 'reset-filters') {
+    tradeSlot = button.dataset.slot || tradeSlot;
+    searches[tradeSlot] = defaultSearch(tradeSlot, searches[tradeSlot].watch);
+    view = 'trade';
+    refresh(market[tradeSlot].slot + ' filters reset');
+    window.scrollTo(0,0);
   } else if (command === 'sync') {
     synced = changesLog.length;
     refreshed = true;
@@ -776,10 +1056,11 @@ document.addEventListener('click', event => {
     refresh('Last local change undone');
   } else if (command === 'reset') {
     changesLog = [];
-    synced = selected = 0;
-    unread = watching = true;
+    synced = 0;
+    unread = true;
     refreshed = false;
-    budget = 60;
+    searches = defaultSearches();
+    tradeSlot = 'ring';
     view = 'plan';
     category = 'All types';
     refresh('Sample plan reset');
@@ -791,29 +1072,53 @@ dialog.addEventListener('click', event => {
   if (event.target === dialog && event.clientX < dialog.getBoundingClientRect().left) dialog.close();
 });
 dialog.addEventListener('close', () => {
-  const trigger = page.querySelector('.feature [data-panel="ring"]');
-  if (!trigger || dialog.open) return;
-  const focused = document.activeElement === trigger;
-  page.querySelector('.feature').outerHTML = recommendation('ring');
-  if (focused) page.querySelector('.feature [data-panel="ring"]').focus({ preventScroll: true });
+  if (dialog.open) return;
+  dialog.replaceChildren();
+  if (view === 'trade' && !has(tradeSlot)) updateResults();
 });
 document.addEventListener('change', event => {
   const input = event.target;
   if (input.id === 'category') {
     category = input.value;
     document.querySelector('#rows').innerHTML = queueRows();
-  } else if (input.id === 'watch') {
-    watching = input.checked;
-  } else if (input.name === 'ring') {
-    selected = Number(input.value);
-    document.querySelector('#matches').innerHTML = matches();
-    dialog.querySelector(':checked[name=ring]').focus({ preventScroll: true });
+  } else if (input.id === 'trade-slot') {
+    tradeSlot = input.value;
+    render();
+    page.querySelector('#trade-slot').focus({ preventScroll: true });
+  } else if (input.dataset.watch) {
+    searches[input.dataset.watch].watch = input.checked;
+    for (const box of document.querySelectorAll('[data-watch="' + input.dataset.watch + '"]')) box.checked = input.checked;
+    updateBell();
+  } else if (input.type === 'radio') {
+    const container = input.closest('.results');
+    const id = container.dataset.slot;
+    searches[id].selected = input.value;
+    container.innerHTML = matches(id, matching(id), dialog.open ? 'panel' : 'page');
+    container.querySelector(':checked').focus({ preventScroll: true });
   }
 });
 document.addEventListener('input', event => {
-  if (event.target.id !== 'budget') return;
-  budget = Math.max(0, Number(event.target.value));
-  document.querySelector('#matches').innerHTML = matches();
+  const input = event.target;
+  const key = input.dataset.filter;
+  if (!key) return;
+  const search = searches[tradeSlot];
+  if (input.type === 'checkbox') search[key] = input.checked;
+  else {
+    const floor = Number(input.min);
+    const empty = key === 'budget' ? Infinity : floor;
+    search[key] = input.value === '' ? empty : Math.max(floor, input.valueAsNumber);
+    if (input.type === 'range') input.nextElementSibling.textContent = search[key].toFixed(1);
+  }
+  updateResults();
+});
+// Allow typing multi-digit values before restoring a required minimum.
+page.addEventListener('focusout', event => {
+  const input = event.target;
+  if (input.type !== 'number' || !input.dataset.filter) return;
+  if (!input.validity.valid || (!input.value && Number(input.min))) {
+    const applied = searches[tradeSlot][input.dataset.filter];
+    input.value = applied === Infinity ? '' : applied;
+  }
 });
 render();
 </script>
