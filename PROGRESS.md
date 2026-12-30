@@ -6,13 +6,13 @@ POE2Planner is a local-first desktop planner for Path of Exile 2. It aims to hel
 
 ## Current status
 
-**[PR #13](https://github.com/kuaerroldee/poe2-planner/pull/13) merged into `main` at `bdad083`.** The approved redesign is an interactive, offline proposal. We switched back to `main`, fast-forwarded to `origin/main`, verified it contained the reviewed head `1cea47d`, and deleted `design/planner-redesign` locally and on GitHub. The working tree was clean after cleanup. The remaining `no-mistakes/design/planner-redesign` reference belongs to the local validation tool.
+**[PR #13](https://github.com/kuaerroldee/poe2-planner/pull/13) merged into `main` at `bdad083`.** The approved redesign is documented as an interactive, offline prototype. We switched back to `main`, fast-forwarded to `origin/main`, verified it contained the reviewed head `1cea47d`, and deleted `design/planner-redesign` locally and on GitHub. The working tree was clean after cleanup. The remaining `no-mistakes/design/planner-redesign` reference belongs to the local validation tool.
 
 **The Electron app** imports Path of Building 2 (PoB2) Snapshots, stores profiles and history in SQLite, compares a character with a Target Build, and groups and ranks upgrades using Milestone Bundles. Issues #1 and #2 are closed. The renderer still shows five vital stats and an expandable Upgrade Queue. Real prices, trade searches, purchase tracking and live watches remain open work.
 
 **The redesign** shows the next safe upgrade, why it matters and what it costs. Open [the prototype](docs/poe2-build-planner-redesign.html) locally with the adjacent `docs/redesign/` directory in place. Append `#trade` to jump to the [Trade editor](docs/poe2-build-planner-redesign.html#trade). It needs no server or credentials. The character, prices, gains, purchases, alerts and sync are simulated. Reloading resets the sample. `npm start` launches the Electron app.
 
-The [product scope](docs/poe2-build-planner-design.md) and [original prototype](docs/poe2-build-planner-visual.html) remain intact. The [redesign plan](docs/poe2-build-planner-redesign.md), [product principles](PRODUCT.md), [visual guide](DESIGN.md) and [asset sources](docs/redesign/README.md) describe the proposal.
+The [product scope](docs/poe2-build-planner-design.md) and [original prototype](docs/poe2-build-planner-visual.html) remain intact. The [redesign plan](docs/poe2-build-planner-redesign.md), [product principles](PRODUCT.md), [visual guide](DESIGN.md) and [asset sources](docs/redesign/README.md) describe the approved redesign.
 
 > Update this file after each feature, fix or design decision. Record what changed, why, what was verified and what remains open so work can resume without the chat.
 

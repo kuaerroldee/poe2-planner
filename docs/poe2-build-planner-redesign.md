@@ -1,10 +1,10 @@
-# PoE 2 Planner redesign proposal
+# PoE 2 Planner redesign
 
 [Try the new plan](poe2-build-planner-redesign.html) · [Edit trade filters](poe2-build-planner-redesign.html#trade) · [Compare the original](poe2-build-planner-visual.html) · [Read the product scope](poe2-build-planner-design.md)
 
 **Lead with the next safe upgrade, why it matters, and what it costs.** In the sample, replacing Ring 2 starts at **28 ex**. The cheapest match brings fire resistance from 64% to the 75% cap and Strength from 112 to 128, above the required 114. A player can decide whether to shop before opening a listing.
 
-Open the HTML file locally with the adjacent `redesign/` folder in place. It runs offline using one sample character and illustrative prices, gains and alerts. **Reset** restores the initial plan. The proposal leaves the app, original prototype and locked scope intact.
+Open the HTML file locally with the adjacent `redesign/` folder in place. It runs offline using one sample character and illustrative prices, gains and alerts. **Reset** restores the initial plan. This is the approved UI and product spec for upcoming implementation work. The current app and original prototype remain unchanged until those issues land.
 
 Use the [in-game and trade icons](redesign/README.md) throughout the plan. Match gear by base type, so Viper Band shows the Ruby Ring and Dusk Loop shows the Prismatic Ring. For a live listing, prefer its supplied icon to preserve unique and alternate artwork. If the icon is unknown, keep the item name visible and omit the image.
 
@@ -39,7 +39,7 @@ The price comparison uses the tied runner-up when a priority stat breaks a tie. 
 
 **Reset filters** restores the selected slot and preserves its watch setting. **Reset** in the footer starts the whole preview over.
 
-## Scope changes I recommend
+## Approved scope changes
 
 1. **Replace the always-visible dashboard in Q14.** Remove the permanent vitals strip, expanded milestone checklist, repeated watch counts and default-open listings. Keep the information in the views above. Move preset actions into Guide and optional connections into Settings. Let a player see a plan before asking about Live Search or Discord.
 2. **Split collection from equipping for Q11.** A bought bundle piece goes into a collected list. Only a complete, eligible swap changes projected character stats. For the Immortal defensive swap, the amulet is equipped. The missing armour (245 ex) and jewel (58 ex) cost **303 ex** together. Show the six-node respec separately in gold. The sample checks fire resistance and Strength first, then projects 182 Spirit with the armour against the 160 minimum.

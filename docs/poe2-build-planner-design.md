@@ -129,6 +129,8 @@ Option A is **best on every axis; it costs nothing here**. Option B lost on **te
 
 ### 10. Post-purchase refresh loop: optimistic local equip + Snapshot reconciliation (Q11)
 
+> **Updated by approved redesign:** For **Milestone Bundles**, collection is separated from equipping until all pieces and prerequisites are ready. See [docs/poe2-build-planner-redesign.md](poe2-build-planner-redesign.md).
+
 **Decision:** Allow clicking **Mark Bought** on any trade listing (or pasting an in-game `Ctrl+C` item block) to immediately apply the item to local character state, recomputing cross-slot resistance, attribute, and Spirit deficits plus remaining Trade2 filters in real time. Display a clear **Unverified local changes — Sync PoB2** indicator until the next PoB2 **Snapshot** import reconciles and replaces local optimistic edits cleanly.
 
 | Option | User experience | Technical correctness | Risk | Cost |
@@ -213,7 +215,7 @@ Option A is **best on every axis; it costs nothing here**. Option B lost on **us
 ## Routine choices
 
 - **Live alert delivery channels (Q9):** Deliver live trade alerts through both **(A) the in-dashboard live alert feed + audio chime** (with one-click Open on Trade2 and Copy Whisper) and **(B) a Discord webhook** sending rich embeds (item mods, normalized price, DPS/EHP delta, and direct Trade2 link) so alerts reach the player while gaming fullscreen or away from the app window.
-- **Dashboard workspace layout & visual craft (Q14 + visual feedback v2):** Use a calm, modern dark-slate **queue-first command center** guided by Impeccable and Taste UX principles—avoiding stacked header bars, badge soup, and nested card clutter. Structure the screen into: (1) a compact top bar (profile/league switcher, Sync PoB2, Setup Wizard, Guide Preset export/import, and Alerts drawer toggle with unread count); (2) a deficit-focused 5-vital strip (DPS, EHP, Resistances, Attributes, Spirit) plus an unobtrusive "Unverified local changes — Sync PoB2" pill when optimistic edits exist; (3) a sleek Milestone Bundle bar; (4) the prioritized unified Upgrade Queue where each row shows only essential decision info at rest and expands inline with tabbed progressive disclosure (**Best Acceptable Listings** vs **Tune Filters & Watch**); and (5) a responsive collapsible right **Live Alerts** drawer.
+- **Dashboard workspace layout & visual craft (Q14 + visual feedback v2; superseded by [docs/poe2-build-planner-redesign.md](poe2-build-planner-redesign.md) and [DESIGN.md](../DESIGN.md)):** Use a calm, modern dark-slate **queue-first command center** guided by Impeccable and Taste UX principles—avoiding stacked header bars, badge soup, and nested card clutter. Structure the screen into: (1) a compact top bar (profile/league switcher, Sync PoB2, Setup Wizard, Guide Preset export/import, and Alerts drawer toggle with unread count); (2) a deficit-focused 5-vital strip (DPS, EHP, Resistances, Attributes, Spirit) plus an unobtrusive "Unverified local changes — Sync PoB2" pill when optimistic edits exist; (3) a sleek Milestone Bundle bar; (4) the prioritized unified Upgrade Queue where each row shows only essential decision info at rest and expands inline with tabbed progressive disclosure (**Best Acceptable Listings** vs **Tune Filters & Watch**); and (5) a responsive collapsible right **Live Alerts** drawer.
 
 ## Architecture & Implementation Blueprint
 
