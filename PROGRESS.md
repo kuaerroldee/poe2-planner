@@ -1,6 +1,6 @@
 # POE2Planner progress
 
-Updated 2026-12-30 13:55 UTC (21:55 PHT)
+Updated 2026-12-30 14:05 UTC (22:05 PHT)
 
 POE2Planner is a local-first desktop planner for Path of Exile 2. It aims to help a player follow a guide, keep build requirements intact and choose the best upgrade for their budget. The project is complete when GitHub issues #1–#9 have been implemented, validated and merged into `main`.
 
@@ -20,7 +20,7 @@ The [product scope](docs/poe2-build-planner-design.md) and [original prototype](
 
 **Recommended next task — [#4, pricing and Acceptable Items](https://github.com/kuaerroldee/poe2-planner/issues/4).** It is unblocked and opens the way to #5–#8. No follow-up ticket was started. The Target Build and queue work mentioned as a future step in the proposal landed in [PR #12](https://github.com/kuaerroldee/poe2-planner/pull/12) at `a359853`. Start from the current `main` on a fresh feature branch.
 
-1. **Reconcile two differences in scope.** Issue #4 and the original Q14 dashboard specify inline listing and filter tabs. The prototype opens a listing drawer with **Edit search filters** leading to **Trade**. Issue #5 and Q11 describe immediate equip on purchase. The prototype defers equipping linked pieces until the whole swap is safe. The tickets still need to reflect how these cases will work in Electron.
+1. **Aligned #4 and #5 with the redesign.** Issues [#4](https://github.com/kuaerroldee/poe2-planner/issues/4) (listing slide-over drawer + **Trade** editor, keeping `matching()` separate from `orderedMatches()`) and [#5](https://github.com/kuaerroldee/poe2-planner/issues/5) (collect-then-apply for **Milestone Bundles**, passive respec gold separate from item currency, **Undo last** alongside **Revert** and **Sync PoB2**) have been updated on GitHub to match [PR #13](https://github.com/kuaerroldee/poe2-planner/pull/13). [AGENTS.md](AGENTS.md) now points implementation and review sessions to [the redesign plan](docs/poe2-build-planner-redesign.md) and [interactive prototype](docs/poe2-build-planner-redesign.html).
 2. **Keep upgrade order and listing order separate.** Start with `buildUpgradePlan` in [plan.ts](src/core/pob/diff/plan.ts) and [UpgradeQueueView.tsx](src/renderer/UpgradeQueueView.tsx). Preserve requirement fixes and milestone locks when adding damage and effective HP gains per unit of currency. Within a slot, apply hard requirements before ranking offers. Use the cheapest eligible offer for plan and alert prices. Omit unavailable prices and flag unknown requirements.
 3. **Agree on interfaces and test cases before coding.** Issue #4 needs cached Trade2 metadata and poe.ninja rates, shared rate limiting and 429 backoff, currency normalization, socket credit, weighted queries, persistent per-slot filters and tests using mocked responses. The [worked examples](#verification-and-examples-to-repeat) cover the intended interactions. The prototype stores settings only in memory.
 
