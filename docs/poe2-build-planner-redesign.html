@@ -239,6 +239,19 @@ dialog p + p, details p { margin-top: 12px }
 .preference .filter { width: min(74%, 228px) }
 .preference select { width: 100%; min-width: 0; text-overflow: ellipsis }
 .preference select:hover, .slot-picker select:hover { border-color: #686d78 }
+.priorities { margin: 0 0 6px; padding-left: 22px }
+.priorities li { padding: 1px 0 1px 5px; border-bottom: 1px solid var(--line) }
+.priorities li::marker { font-size: .95rem }
+.priority-row { display: flex; align-items: center; min-height: 42px }
+.priority-row > span { flex: 1 }
+.priority-row .icon-btn { flex: none; scroll-margin-top: 58px }
+.priority-row .icon-btn:disabled { visibility: hidden }
+.priority-row .icon { width: 16px }
+.add-priority { display: inline-flex; margin: 2px 0 9px -7px; color: var(--gold) }
+.add-priority select { width: 146px; padding-left: 30px; min-height: 36px; font-weight: 500 }
+.add-priority option { color: var(--ink) }
+.priority-values { display: block; margin-bottom: 3px; font-weight: 500 }
+.priority-values .muted { font-weight: 400 }
 .order-note { color: var(--body); text-wrap: pretty; margin: 0 0 4px }
 .order-note:empty { display: none }
 .order-note strong { color: var(--ink); white-space: nowrap }
@@ -294,8 +307,9 @@ dialog p + p, details p { margin-top: 12px }
   .jump .icon { width: 15px }
   .trade .offers .trade-head { position: static }
   .editor:not(.scoring) .order-note:not(:empty) { display: block }
-  .editor:not(.scoring) .order-note:not(:empty) + #preference-help,
+  .editor:not(.scoring, .multiple) .order-note:not(:empty) + #preference-help,
   .editor:not(.scoring) + .offers .order-note { display: none }
+  .editor.multiple .order-note:not(:empty) { margin-block: 6px 10px }
   .slot-picker select { min-width: 0 }
   .scoring .mod-row { grid-template-columns: minmax(0,1fr) 67px 29% }
   .offers { border-top: 1px solid var(--line); padding-top: 14px }
@@ -423,6 +437,8 @@ const paths = {
   next: 'm9 5 7 7-7 7',
   back: 'm11 5-7 7 7 7M4 12h16',
   down: 'm6 9 6 6 6-6',
+  up: 'm6 15 6-6 6 6',
+  plus: 'M5 12h14M12 5v14',
   sync: 'M20 11a8 8 0 0 0-14-4L4 9m0-5v5h5M4 13a8 8 0 0 0 14 4l2-2m0 5v-5h-5',
   filter: 'M3 7h9m4 0h5M3 17h4m4 0h10M16 7a2 2 0 1 0-4 0 2 2 0 1 0 4 0M11 17a2 2 0 1 0-4 0 2 2 0 1 0 4 0',
   lock: 'M5 10h14v11H5zM8 10V7a4 4 0 0 1 8 0v3M12 15v2',
@@ -576,7 +592,7 @@ let unread = true, refreshed = false, tradeSlot = 'ring';
 const has = id => changesLog.some(change => change.id === id);
 function defaultSearch(id, watch = market[id].watch) {
   const { budget, mods } = market[id];
-  const search = { budget, first: 'price', score: 0, level: 0, sockets: 0, inPerson: false, watch };
+  const search = { budget, first: 'price', priorities: [], score: 0, level: 0, sockets: 0, inPerson: false, watch };
   for (const [key, [, floor, weight]] of Object.entries(mods)) {
     search['min-' + key] = floor;
     search['weight-' + key] = weight;
@@ -601,12 +617,28 @@ function matching(id) {
     return { ...item, score: Number(total.toFixed(2)) };
   }).filter(item => item.score >= search.score);
 }
+function preferredStats(id) {
+  const { first, priorities } = searches[id];
+  if (first === 'priorities') return priorities;
+  return first in market[id].mods ? [first] : [];
+}
+function coverage(item, keys) {
+  return keys.filter(key => item.mods[key] > 0).length;
+}
 function orderedMatches(id) {
-  const { first } = searches[id];
   const results = matching(id);
-  if (first === 'price') return results;
-  const value = item => first === 'score' ? item.score : item.mods[first] || 0;
-  return results.sort((a, b) => value(b) - value(a) || a.cost - b.cost);
+  if (searches[id].first === 'score') return results.sort((a, b) => b.score - a.score || a.cost - b.cost);
+  const keys = preferredStats(id);
+  if (!keys.length) return results;
+  return results.sort((a, b) => {
+    const count = coverage(b, keys) - coverage(a, keys);
+    if (count) return count;
+    for (const key of keys) {
+      const difference = (b.mods[key] || 0) - (a.mods[key] || 0);
+      if (difference) return difference;
+    }
+    return a.cost - b.cost;
+  });
 }
 function selectedListing(id, results = orderedMatches(id)) {
   return results.find(item => item.name === searches[id].selected) || results[0];
@@ -810,7 +842,7 @@ function watchOption(id) {
     <input type="checkbox" data-watch="${id}" ${searches[id].watch ? 'checked' : ''}></label>`;
 }
 function orderPicker(id) {
-  const options = [['price', 'Lowest price']];
+  const options = [['price', 'Lowest price'], ['priorities', 'Multiple stats']];
   for (const [key, [label]] of Object.entries(market[id].mods)) {
     const stat = label.replace(' %', '');
     const name = label.endsWith('%') || key === 'physical'
@@ -828,9 +860,69 @@ function orderPicker(id) {
   </label>`;
 }
 function orderHelp(id) {
-  if (searches[id].first !== 'score') return 'Choose a stat to see higher values first. Set a minimum to exclude lower values.';
+  const { first, priorities } = searches[id];
+  if (first === 'price') return 'Choose Multiple stats to set a priority order. Use minimums for stats you need.';
+  if (first === 'priorities') {
+    if (priorities.length < 2) return 'Add the stats you want together. Set a minimum to require a stat.';
+    return 'Items with more of your stats come first. To break ties, we compare rolls from the top down, then price.';
+  }
+  if (first !== 'score') return 'Add a priority to prefer items with both stats. Set a minimum to require a stat.';
   const example = { ring: '10 Life', dagger: '10% attack speed', armour: '10 Spirit', jewel: '10% crit chance' };
   return `At a weight of 2, ${example[id]} adds 20 points. Higher scores come first. The minimum score only applies here.`;
+}
+const statName = (id, key) => market[id].mods[key][0].replace(' %', '');
+function priorityControls(id) {
+  const multiple = searches[id].first === 'priorities';
+  const keys = preferredStats(id);
+  if (!multiple && !keys.length) return '';
+  const remaining = Object.keys(market[id].mods).filter(key => !keys.includes(key));
+  const list = multiple && keys.length ? `<ol class="priorities" aria-label="Stat priorities">
+    ${keys.map((key, index) => {
+      const label = statName(id, key);
+      const control = (command, glyph, title, disabled) => `<button class="icon-btn" data-priority="${command}"
+        aria-label="${title}" title="${title}" ${disabled ? 'disabled' : ''}>${icon(glyph)}</button>`;
+      return `<li><div class="priority-row" data-stat="${key}">
+        <span>${label}</span>
+        ${control('up', 'up', 'Move ' + label + ' up', index === 0)}
+        ${control('down', 'down', 'Move ' + label + ' down', index === keys.length - 1)}
+        ${control('remove', 'close', 'Remove ' + label)}
+      </div></li>`;
+    }).join('')}
+  </ol>` : '';
+  if (!remaining.length) return list;
+  return list + `<span class="filter line add-priority">${icon('plus')}
+    <select id="add-priority" aria-label="Add priority">
+      <option value="" selected disabled>Add priority</option>
+      ${remaining.map(key => `<option value="${key}">${statName(id, key)}</option>`).join('')}
+    </select>${icon('down')}</span>`;
+}
+function changeOrder(first) {
+  const search = searches[tradeSlot];
+  search.first = first;
+  delete search.selected;
+  page.querySelector('#show-first').value = first;
+  const editor = page.querySelector('.editor');
+  editor.classList.toggle('scoring', first === 'score');
+  editor.classList.toggle('multiple', first === 'priorities');
+  page.querySelector('#priority-controls').innerHTML = priorityControls(tradeSlot);
+  page.querySelector('#preference-help').textContent = orderHelp(tradeSlot);
+  updateResults();
+}
+function editPriority(button) {
+  const keys = searches[tradeSlot].priorities;
+  const index = keys.indexOf(button.closest('[data-stat]').dataset.stat);
+  const command = button.dataset.priority;
+  const [key] = keys.splice(index, 1);
+  const removed = command === 'remove';
+  const target = removed ? Math.min(index, keys.length - 1) : index + (command === 'up' ? -1 : 1);
+  if (!removed) keys.splice(target, 0, key);
+  changeOrder(keys.length ? 'priorities' : 'price');
+  const row = page.querySelectorAll('.priority-row')[target];
+  const focus = row?.querySelector(`[data-priority="${command}"]:enabled`) || row?.querySelector('button:enabled');
+  (focus || page.querySelector('#show-first')).focus();
+  document.querySelector('#status').textContent = keys.length
+    ? 'Priority order is ' + keys.map(key => statName(tradeSlot, key)).join(', ')
+    : 'Lowest price first';
 }
 function trade() {
   const id = tradeSlot;
@@ -848,13 +940,14 @@ function trade() {
   const results = orderedMatches(id);
   const note = orderNote(id, results);
   return `<div class="trade">
-    <section class="editor${search.first === 'score' ? ' scoring' : ''}" aria-label="${slot} search filters">
+    <section class="editor${search.first === 'score' ? ' scoring' : search.first === 'priorities' ? ' multiple' : ''}" aria-label="${slot} search filters">
       <div class="line spread trade-head">
         <h2 id="filters-title" tabindex="-1">Stat filters</h2>
         <button class="jump" data-do="show-matches"><span>${matchCount(results.length)}</span>${icon('down')}</button>
         <button class="text" data-do="reset-filters">Reset filters</button>
       </div>
       ${orderPicker(id)}
+      <div id="priority-controls">${priorityControls(id)}</div>
       <p class="order-note" role="status">${note}</p>
       <p class="muted" id="preference-help">${orderHelp(id)}</p>
       <div class="thresholds">
@@ -893,16 +986,34 @@ function formatMod(id, key, value) {
   const label = market[id].mods[key][0];
   return `${value}${label.endsWith('%') ? '%' : ''} ${label.replace(' %', '')}`;
 }
+function priorityNote(id, keys, results, cheapest) {
+  const [top, next] = results;
+  const count = coverage(top, keys);
+  if (!count) return 'None of these items have your preferred stats. Showing the lowest price first.';
+  const amount = count === keys.length
+    ? (count === 2 ? 'both stats' : 'all ' + count + ' stats')
+    : count + ' of your ' + keys.length + ' preferred stats';
+  if (!next) return `${top.name} has ${amount}.`;
+  const extra = top.cost - cheapest.cost;
+  const premium = `<strong>${extra} ex more</strong> than ${cheapest.name}`;
+  if (coverage(next, keys) < count) {
+    return `${top.name} has ${amount} ${extra ? 'for ' + premium : 'at the lowest price'}.`;
+  }
+  const deciding = keys.find(key => (top.mods[key] || 0) !== (next.mods[key] || 0));
+  if (!deciding) return 'Your preferred stats are tied. The lower price wins.';
+  return `${statName(id, deciding)} breaks the tie. ${top.name} ${extra ? 'costs ' + premium : 'also costs the least'}.`;
+}
 function orderNote(id, results) {
-  const { first } = searches[id];
-  if (first === 'price' || !results.length) return '';
+  const keys = preferredStats(id);
+  const score = searches[id].first === 'score';
+  if ((!score && !keys.length) || !results.length) return '';
   const top = results[0];
   const cheapest = results.reduce((best, item) => item.cost < best.cost ? item : best);
+  if (keys.length > 1) return priorityNote(id, keys, results, cheapest);
+  const [first] = keys;
   const extra = top.cost - cheapest.cost;
-  const score = first === 'score';
   if (!score && !top.mods[first]) {
-    const stat = market[id].mods[first][0].replace(' %', '');
-    return `No matching item has ${stat}. Showing the lowest price first.`;
+    return `No matching item has ${statName(id, first)}. Showing the lowest price first.`;
   }
   if (results.length === 1) return '';
   if (score && results.every(item => item.score === top.score)) return 'Scores are tied. Showing the lowest price first.';
@@ -916,10 +1027,15 @@ function orderNote(id, results) {
   return `Compared with ${cheapest.name}, ${top.name} gives you +${benefit} for <strong>${extra} ex more</strong>.`;
 }
 function listingMods(id, item) {
-  const { first } = searches[id];
+  const keys = preferredStats(id);
+  if (keys.length > 1) {
+    const chosen = keys.filter(key => item.mods[key]).map(key => formatMod(id, key, item.mods[key]));
+    const other = Object.keys(item.mods).filter(key => !keys.includes(key)).map(key => formatMod(id, key, item.mods[key]));
+    return `<span class="priority-values positive"><span class="muted">${chosen.length} of ${keys.length} priorities</span>${chosen.length ? ' · ' + chosen.join(' · ') : ''}</span>${other.join(' · ')}`;
+  }
   return Object.entries(item.mods).map(([key, value]) => {
     const text = formatMod(id, key, value);
-    return key === first ? `<b class="positive">${text}</b>` : text;
+    return key === keys[0] ? `<b class="positive">${text}</b>` : text;
   }).join(' · ');
 }
 function matches(id, results, context) {
@@ -1106,7 +1222,9 @@ document.addEventListener('click', event => {
   const button = event.target.closest('button');
   if (!button) return;
   const { view: target, trade: slot, panel, do: command } = button.dataset;
-  if (target || slot) {
+  if (button.dataset.priority) {
+    editPriority(button);
+  } else if (target || slot) {
     if (slot) tradeSlot = slot;
     view = target || 'trade';
     refresh(pageNames[view]);
@@ -1170,11 +1288,13 @@ document.addEventListener('change', event => {
     render();
     page.querySelector('#trade-slot').focus({ preventScroll: true });
   } else if (input.id === 'show-first') {
-    searches[tradeSlot].first = input.value;
-    delete searches[tradeSlot].selected;
-    page.querySelector('.editor').classList.toggle('scoring', input.value === 'score');
-    page.querySelector('#preference-help').textContent = orderHelp(tradeSlot);
-    updateResults();
+    const search = searches[tradeSlot];
+    if (input.value === 'priorities' && !search.priorities.length) search.priorities = preferredStats(tradeSlot);
+    changeOrder(input.value);
+  } else if (input.id === 'add-priority') {
+    searches[tradeSlot].priorities = [...preferredStats(tradeSlot), input.value];
+    changeOrder('priorities');
+    (page.querySelector('#add-priority') || page.querySelector('.priorities li:last-child button')).focus();
   } else if (input.dataset.watch) {
     searches[input.dataset.watch].watch = input.checked;
     for (const box of document.querySelectorAll('[data-watch="' + input.dataset.watch + '"]')) box.checked = input.checked;
