@@ -29,7 +29,9 @@ The trade-off is one extra click for full stats or a live feed. Keep a blocker t
 - **Prioritize stats** opens a draggable list with two sample stats. If you already picked a stat in the dropdown, it starts first. Drag by the six-dot grip or use the arrow buttons. Drop to update the listings, or press **Esc** or release outside the list to cancel. Use **Add priority** to include another stat and × to remove one.
 - **Set points per stat** lets you choose how much each stat contributes. At 0.5 points per Life, 10 Life adds 5 points. The example updates as you move a slider. Items with the most points come first. **Minimum points** excludes lower totals only while the box is ticked.
 
-With **Prioritize stats**, items matching more of your priorities come first. Ties go to the highest roll on your first priority, then the next, then the lowest price. Each listing shows how many priorities it meets. When a stat breaks a tie, the price comparison uses the tied runner-up. Otherwise it uses the cheapest match.
+With **Prioritize stats**, items matching more of your priorities come first. Ties go to the highest roll on your first priority, then the next, then the lowest price. Each listing shows how many priorities it meets.
+
+The price comparison uses the tied runner-up when a priority stat breaks a tie. Otherwise — when the top listing leads on matched stats, or with a single stat or **Set points per stat** — it uses the cheapest match.
 
 **Minimum** sets the lowest acceptable value for a stat. Ring 2 always needs at least 11% fire resistance and 2 Strength. The body armour needs 30 Spirit. The plan and alerts use the cheapest item that meets every requirement.
 

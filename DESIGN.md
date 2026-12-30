@@ -121,7 +121,9 @@ Keep **Show first** for price or a single stat. Place **Prioritize stats** and *
 
 With **Prioritize stats**, keep the rank numbers fixed while the player drags a stat. Give each grip a 44px touch target and keep the arrow buttons available for keyboard and single-tap reordering. Highlight the moving row in brass. Reorder the listings on drop. Show how many priorities each listing matches and highlight the values in priority order.
 
-With **Set points per stat**, show the sliders, a live example and **Minimum points**. Use the price comparison described in [Trade search](docs/poe2-build-planner-redesign.md#trade-search). At 700px and below, stack results beneath the editor and show priority comparisons beside the list. Keep the match count visible while scrolling through filters and let players tap it to jump to results.
+With **Set points per stat**, show the sliders, a live example and **Minimum points**. Use the price comparison described in [Trade search](docs/poe2-build-planner-redesign.md#trade-search).
+
+At 700px and below, stack results beneath the editor, move single-stat and priority comparisons into the editor, and keep points comparisons above the results. Keep the match count visible while scrolling through filters and let players tap it to jump to results.
 
 ## Elevation & Depth
 
