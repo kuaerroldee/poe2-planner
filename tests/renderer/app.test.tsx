@@ -862,4 +862,98 @@ describe("App (Redesigned Upgrade plan + Trade editor)", () => {
       expect(updated).toEqual(["Life", "Energy Shield", "Fire resistance"]);
     });
   });
+
+  it("preserves optimistic filters across in-flight non-filter responses, failed profile creation, and rolls back failed saves to the last server-confirmed filter", async () => {
+    const user = userEvent.setup();
+    const now = new Date("2026-12-30T01:00:00.000Z");
+    const mock = createMockTradeClient(() => now);
+    const { ws } = createTestWorkspace(() => now, undefined, mock.client);
+    const profileId = (await ws.getWorkspaceState()).activeProfileId;
+
+    await ws.importSnapshot(
+      profileId,
+      createDiffSnapshotPob2Xml({ fireResist: 64, chaosResist: 50, str: 112, reqStr: 114 })
+    );
+    await ws.saveTargetBuild(profileId, {
+      rawInput: createTargetBuildPob2Xml(),
+      guideUrl: "",
+      guideNotes: ""
+    });
+    await ws.refreshMarketData(profileId, true);
+    await ws.searchSlotListings(profileId, "gear:Ring 1", true);
+
+    let resolveSearch!: () => void;
+    let resolveFirstSave!: () => void;
+    let rejectSecondSave!: (err: Error) => void;
+    let saveCalls = 0;
+
+    const wrappedApi = {
+      ...ws,
+      searchSlotListings: async (pid: string, key: string, force?: boolean) => {
+        const snapshot = await ws.searchSlotListings(pid, key, force);
+        return new Promise<Awaited<ReturnType<typeof ws.searchSlotListings>>>((resolve) => {
+          resolveSearch = () => resolve(snapshot);
+        });
+      },
+      saveSlotFilter: async (pid: string, filter: Parameters<typeof ws.saveSlotFilter>[1]) => {
+        saveCalls += 1;
+        if (saveCalls === 1) {
+          const confirmed = await ws.saveSlotFilter(pid, filter);
+          return new Promise<Awaited<ReturnType<typeof ws.saveSlotFilter>>>((resolve) => {
+            resolveFirstSave = () => resolve(confirmed);
+          });
+        }
+        return new Promise<Awaited<ReturnType<typeof ws.saveSlotFilter>>>((_resolve, reject) => {
+          rejectSecondSave = reject;
+        });
+      }
+    };
+
+    render(<App api={wrappedApi} now={() => now} />);
+    await user.click(await screen.findByRole("button", { name: "Trade" }));
+
+    // Start a search before editing filters so the search resolves with stale slotFilters.
+    await user.click(screen.getByRole("button", { name: "Search Trade2" }));
+    expect(await screen.findByRole("button", { name: "Searching…" })).toBeDisabled();
+    await vi.waitFor(() => {
+      expect(typeof resolveSearch).toBe("function");
+    });
+
+    // Edit 1 (Include In-Person -> true) and Edit 2 (Show first -> "es").
+    fireEvent.click(screen.getByLabelText("Include In-Person listings"));
+    fireEvent.change(screen.getByLabelText("Show first"), { target: { value: "es" } });
+
+    // Wait until saveSlotFilter #1 has written Edit 1 and parked resolveFirstSave.
+    await vi.waitFor(() => {
+      expect(typeof resolveFirstSave).toBe("function");
+    });
+
+    // Failed profile creation must not wipe the active profile's optimistic filter state or search state.
+    await user.click(screen.getByRole("button", { name: "New Profile" }));
+    const profileDialog = screen.getByRole("dialog", { name: "Create Profile" });
+    await user.click(within(profileDialog).getByRole("button", { name: "Create Profile" }));
+    expect(await within(profileDialog).findByRole("alert")).toHaveTextContent(/name/i);
+    await user.click(within(profileDialog).getByRole("button", { name: "Cancel" }));
+
+    // Stale search resolves and must keep both optimistic filter edits.
+    await act(async () => {
+      resolveSearch();
+      await Promise.resolve();
+    });
+    expect(screen.getByLabelText("Include In-Person listings")).toBeChecked();
+    expect(screen.getByLabelText("Show first")).toHaveValue("es");
+
+    // Edit 1 confirms on the server, then Edit 2 fails: rollback must keep Edit 1 (Include In-Person = true)
+    // and revert only Edit 2 (Show first = "price").
+    await act(async () => {
+      resolveFirstSave();
+      await Promise.resolve();
+    });
+    await act(async () => {
+      rejectSecondSave(new Error("Save failed"));
+      await Promise.resolve();
+    });
+    expect(screen.getByLabelText("Include In-Person listings")).toBeChecked();
+    expect(screen.getByLabelText("Show first")).toHaveValue("price");
+  });
 });

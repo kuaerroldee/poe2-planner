@@ -350,10 +350,6 @@ export class Trade2Client {
         continue;
       }
 
-      if (category === "Currency") {
-        currencyLoaded = true;
-      }
-
       const payload = asRecord(await response.json());
       if (!payload) continue;
 
@@ -383,6 +379,10 @@ export class Trade2Client {
 
       if (exaltedPerPrimary === null) {
         continue;
+      }
+
+      if (category === "Currency") {
+        currencyLoaded = true;
       }
 
       if (category === "Currency" && coreRates) {

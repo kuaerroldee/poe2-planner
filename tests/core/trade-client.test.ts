@@ -209,6 +209,42 @@ describe("Trade2Client", () => {
     expect(rates.ratesInExalted.chaos).toBe(3.5);
   });
 
+  it("throws instead of returning an empty snapshot when the Currency feed lacks an Exalted factor or is malformed", async () => {
+    const missingExaltedClient = new Trade2Client({
+      fetchFn: vi.fn(async (input: string | URL | Request) => {
+        const url = String(input);
+        if (url.includes("type=Currency")) {
+          return jsonResponse({
+            core: { primary: "divine", rates: { divine: 1, chaos: 24 } },
+            lines: [{ id: "divine", primaryValue: 1 }],
+            items: [{ id: "divine", name: "Divine Orb" }]
+          });
+        }
+        return jsonResponse({}, 404);
+      }),
+      rateLimiter: new TradeRateLimiter({ clock: () => 0, sleep: async () => undefined }),
+      clock: () => new Date("2026-12-30T12:00:00.000Z")
+    });
+    await expect(missingExaltedClient.syncEconomyRates("Dawn of the Hunt")).rejects.toThrow(
+      /no currency feed/i
+    );
+
+    const malformedClient = new Trade2Client({
+      fetchFn: vi.fn(async (input: string | URL | Request) => {
+        const url = String(input);
+        if (url.includes("type=Currency")) {
+          return jsonResponse(null);
+        }
+        return jsonResponse({}, 404);
+      }),
+      rateLimiter: new TradeRateLimiter({ clock: () => 0, sleep: async () => undefined }),
+      clock: () => new Date("2026-12-30T12:00:00.000Z")
+    });
+    await expect(malformedClient.syncEconomyRates("Dawn of the Hunt")).rejects.toThrow(
+      /no currency feed/i
+    );
+  });
+
   it("keeps economy refreshes isolated from an active Trade2 penalty window", async () => {
     const tradeSleeps: number[] = [];
     const economySleeps: number[] = [];

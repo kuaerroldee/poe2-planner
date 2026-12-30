@@ -91,6 +91,7 @@ export class TradeRateLimiter {
   private readonly maxBackoffMs: number;
   private readonly maxRetries: number;
   private readonly bucketsByKey = new Map<string, TrackedBucket[]>();
+  private readonly globalPenaltiesByRule = new Map<string, number>();
   private queue: Promise<void> = Promise.resolve();
 
   constructor(options: TradeRateLimiterOptions = {}) {
@@ -106,13 +107,13 @@ export class TradeRateLimiter {
   async schedule(scope: string, task: () => Promise<Response>): Promise<Response> {
     const run = async (): Promise<Response> => {
       for (let attempt = 0; ; attempt += 1) {
-        const waitMs = this.computeRequiredWaitMs();
+        const waitMs = this.computeRequiredWaitMs(scope);
         if (waitMs > 0) {
           await this.sleep(waitMs);
         }
 
         const response = await task();
-        this.recordHeaders(response.headers);
+        this.recordHeaders(scope, response.headers);
 
         if (response.status !== 429) {
           return response;
@@ -143,11 +144,18 @@ export class TradeRateLimiter {
     return resultPromise;
   }
 
-  private computeRequiredWaitMs(): number {
+  private computeRequiredWaitMs(scope: string): number {
     const nowMs = this.clock();
     let maxWaitMs = 0;
 
-    for (const buckets of this.bucketsByKey.values()) {
+    for (const blockedUntilMs of this.globalPenaltiesByRule.values()) {
+      if (blockedUntilMs > nowMs) {
+        maxWaitMs = Math.max(maxWaitMs, blockedUntilMs - nowMs);
+      }
+    }
+
+    for (const [key, buckets] of this.bucketsByKey) {
+      if (!key.startsWith(`${scope}:`)) continue;
       for (const bucket of buckets) {
         if (bucket.blockedUntilMs > nowMs) {
           maxWaitMs = Math.max(maxWaitMs, bucket.blockedUntilMs - nowMs);
@@ -166,14 +174,23 @@ export class TradeRateLimiter {
     return maxWaitMs;
   }
 
-  private recordHeaders(headers: Headers): void {
+  private recordHeaders(scope: string, headers: Headers): void {
     const nowMs = this.clock();
     for (const ruleName of ["Ip", "Account"] as const) {
       const policy = parseRateLimitPolicy(headers.get(`X-Rate-Limit-${ruleName}`));
       const state = parseRateLimitState(headers.get(`X-Rate-Limit-${ruleName}-State`));
+      for (const stateEntry of state) {
+        if (stateEntry.activePenaltySeconds > 0) {
+          const priorPenalty = this.globalPenaltiesByRule.get(ruleName) ?? 0;
+          this.globalPenaltiesByRule.set(
+            ruleName,
+            Math.max(priorPenalty, nowMs + stateEntry.activePenaltySeconds * 1000)
+          );
+        }
+      }
       if (policy.length === 0) continue;
 
-      const key = ruleName;
+      const key = `${scope}:${ruleName}`;
       const existing = this.bucketsByKey.get(key) ?? [];
       const nextBuckets: TrackedBucket[] = policy.map((rule, idx) => {
         const periodMs = rule.periodSeconds * 1000;
@@ -185,9 +202,6 @@ export class TradeRateLimiter {
             : [];
 
         let blockedUntilMs = prior ? prior.blockedUntilMs : 0;
-        if (stateEntry && stateEntry.activePenaltySeconds > 0) {
-          blockedUntilMs = Math.max(blockedUntilMs, nowMs + stateEntry.activePenaltySeconds * 1000);
-        }
 
         const hits = [...priorHits];
         if (stateEntry && stateEntry.currentHits >= rule.maxHits) {

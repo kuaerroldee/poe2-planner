@@ -101,6 +101,41 @@ describe("TradeRateLimiter", () => {
     expect(fake.nowMs).toBe(1_009_000);
   });
 
+  it("isolates per-endpoint hit-window policies so differing scopes neither overwrite hit tracking nor block unrelated endpoints without a penalty", async () => {
+    const fake = makeFakeClock();
+    const limiter = new TradeRateLimiter({
+      clock: fake.clock,
+      sleep: fake.sleep,
+      random: () => 0
+    });
+
+    await limiter.schedule("search", async () => {
+      return new Response("{}", {
+        status: 200,
+        headers: headers({
+          "X-Rate-Limit-Ip": "5:10:60",
+          "X-Rate-Limit-Ip-State": "4:10:0"
+        })
+      });
+    });
+
+    await limiter.schedule("fetch", async () => {
+      return new Response("{}", {
+        status: 200,
+        headers: headers({
+          "X-Rate-Limit-Ip": "12:4:10",
+          "X-Rate-Limit-Ip-State": "12:4:0"
+        })
+      });
+    });
+
+    await limiter.schedule("search", async () => new Response("{}", { status: 200 }));
+    expect(fake.sleeps).toEqual([]);
+
+    await limiter.schedule("search", async () => new Response("{}", { status: 200 }));
+    expect(fake.sleeps).toEqual([10_000]);
+  });
+
   it("honors active server penalty seconds in -State headers across concurrent calls", async () => {
     const fake = makeFakeClock();
     const limiter = new TradeRateLimiter({
