@@ -117,7 +117,9 @@ Use Source Serif 4 for the wordmark, headings and featured item. Inter carries c
 
 Center comparisons within 90% of the window (1016px maximum). At 1050px and below, tighten gaps and widen the column to 92%. At 830px, move the price and action below the stats. At 700px, give navigation its own line and stack each row’s price above its gain or lock state.
 
-Lead Trade with **Show first** and stat minimums. In **Multiple stats**, use a numbered list with move and remove controls. Show how many priorities each listing matches, highlight the values in priority order and explain the price difference from the cheapest match. Reveal weights and the score threshold only in **Custom score (advanced)**. At 700px and below, move the comparison beside the preference and stack results beneath the editor. Keep the match count visible while scrolling through filters and let players tap it to jump to results.
+Lead Trade with **Show first** and stat minimums. In **Multiple stats**, keep the rank numbers fixed while the player drags a stat. Give each grip a 44px touch target and keep the arrow buttons available for keyboard and single-tap reordering. Highlight the moving row in brass. Reorder the listings on drop.
+
+Show how many priorities each listing matches, highlight the values in priority order and explain the price difference from the cheapest match. Reveal weights and the score threshold only in **Custom score (advanced)**. At 700px and below, move the comparison beside the preference and stack results beneath the editor. Keep the match count visible while scrolling through filters and let players tap it to jump to results.
 
 ## Elevation & Depth
 

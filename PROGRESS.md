@@ -1,5 +1,5 @@
 # Project Progress
-Last updated: 2026-12-30 09:33 UTC (2026-12-30 17:33 PHT)
+Last updated: 2026-12-30 10:02 UTC (2026-12-30 18:02 PHT)
 
 ## Goal
 
@@ -22,6 +22,8 @@ The redesign proposal starts from `main` at `a11e096`. The player’s priority i
 The offline prototype now bundles [12 game and trade icons](docs/redesign/README.md). Match the image to the base item, passive or material being discussed. Verified image loading and each recommendation state offline at all five widths.
 
 The [Trade view](docs/poe2-build-planner-redesign.html#trade) and **Edit search filters** in each listing panel support per-slot minimums, budget and listing options. **Show first → Multiple stats** ranks eligible offers by the number of preferred stats, then by rolls in the player's chosen order, then by price. The plan and alerts keep the cheapest eligible price. **Custom score (advanced)** retains the original weights and score threshold. Offline Chromium checks at five widths covered keyboard and touch reordering, slot changes, plan and alert pricing, filtered purchases, watch settings, empty results, independent resets, alternate milestone items, undo and sync.
+
+Trade priorities now support drag and drop with a mouse or touch grip. The arrow buttons remain available. Offline Chromium checks covered reordering across seven rows, scrolling near the window edge, cancelled drags, reduced motion and touch emulation.
 
 Issue `#1` is merged and closed on `main` (PR `#10`, commit `744ef74`). Issue `#2` is implemented, two-axis code-reviewed, fixed, and verified (typecheck, 5 test files / 43 tests, production build) on branch `feat/2-target-build-milestone-queue`, pushed to `origin` and ready to be gated into a PR with `/no-mistakes` locally on T3.
 

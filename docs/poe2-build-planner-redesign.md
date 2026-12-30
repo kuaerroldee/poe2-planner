@@ -27,7 +27,8 @@ The trade-off is one extra click for full stats or a live feed. Keep a blocker t
 Each slot keeps its own settings while the preview is open.
 
 - **Show first** defaults to **Lowest price**. Pick a stat such as **Most Energy Shield** to move the highest rolls to the top. All qualifying items stay visible.
-- **Show first → Multiple stats** lets you choose several stats with **Add priority**. You can also start with one stat and add another directly. Use the arrows to change their order or the × to remove one. Items with more of the preferred stats come first. When counts tie, compare the highest roll on the first priority, then the next priority, and finally the lowest price. Each listing shows how many priorities it meets.
+- **Show first → Multiple stats** lets you choose several stats with **Add priority**. Drag a stat by its six-dot grip or use the up and down buttons. The list previews the new order as you drag. Drop to update the listings, or press **Esc** or release outside the list to cancel. Use × to remove a stat.
+- Items with more of the preferred stats come first. When counts tie, compare the highest roll on the first priority, then the next priority, and finally the lowest price. Each listing shows how many priorities it meets.
 - **Minimum** sets the lowest acceptable value for a stat. Ring 2 always needs at least 11% fire resistance and 2 Strength. The body armour needs 30 Spirit. The plan and alerts use the cheapest item that meets every requirement.
 - **Show first → Custom score (advanced)** lets experienced players assign exact weights. Each weight controls how many points one unit of that stat adds. For example, 10 Life at a weight of 2 adds 20 points. The highest total appears first. **Minimum score** excludes lower totals. Switching to a price or stat preference pauses scoring and remembers the settings for later.
 
@@ -50,7 +51,7 @@ Each slot keeps its own settings while the preview is open.
 ## Review the example
 
 - Open **View listings → Edit search filters** and choose **Show first → Most Energy Shield**. Dusk Loop moves above Viper Band. Its 54 extra Energy Shield costs 10 ex more. The plan still starts at 28 ex.
-- Choose **Add priority → Strength**. Dusk Loop has both stats. Viper Band has more Strength but lacks Energy Shield. Remove Strength and add Life. Each ring now matches one priority. Move Life above Energy Shield to see Viper Band take the lead.
+- Choose **Add priority → Strength**. Dusk Loop has both stats. Viper Band has more Strength but lacks Energy Shield. Remove Strength and add Life. Each ring now matches one priority. Drag Life above Energy Shield to see Viper Band take the lead.
 - Set the **Energy Shield** minimum to **54**. Only Dusk Loop remains. Check the 38 ex price and the change from 112 to 126 Strength on the plan.
 - In **Trade**, reset Ring 2 filters and set **Max price** to **27.8**. No Instant Buyout matches. Enable **Include In-Person listings** to see Gloom Twirl at 20 ex. Mark it bought, undo, then reset the filters.
 - Open **Immortal defensive swap** and collect both pieces first. Character Spirit stays at 130. Fix Ring 2 and the ready set moves to the front. Apply the set together and check for 182 Spirit.

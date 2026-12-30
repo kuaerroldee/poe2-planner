@@ -239,14 +239,24 @@ dialog p + p, details p { margin-top: 12px }
 .preference .filter { width: min(74%, 228px) }
 .preference select { width: 100%; min-width: 0; text-overflow: ellipsis }
 .preference select:hover, .slot-picker select:hover { border-color: #686d78 }
-.priorities { margin: 0 0 6px; padding-left: 22px }
-.priorities li { padding: 1px 0 1px 5px; border-bottom: 1px solid var(--line) }
+.priorities { position: relative; margin: 0 0 6px; padding-left: 22px }
+.priorities li { padding: 0; border-bottom: 1px solid var(--line) }
 .priorities li::marker { font-size: .95rem }
-.priority-row { display: flex; align-items: center; min-height: 42px }
+.priority-row { display: flex; align-items: center; min-height: 44px; position: relative }
 .priority-row > span { flex: 1 }
 .priority-row .icon-btn { flex: none; scroll-margin-top: 58px }
 .priority-row .icon-btn:disabled { visibility: hidden }
 .priority-row .icon { width: 16px }
+.drag-handle { position: absolute; left: -3px; width: 44px; height: 44px; padding: 4px; color: var(--muted); touch-action: none }
+.priority-row:has(.drag-handle) { padding-left: 37px; cursor: grab; user-select: none; -webkit-user-select: none }
+.priority-row:hover .drag-handle, .moving .drag-handle { color: var(--gold) }
+.priorities.dragging, .priorities.dragging .priority-row { cursor: grabbing }
+.dragging .priority-row .icon-btn { visibility: hidden }
+.dragging .moving { z-index: 1; background: var(--panel); border-radius: 6px; outline: 1px solid var(--gold); box-shadow: 0 5px 14px #0006 }
+.dragging li.destination { background: #e8c48a12; border-radius: 6px }
+@media (prefers-reduced-motion: no-preference) {
+  .dragging .priority-row:not(.moving) { transition: transform 120ms var(--ease) }
+}
 .add-priority { display: inline-flex; margin: 2px 0 9px -7px; color: var(--gold) }
 .add-priority select { width: 146px; padding-left: 30px; min-height: 36px; font-weight: 500 }
 .add-priority option { color: var(--ink) }
@@ -864,7 +874,7 @@ function orderHelp(id) {
   if (first === 'price') return 'Choose Multiple stats to set a priority order. Use minimums for stats you need.';
   if (first === 'priorities') {
     if (priorities.length < 2) return 'Add the stats you want together. Set a minimum to require a stat.';
-    return 'Items with more of your stats come first. To break ties, we compare rolls from the top down, then price.';
+    return 'Drag to reorder. Items with more of your stats come first. Ties follow your order, then price.';
   }
   if (first !== 'score') return 'Add a priority to prefer items with both stats. Set a minimum to require a stat.';
   const example = { ring: '10 Life', dagger: '10% attack speed', armour: '10 Spirit', jewel: '10% crit chance' };
@@ -882,6 +892,11 @@ function priorityControls(id) {
       const control = (command, glyph, title, disabled) => `<button class="icon-btn" data-priority="${command}"
         aria-label="${title}" title="${title}" ${disabled ? 'disabled' : ''}>${icon(glyph)}</button>`;
       return `<li><div class="priority-row" data-stat="${key}">
+        ${keys.length > 1 ? `<svg class="drag-handle" viewBox="0 0 44 44" aria-hidden="true">
+          <title>Drag ${label} to reorder</title>
+          <path d="M18 14h.1 M26 14h.1 M18 22h.1 M26 22h.1 M18 30h.1 M26 30h.1"
+            stroke="currentColor" stroke-width="3.5" stroke-linecap="round"/>
+        </svg>` : ''}
         <span>${label}</span>
         ${control('up', 'up', 'Move ' + label + ' up', index === 0)}
         ${control('down', 'down', 'Move ' + label + ' down', index === keys.length - 1)}
@@ -908,22 +923,106 @@ function changeOrder(first) {
   page.querySelector('#preference-help').textContent = orderHelp(tradeSlot);
   updateResults();
 }
-function editPriority(button) {
+function editPriority(index, target, command) {
   const keys = searches[tradeSlot].priorities;
-  const index = keys.indexOf(button.closest('[data-stat]').dataset.stat);
-  const command = button.dataset.priority;
   const [key] = keys.splice(index, 1);
-  const removed = command === 'remove';
-  const target = removed ? Math.min(index, keys.length - 1) : index + (command === 'up' ? -1 : 1);
-  if (!removed) keys.splice(target, 0, key);
+  if (command !== 'remove') keys.splice(target, 0, key);
   changeOrder(keys.length ? 'priorities' : 'price');
-  const row = page.querySelectorAll('.priority-row')[target];
-  const focus = row?.querySelector(`[data-priority="${command}"]:enabled`) || row?.querySelector('button:enabled');
-  (focus || page.querySelector('#show-first')).focus();
+  if (command !== 'drag') {
+    const row = page.querySelectorAll('.priority-row')[Math.min(target, keys.length - 1)];
+    const focus = row?.querySelector(`[data-priority="${command}"]:enabled`) || row?.querySelector('button:enabled');
+    (focus || page.querySelector('#show-first')).focus();
+  }
   document.querySelector('#status').textContent = keys.length
     ? 'Priority order is ' + keys.map(key => statName(tradeSlot, key)).join(', ')
     : 'Lowest price first';
 }
+
+// Keep the numbered slots fixed. Only a completed drop changes the search.
+page.addEventListener('pointerdown', event => {
+  const row = event.target.closest('.priority-row');
+  if (!row || !event.isPrimary || event.button !== 0 || event.target.closest('button')) return;
+  if (event.pointerType === 'touch' && !event.target.closest('.drag-handle')) return;
+  const list = row.closest('.priorities');
+  const rows = [...list.querySelectorAll('.priority-row')];
+  if (rows.length < 2) return;
+
+  event.preventDefault();
+  const { pointerId, clientY: startY } = event;
+  list.setPointerCapture(pointerId);
+  const session = new AbortController();
+  const options = { signal: session.signal };
+  const from = rows.indexOf(row);
+  const offsets = rows.map(item => item.parentElement.offsetTop);
+  const height = row.parentElement.offsetHeight;
+  const grab = startY - row.getBoundingClientRect().top;
+  let target = from, frame, pointer = event;
+
+  function preview() {
+    cancelAnimationFrame(frame);
+    const { clientX: x, clientY: y } = pointer;
+    const bounds = list.getBoundingClientRect();
+    const inside = x >= bounds.left && x <= bounds.right && y >= bounds.top && y <= bounds.bottom;
+    const top = Math.max(0, Math.min(bounds.height - height, y - bounds.top - grab));
+    target = inside ? offsets.reduce((best, offset, i) =>
+      Math.abs(offset - top) < Math.abs(offsets[best] - top) ? i : best, from) : from;
+    list.classList.toggle('dragging', inside);
+    row.classList.toggle('moving', inside);
+    rows.forEach((item, i) => {
+      item.parentElement.classList.toggle('destination', i === target);
+      let shift = 0;
+      if (i === from && inside) shift = top - offsets[from];
+      else if (i > from && i <= target) shift = -height;
+      else if (i < from && i >= target) shift = height;
+      item.style.transform = shift ? `translateY(${shift}px)` : '';
+    });
+
+    // Bring offscreen priorities into reach on short windows.
+    if (!inside) return;
+    const topEdge = Math.min(52, y);
+    const scroll = y < 80 ? Math.max(-7, Math.min(0, bounds.top - topEdge))
+      : y > innerHeight - 36 ? Math.min(7, Math.max(0, bounds.bottom - innerHeight)) : 0;
+    if (scroll) {
+      const before = scrollY;
+      window.scrollBy(0, scroll);
+      if (scrollY !== before) frame = requestAnimationFrame(preview);
+    }
+  }
+
+  function finish(drop = false) {
+    session.abort();
+    cancelAnimationFrame(frame);
+    if (list.hasPointerCapture(pointerId)) list.releasePointerCapture(pointerId);
+    list.classList.remove('dragging');
+    row.classList.remove('moving');
+    for (const item of rows) {
+      item.style.transform = '';
+      item.parentElement.classList.remove('destination');
+    }
+    if (drop && target !== from && list.isConnected) editPriority(from, target, 'drag');
+  }
+  list.addEventListener('pointermove', move => {
+    if (move.pointerId !== pointerId) return;
+    if (pointer === event && Math.abs(move.clientY - startY) < 4) return;
+    pointer = move;
+    preview();
+  }, options);
+  list.addEventListener('pointerup', end => {
+    if (end.pointerId !== pointerId) return;
+    if (pointer !== event) {
+      pointer = end;
+      preview();
+    }
+    finish(true);
+  }, options);
+  const cancel = () => finish();
+  for (const type of ['pointercancel', 'lostpointercapture']) {
+    document.addEventListener(type, e => { if (e.pointerId === pointerId) cancel(); }, options);
+  }
+  window.addEventListener('blur', cancel, options);
+  window.addEventListener('resize', cancel, options);
+  document.addEventListener('keydown', e => { if (e.key === 'Escape') cancel(); }, options);
+});
 function trade() {
   const id = tradeSlot;
   const { mods, slot, hint, listings } = market[id];
@@ -1223,7 +1322,10 @@ document.addEventListener('click', event => {
   if (!button) return;
   const { view: target, trade: slot, panel, do: command } = button.dataset;
   if (button.dataset.priority) {
-    editPriority(button);
+    const key = button.closest('[data-stat]').dataset.stat;
+    const index = searches[tradeSlot].priorities.indexOf(key);
+    const move = button.dataset.priority;
+    editPriority(index, index + ({ up: -1, down: 1, remove: 0 })[move], move);
   } else if (target || slot) {
     if (slot) tradeSlot = slot;
     view = target || 'trade';
