@@ -1,134 +1,154 @@
-# Project Progress
-Last updated: 2026-12-30 13:06 UTC (2026-12-30 21:06 PHT)
+# POE2Planner progress
 
-## Goal
+Updated 2026-12-30 13:55 UTC (21:55 PHT)
 
-Build `POE2Planner`, a reusable, local-first Electron desktop application (TypeScript, React/Vite, SQLite) that imports a Path of Exile 2 character via Path of Building 2 (**PoB2**), diffs gear and non-gear systems against a hybrid **Target Build** (PoB2 export plus written guide breakpoints/notes), ranks upgrades in a **Milestone Bundle**-gated value-per-currency **Upgrade Queue**, finds cheapest **Acceptable Item** listings on official PoE 2 Trade (defaulting to **Instant Buyout** with `poe.ninja` currency normalization), and runs a rate-limit-safe Live Search WebSocket watcher with OS-encrypted credentials, an illustrated **Setup Wizard**, and secret-free **Guide Presets**.
+POE2Planner is a local-first desktop planner for Path of Exile 2. It aims to help a player follow a guide, keep build requirements intact and choose the best upgrade for their budget. The project is complete when GitHub issues #1–#9 have been implemented, validated and merged into `main`.
 
-Reference docs:
-- Design doc & canonical terminology: `docs/poe2-build-planner-design.md`
-- Reconciled interactive visual prototype: `docs/poe2-build-planner-visual.html`
-- Proposed redesign on `design/planner-redesign` — [plan](docs/poe2-build-planner-redesign.md) and [offline prototype](docs/poe2-build-planner-redesign.html)
-- Agent workflow conventions: `AGENTS.md`, `docs/agents/issue-tracker.md`, `docs/agents/triage-labels.md`, `docs/agents/domain.md`
+## Current status
 
-"Done" means GitHub Issues `#1`–`#9` are implemented on feature branches, validated and PR'd through `/no-mistakes`, and merged to `main`.
+**[PR #13](https://github.com/kuaerroldee/poe2-planner/pull/13) merged into `main` at `bdad083`.** The approved redesign is an interactive, offline proposal. We switched back to `main`, fast-forwarded to `origin/main`, verified it contained the reviewed head `1cea47d`, and deleted `design/planner-redesign` locally and on GitHub. The working tree was clean after cleanup. The remaining `no-mistakes/design/planner-redesign` reference belongs to the local validation tool.
 
-> **Maintenance rule:** Keep this `PROGRESS.md` updated after every meaningful step (finishing a feature, fixing a bug, making a design decision), not just at the end.
+**The Electron app** imports Path of Building 2 (PoB2) Snapshots, stores profiles and history in SQLite, compares a character with a Target Build, and groups and ranks upgrades using Milestone Bundles. Issues #1 and #2 are closed. The renderer still shows five vital stats and an expandable Upgrade Queue. Real prices, trade searches, purchase tracking and live watches remain open work.
 
-## Current Status
+**The redesign** shows the next safe upgrade, why it matters and what it costs. Open [the prototype](docs/poe2-build-planner-redesign.html) locally with the adjacent `docs/redesign/` directory in place. Append `#trade` to jump to the [Trade editor](docs/poe2-build-planner-redesign.html#trade). It needs no server or credentials. The character, prices, gains, purchases, alerts and sync are simulated. Reloading resets the sample. `npm start` launches the Electron app.
 
-The redesign branch started from `main` at `a11e096` and now includes `main` through `a359853`. The player’s priority is the next safe upgrade, its reason and cost. The sample groups linked changes and separates collecting items from applying the full set. The redesign remains a separate offline prototype. It leaves the Electron UI and original prototype unchanged. Chromium checks covered the two Electron window sizes and three narrower layouts, including budget filtering, alerts, undo, milestone prerequisites and simulated sync.
+The [product scope](docs/poe2-build-planner-design.md) and [original prototype](docs/poe2-build-planner-visual.html) remain intact. The [redesign plan](docs/poe2-build-planner-redesign.md), [product principles](PRODUCT.md), [visual guide](DESIGN.md) and [asset sources](docs/redesign/README.md) describe the proposal.
 
-The offline prototype now bundles [12 game and trade icons](docs/redesign/README.md). Match the image to the base item, passive or material being discussed. Verified image loading and each recommendation state offline at all five widths.
+> Update this file after each feature, fix or design decision. Record what changed, why, what was verified and what remains open so work can resume without the chat.
 
-The [Trade view](docs/poe2-build-planner-redesign.html#trade) and **Edit search filters** in each listing panel support per-slot minimums, budget and listing options. **Show first** sorts by price or a single stat. Checking **Prioritize stats** or **Set points per stat** disables the dropdown and the other box. Unticking restores the previous sort. Each slot remembers the list and points settings separately.
+## Where to resume
 
-**Prioritize stats** starts with two draggable sample stats. Items rank by the number of preferred stats, then by rolls in the player's chosen order, then by price. **Set points per stat** reveals the sliders, a live example and a minimum points filter. The plan and alerts keep the cheapest eligible price. Offline Chromium checks at five widths covered the checkbox states, ranking, points, slot changes, resets, prices and the tied runner-up comparison. Type checking, all 47 app tests and the production build passed.
+**Recommended next task — [#4, pricing and Acceptable Items](https://github.com/kuaerroldee/poe2-planner/issues/4).** It is unblocked and opens the way to #5–#8. No follow-up ticket was started. The Target Build and queue work mentioned as a future step in the proposal landed in [PR #12](https://github.com/kuaerroldee/poe2-planner/pull/12) at `a359853`. Start from the current `main` on a fresh feature branch.
 
-Trade priorities now support drag and drop with a mouse or touch grip. The arrow buttons remain available. Offline Chromium checks covered reordering across seven rows, scrolling near the window edge, cancelled drags, reduced motion and touch emulation.
+1. **Reconcile two differences in scope.** Issue #4 and the original Q14 dashboard specify inline listing and filter tabs. The prototype opens a listing drawer with **Edit search filters** leading to **Trade**. Issue #5 and Q11 describe immediate equip on purchase. The prototype defers equipping linked pieces until the whole swap is safe. The tickets still need to reflect how these cases will work in Electron.
+2. **Keep upgrade order and listing order separate.** Start with `buildUpgradePlan` in [plan.ts](src/core/pob/diff/plan.ts) and [UpgradeQueueView.tsx](src/renderer/UpgradeQueueView.tsx). Preserve requirement fixes and milestone locks when adding damage and effective HP gains per unit of currency. Within a slot, apply hard requirements before ranking offers. Use the cheapest eligible offer for plan and alert prices. Omit unavailable prices and flag unknown requirements.
+3. **Agree on interfaces and test cases before coding.** Issue #4 needs cached Trade2 metadata and poe.ninja rates, shared rate limiting and 429 backoff, currency normalization, socket credit, weighted queries, persistent per-slot filters and tests using mocked responses. The [worked examples](#verification-and-examples-to-repeat) cover the intended interactions. The prototype stores settings only in memory.
 
-Issue `#1` is merged and closed on `main` (PR `#10`, commit `744ef74`). [PR #12](https://github.com/kuaerroldee/poe2-planner/pull/12) merged Target Builds, Milestone Bundles and the Upgrade Queue into `main` and closed issue `#2`. Type checking, all 47 tests across 5 files and the production build passed on the combined branch.
+GitHub's open dependencies were checked on 2026-12-30. [#3, Setup Wizard](https://github.com/kuaerroldee/poe2-planner/issues/3) is independently available and covers OS-encrypted credentials and connection tests.
 
-## Completed
+| Remaining issue | Open blockers |
+| --- | --- |
+| [#5, local equip, pasted items and Snapshot reconciliation](https://github.com/kuaerroldee/poe2-planner/issues/5) | #4 |
+| [#6, Live Search, alerts and Discord](https://github.com/kuaerroldee/poe2-planner/issues/6) | #3, #4, #5 |
+| [#7, optional headless PoB2 verification and copy fallback](https://github.com/kuaerroldee/poe2-planner/issues/7) | #3, #4 |
+| [#8, secret-free Guide Preset export and import](https://github.com/kuaerroldee/poe2-planner/issues/8) | #4 |
+| [#9, packaging, system tray and friend installation](https://github.com/kuaerroldee/poe2-planner/issues/9) | #6, #7, #8 |
 
-- **Agent & Repo Configuration (`main` @ `12d3f24`)**
-  - Configured GitHub issue tracker, 5 canonical triage labels, and single-context domain docs: `AGENTS.md`, `docs/agents/issue-tracker.md`, `docs/agents/triage-labels.md`, `docs/agents/domain.md`.
-- **Issue `#1` — Electron app shell, OS AppData SQLite storage, and PoB2 Snapshot import (`CLOSED`, merged via PR `#10` @ `744ef74`)**
-  - Project & build setup: `.gitignore`, `package.json` (`electron: "39.8.10"`, `esbuild: "^0.25.12"`), `package-lock.json`, `tsconfig.json`, `vite.config.ts`, `vitest.config.ts`, `scripts/build-electron.mjs`.
-  - Shared contract: `src/shared/constants.ts`, `src/shared/ipc-channels.ts`, `src/shared/planner-api.ts`.
-  - PoB2 codec (`src/core/pob/`): `codec.ts`, `types.ts`, `index.ts` — URL-safe Base64 + zlib and raw `<PathOfBuilding2>` XML decoding with `MAX_POB2_INPUT_BYTES` cap and DOCTYPE/ENTITY rejection.
-  - OS AppData SQLite workspace (`src/main/workspace/`): `paths.ts`, `schema.ts`, `workspace.ts`, `index.ts` — strict OS user-data directory isolation (`%LOCALAPPDATA%/POE2Planner`, `~/Library/Application Support/POE2Planner`, `$XDG_CONFIG_HOME/poe2planner` or `~/.config/poe2planner`), native `node:sqlite` (`DatabaseSync`), multi-profile persistence, and timestamped Snapshot history.
-  - Electron shell & IPC: `src/main/index.ts`, `src/main/ipc.ts`, `src/preload/index.ts` (`contextIsolation: true`, `nodeIntegration: false`, `sandbox: true`, `!app.isPackaged` dev URL guard, `will-navigate` guard, production CSP header, runtime IPC validation).
-  - Renderer UI: `src/renderer/index.html`, `src/renderer/styles.css`, `src/renderer/format.ts`, `src/renderer/ModalDialog.tsx`, `src/renderer/App.tsx`, `src/renderer/main.tsx`, `src/renderer/env.d.ts` — dark-slate header, 5-vital strip with deficit highlights, live-updating Snapshot age (30s interval), Sync PoB2 and New Profile modals.
-  - Tests: `tests/setup.ts`, `tests/fixtures/pob2-xml.ts`, `tests/core/pob-codec.test.ts`, `tests/main/workspace.test.ts`, `tests/main/ipc.test.ts`, `tests/renderer/app.test.tsx`.
-- **Issue `#2` — Hybrid Target Build ingestion, Milestone Bundles, and unified Upgrade Queue (`CLOSED`, merged via PR `#12` @ `a359853`)**
-  - Unified diff & Milestone Bundle engine: `src/core/pob/plan-types.ts`, `src/core/pob/diff/stats.ts`, `src/core/pob/diff/detectors.ts`, `src/core/pob/diff/plan.ts`, `src/core/pob/index.ts` — isolated fail-open detectors across equipment, active/support gems (levels/quality), Jeweller socket links (`socketCount`-aware), passive tree nodes, jewels, amulet anoints, runes/soul cores, and flasks/charms; dual-stat mod parsing; zero-valued prerequisite floors; explicit `targetKeys` and `failedModules` tracking so skipped/missing bundle members never falsely mark `"complete"`; strict priority tiers (`cap-fix` → `milestone-ready` → `general` → `milestone-locked`).
-  - Versioned SQLite migrations & workspace APIs: `src/main/workspace/schema.ts` (`CURRENT_SCHEMA_VERSION = 2`, `BEGIN IMMEDIATE` `runInTransaction`, `PRAGMA user_version` `0 → 1 → 2` adding `target_builds` and `milestone_bundles` while preserving `#1` profiles and Snapshots), `src/main/workspace/workspace.ts` (`saveTargetBuild` with optional PoB2 input on metadata updates, `saveMilestoneBundle`, `deleteMilestoneBundle`, live `upgradePlan` computation).
-  - Shared constants, IPC, preload, safe external links: `src/shared/constants.ts` (`PREREQ_KEYS`, bounds, `isSafeHttpUrl`), `src/shared/ipc-channels.ts`, `src/shared/planner-api.ts`, `src/main/ipc.ts` (bounds & finite checks), `src/preload/index.ts`, `src/main/index.ts` (`shell.openExternal` for `http:`/`https:` only with `.catch()`).
-  - Renderer UI: `src/renderer/ui-helpers.ts`, `src/renderer/SyncModal.tsx` (Snapshot + Target Build & Notes tabs with focus restoration), `src/renderer/MilestoneBundleModal.tsx` (zero-floor support, persistent editing checkboxes), `src/renderer/UpgradeQueueView.tsx` (Milestone Bundle bar with `notes` and `matched` counts, clickable truncated header Guide URL, scrollable `role="tablist"` category filters with live counts & arrow keys, expandable `<details>`/`<summary>` rows), `src/renderer/App.tsx` (pre-Snapshot Target Build callout, Target summary in Guide Notes modal, stale profile-switch guards), `src/renderer/styles.css` (WCAG AA locked-row contrast, `summary`/`a` `:focus-visible`, token cleanup).
-  - Tests (5 files / 47 tests): `tests/fixtures/pob2-xml.ts` (paired diff fixtures), `tests/core/pob-diff.test.ts` (9), `tests/core/pob-codec.test.ts` (13), `tests/main/ipc.test.ts` (1), `tests/main/workspace.test.ts` (13, including v0→v2 migration and `user_version = 99` rejection), `tests/renderer/app.test.tsx` (11).
-  - Addressed parallel Standards (24 findings, 17 resolved) and Spec (12 findings, 10 resolved) code-review reports in `f6a8a57`, and fixed `/no-mistakes` review round 1 findings (unconditional `links:` `targetKeys`, weapon rune alias payload guard, post-lock summary derivation with shared `BASE_SCORES`, `handleCreateProfileSubmit` stale-switch guard, and clearing Target title on XML replacement) with regression tests in `08e9d04`.
-- **Note on `#1` label:** Issue `#1` is `CLOSED`; the leftover `ready-for-agent` label is harmless triage history (open-issue queries filter by `--state open`).
+## Redesign decisions and fixes · PR #13
 
-## Next Steps
+### From the dashboard to one recommendation
 
-1. Pick the next unblocked ticket (using a separate feature branch per ticket and pre-agreeing TDD seams before coding):
-   - **Recommended critical path:** Issue `#4` — *poe.ninja economy pricing and PoE 2 Trade cheapest Acceptable Item finder* (now unblocked, unlocks `#5`, `#6`, `#7`, `#8`).
-   - **Independent parallel option:** Issue `#3` — *Illustrated Setup Wizard, OS-encrypted credentials, and live connection testers* (already unblocked; needed for `#6` and `#7`).
-   - **Remaining roadmap:** `#5` (blocked by `#4`), `#7` (blocked by `#4`, `#3`), `#8` (blocked by `#4`), `#6` (blocked by `#5`, `#4`, `#3`), `#9` (blocked by `#8`, `#7`, `#6`).
-2. Optional workflow tuning: consider updating the personal `implement` skill to skip its redundant internal `/code-review` step once `/no-mistakes` handles review + PR creation so you don't pay double review quota per ticket.
+- **`e97ccba` — Start with the player's decision.** Created `design/planner-redesign` from `a11e096`. The old layout repeated the same listing and price, and pushed the first upgrade about 500 px down at 960 × 620. The player asked to see “my next safe upgrade, why it matters, and its cost.” The new **Upgrade plan** shows one recommendation with the slot, reason, before/after stats and price. **View listings** opens gear offers. **View steps** explains materials and actions for anoints and skills.
+- **Keep alternatives easy to scan.** **Up next** shows one gain, cost and any blocker for each alternative. Its type filter leaves the recommendation visible. The full Snapshot lives in **Character**, the Target Build and bundles in **Guide**, and optional watches behind the bell and settings. Keep critical requirements, Snapshot age, **Sync PoB2** and unverified changes visible on the plan.
+- **Collect linked pieces before applying them.** The sample lets a player buy armour and a jewel separately without changing character stats. Apply the set and six passive changes together only after all pieces and prerequisites are ready. Keep the passive refund cost in gold separate from the item prices in Exalted Orbs (ex). Purchases are manual. **Undo last** reverses a pending change and a simulated matching Snapshot clears the unverified notice.
+- **`22edbb4` — Make items recognizable.** Replaced stand-in illustrations with 12 local PoE 2 icons for gear, a passive, a gem and materials. Match by base type, e.g. Viper Band uses Ruby Ring and Dusk Loop uses Prismatic Ring. Updated the sample to Honed Dagger, Solar Amulet and Rapid Attacks I. Prefer the listing's own icon when live data is available. Keep the item name visible when art is unknown. Bundled Inter and Source Serif 4 support the dark slate layout with brass selections and mint gains.
 
-## Key Decisions
+### Trade search and ranking
 
-- **Electron & SQLite stack:** Pinned `electron: "39.8.10"` (bundles Node `22.22.1` with native `node:sqlite` `DatabaseSync`), React `19`, Vite `6`, Vitest `3`, `fast-xml-parser`, `esbuild` — zero native C++ rebuilds.
-- **Deep backend seam:** Merged SQLite store and app service into `src/main/workspace/` (`openPlannerWorkspace` + `resolveUserDataDir`), tested against real temp-dir SQLite files.
-- **Versioned SQLite migrations:** `PRAGMA user_version` (`CURRENT_SCHEMA_VERSION = 2`) wrapped in `BEGIN IMMEDIATE` via shared `runInTransaction` in `src/main/workspace/schema.ts`; future schema changes must append migrations and bump `CURRENT_SCHEMA_VERSION`.
-- **OS AppData isolation:** Never store SQLite DB or secrets inside the application install directory; reject relative env path overrides.
-- **Unified diff engine compatibility & safety:** `buildUpgradePlan` (`src/core/pob/`) reads anoint/rune/flask-charm data from existing `Pob2Item.rawText` and `slot` so `#1` Snapshots diff immediately post-migration. Each non-gear detector runs in `runIsolatedDetector`; `targetKeys` + `failedModules` ensure fail-open/missing Milestone Bundle members are marked `"Unverified"` rather than falsely `"complete"`.
-- **Priority & gating order:** Strictly `cap-fix` → `milestone-ready` → `general` → `milestone-locked`, clearing `addressesDeficits` on locked rows and keeping rune/anoint lines out of equipment deficit matching to prevent double-crediting.
-- **Electron security & CSP:** `contextIsolation: true`, `nodeIntegration: false`, `sandbox: true`, `!app.isPackaged` dev URL guard, `will-navigate` guard, runtime IPC payload validation with shared length/value bounds in `src/shared/constants.ts`, production-only CSP header in `src/main/index.ts`, and `isSafeHttpUrl` + `shell.openExternal(...).catch()` for external links.
-- **UI & accessibility:** Native `<dialog>` (light-dismiss fallback), native `<details>`/`<summary>` disclosure rows (no headings inside `<summary>`), scrollable `role="tablist"` with roving `tabIndex`, arrow keys, and `aria-selected` border underline (no `aria-controls`, per Modern Web Guidance), solid contrast on locked rows (no opacity fade).
-- **Standing user workflow preferences:**
-  - Always create and switch to a separate branch before making code changes for `/implement`.
-  - Pre-agree public interfaces and TDD seams before writing tests/code.
-  - Route PR creation through `/no-mistakes` before merging to `main` (configured with `agy` + Gemini Helium High).
-  - Keep `PROGRESS.md` updated after every meaningful step.
-  - Whenever an action completes or you are waiting on the user, provide concrete suggested next steps.
-  - Use domain terms consistently (`PoB2`, `Snapshot`, `Target Build`, `Milestone Bundle`, `Acceptable Item`, `Instant Buyout`, `Setup Wizard`, `Guide Preset`).
+| Change | Decision and behavior to preserve |
+| --- | --- |
+| `fa63d13` | Players could not find the stat filters. Added **Trade** to navigation and **Edit search filters** to the listing drawer. Both open the same editor for Ring 2, Main hand, Body armour or Jewel. Edit minimums, max price, listing type, watch, item level and applicable open sockets alongside matching offers. |
+| `95ed18a` | Raw weights were hard to interpret. **Show first** defaults to **Lowest price** and offers single-stat choices such as **Most Energy Shield**. Show the extra benefit and price. A preference can move a listing up without excluding cheaper matches. |
+| `6b1d0d5` | Added a way to prefer several stats without calculating points. Rank by the number of preferred stats matched, then compare rolls in the player's chosen order, then prefer the lower price. Show the match count and values in that order. |
+| `b3125c8` | Added mouse and touch dragging, fixed rank numbers, a 44 px grip, preview, edge scrolling and arrow buttons for keyboard or tap. Commit the new order on drop. Escape or releasing outside the list cancels it. **Add priority** and × edit the list. |
+| `43e1db3` | Merged `main` through PR #12 into the redesign branch. Resolved the timestamp and status conflicts in `PROGRESS.md`, preserving the app and redesign history. App source and tests matched `main`. |
+| `c34531b`, `7af2893` | The first no-mistakes review caught a misleading price comparison. The player chose the **tied runner-up** when a stat breaks a tie. Other comparisons use the cheapest eligible match. Fixed drag preview positioning for rows of different heights and updated `.impeccable/design.json` with the Trade tab and the 900, 700 and 385 px breakpoints. Documented the price rule and opened PR #13. |
+| `8c05a1c` | Replaced **Multiple stats** and **Custom score** in the dropdown with the visible **Prioritize stats** and **Set points per stat** checkboxes. Checking either disables the dropdown and the other box. Unticking restores the previous dropdown sort. Each slot remembers its priorities, points and filters independently during the session. |
+| `1cea47d`, `bdad083` | Ran no-mistakes again and updated the same PR. Corrected the narrow-screen notes. At 700 px and below, single-stat and priority comparisons appear in the editor, points comparisons above results, and the match count jumps to results. The reviewed commit passed CI and merged into `main`. |
 
-## Rejected Approaches
+**How the controls interact.** On first use, **Prioritize stats** supplies two editable sample priorities so dragging works immediately. A previously selected single stat starts first. Clearing the list keeps the box checked and temporarily sorts by price. **Set points per stat** shows sliders, a live example based on the slider being adjusted, and **Minimum points**. Each roll contributes its value times its points per unit. The highest total wins. The points threshold applies only while checked.
 
-- **Running `/no-mistakes` inside the remote cloud VM:** Rejected — container has no `agy` binary or OS keyring, per-conversation VM state does not persist across chats, background CI monitor pauses when chat pauses, and `GEMINI_API_KEY` bills separately instead of using the user's Antigravity plan quota.
-- **`agent_config` for `antigravity` in `~/.no-mistakes/config.yaml`:** Refused by `no-mistakes` v1.106.1; use `agent_args_override.antigravity: ["--model", "gemini-helium-high"]` instead.
-- **Static `<meta>` CSP in `index.html`:** Broke Vite dev HMR; replaced with production-only HTTP header CSP in `src/main/index.ts`.
-- **Undocumented `inflateRawSync` fallback and exporting `encodePob2ShareCode` from `src/core/pob/`:** Removed as scope creep / test-only helper (moved to `tests/fixtures/pob2-xml.ts`).
-- **Treating missing `candidatesByKey` entries as matched in Milestone Bundles:** Rejected in code review because a throwing fail-open detector or stale bundle key could falsely flip a bundle to `"complete"`.
-- **`opacity: 0.78` on locked queue items:** Failed WCAG AA contrast on `--text-3`; replaced with `--warn-border` + `--bg`.
-- **Committing Matt Pocock / `no-mistakes` skills into repo `.agents/`:** Removed; user relies on personal/global skill installs.
+In the HTML, `matching()` applies eligibility rules and returns offers in price order. `orderedMatches()` ranks those offers for browsing. The plan, remaining bundle cost and alerts use the cheapest eligible offers. Required minimums stay active in every mode. Ring 2 needs at least 11% fire resistance and 2 Strength. Body armour needs 30 Spirit. Instant Buyout is the default. **Reset filters** affects one slot and preserves its watch. The footer **Reset** restores the entire sample.
 
-## Known Issues
+### Verification and examples to repeat
 
-- **Node 22 `ExperimentalWarning: SQLite`:** Printed to stderr during Vitest runs; harmless informational warning from `node:sqlite`.
-- **Deferred non-blocking code-review items:**
-  - `src/main/workspace/` naming vs `src/main/storage/` in `docs/poe2-build-planner-design.md`.
-  - Milestone Bundle keys currently operate at `passives:tree` and `gem:<group>` granularity rather than individual passive clusters or support gems.
-  - 1-piece Milestone Bundles are permitted, and `Remove` bundle has no confirmation dialog yet.
-  - `format.ts` uses a fixed 50% Chaos Resist caution threshold while `stats.ts` uses a target-driven floor (`min(target.chaos, 75)`).
-  - Normalized `milestone_bundles` table vs Blueprint #5 inline column (stale bundles on Target swap safely show `"Unverified"`).
-  - `sort_order` column in `milestone_bundles` is reserved for future reordering.
-  - Packaged `app.asar` sibling check in `src/main/workspace/paths.ts` deferred to Issue `#9`.
-- **Quota note:** Running both `/implement`'s internal two-axis `/code-review` and `/no-mistakes` Review runs two AI reviews per ticket.
+Both no-mistakes runs reached `checks-passed` after review, testing, documentation, lint and CI. The final [build-test job](https://github.com/kuaerroldee/poe2-planner/actions/runs/52761293997/job/163302419295) passed type checking, 47 app tests across five files and the production build. The [PR evidence](https://github.com/kuaerroldee/poe2-planner/pull/13) separately records offline Chromium checks, screenshots and zero external requests or browser errors. The temporary browser scripts were never committed.
 
-## How to Run / Test
+Open the local HTML and start each example from **Reset**. These values come from the sample data.
+
+| Try this | Expected result |
+| --- | --- |
+| Open **Upgrade plan** at 960 × 620 and 1280 × 840. | Ring 2 starts at 28 ex. Viper Band takes fire resistance from 64% to the 75% cap and Strength from 112 to 128, clearing 114. Two alternatives fit at minimum size and all four at the larger size. |
+| Choose **View listings → Edit search filters → Show first → Most Energy Shield**. Tick **Prioritize stats** and drag Life above Energy Shield. Untick it. | Dusk Loop leads at 38 ex, then Viper Band leads, then Dusk Loop returns. The plan still starts at 28 ex. Switching slots and back preserves the order. |
+| Tick **Set points per stat** for Ring 2. Raise Energy Shield from 0.5 to 1, then set **Minimum points** to 98. | Dusk Loop rises from 72 to 99 points, ahead of Viper Band at 90. Only Dusk Loop qualifies at 98. Unticking restores both offers. |
+| In **Trade → Body armour**, include In-Person offers. Tick **Prioritize stats** and add Fire resistance after Energy Shield and Evasion. | Dread Veil (285 ex) and Mirage Shroud (245 ex) both match 3/3. Energy Shield breaks the tie. Show **40 ex more**. Blight Coat (185 ex) matches 2/3, so its 100 ex gap would misstate the cost of the tie-break. |
+| Set Ring 2's Energy Shield minimum to 54. Reset filters, cap the price at 27.8 ex, then include In-Person offers. | The first filter moves the plan and watched price to 38 ex. The price cap alone yields no Instant Buyout offers. Enabling In-Person reveals Gloom Twirl at 20 ex. Recording a purchase pauses the watch. Undo restores it. |
+| Open **Immortal defensive swap**. Collect Mirage Shroud (245 ex) and Gale Prism (58 ex), then fix Ring 2 and apply the set. Simulate **Sync PoB2**. | The Solar Amulet is equipped. The other items cost 303 ex plus 28,400 gold for six passive changes. Spirit stays at 130 while collecting. Ring 2 unlocks the swap. Applying it raises Spirit to 182 against the 160 requirement. Sync clears the notice. |
+
+Additional checks covered the 728, 390 and 320 px layouts, wrapping at 260 px, dragging across seven priorities, cancelled drops, edge scrolling, reduced motion, touch and keyboard controls.
+
+## Completed app and repository work
+
+The original scope and visual prototype landed in `16f6fd3`. Repository conventions followed in `12d3f24`. We started this handoff in `633f761` after the first app feature merged. See [AGENTS.md](AGENTS.md), [GitHub issue tracking](docs/agents/issue-tracker.md), [triage labels](docs/agents/triage-labels.md) and [domain terminology](docs/agents/domain.md). Use `gh issue list --state open` to check live work. Closed issues #1 and #2 still carry the historical `ready-for-agent` label.
+
+### Issue #1 · Electron, profiles and PoB2 Snapshots
+
+[PR #10](https://github.com/kuaerroldee/poe2-planner/pull/10) merged `260172a` and the review fixes in `acc200a` at `744ef74`, closing #1.
+
+- The TypeScript app uses Electron 39.8.10, React 19, Vite 6, Vitest 3, esbuild and fast-xml-parser. Electron provides Node 22.22.1 and native `node:sqlite` (`DatabaseSync`), avoiding a native module rebuild. [package.json](package.json) and [the Electron build script](scripts/build-electron.mjs) define the build.
+- [The PoB2 codec](src/core/pob/codec.ts) accepts URL-safe Base64 with zlib or raw `<PathOfBuilding2>` XML. It caps input and inflated data at 10 MiB and rejects DOCTYPE and ENTITY declarations. Review removed the undocumented `inflateRawSync` fallback and kept the share-code encoder in [test fixtures](tests/fixtures/pob2-xml.ts).
+- [The workspace](src/main/workspace/workspace.ts) stores profiles and timestamped Snapshots. [User data paths](src/main/workspace/paths.ts) default to `%LOCALAPPDATA%/POE2Planner`, `~/Library/Application Support/POE2Planner`, or `$XDG_CONFIG_HOME/poe2planner` (fallback `~/.config/poe2planner`). Ignore relative overrides and keep data and secrets outside the installation directory.
+- [App.tsx](src/renderer/App.tsx) provides the profile selector, New Profile and Sync PoB2 dialogs, the five-vital strip with highlighted deficits, and Snapshot age refreshed every 30 seconds.
+
+### Continuous integration
+
+[PR #11](https://github.com/kuaerroldee/poe2-planner/pull/11) merged at `a11e096`. Added the [GitHub Actions workflow](.github/workflows/ci.yml) and [local no-mistakes commands](.no-mistakes.yaml) in `a09a732`. Pinned the actions by commit and limited the job to 15 minutes in `d70b76d`. Updated the earlier CI notes in `65f0205`. The `build-test` job runs on pull requests and pushes to `main`.
+
+### Issue #2 · Target Builds, Milestone Bundles and Upgrade Queue
+
+[PR #12](https://github.com/kuaerroldee/poe2-planner/pull/12) merged at `a359853`, closing #2. The feature landed in `baf49e6`. Each profile can pair a PoB2 target with a guide URL, written notes and prerequisites.
+
+- [The detectors](src/core/pob/diff/detectors.ts) cover equipment, active and support gem levels and quality, socket counts, passives, jewels, anoints, runes, soul cores, flasks and charms. They reuse `Pob2Item.rawText` and `slot` so older Snapshots work after migration. [Stat parsing](src/core/pob/diff/stats.ts) handles dual-stat modifiers and excludes rune and anoint text from equipment credit.
+- [Workspace migrations](src/main/workspace/schema.ts) advance SQLite `user_version` from 0 to 1 to 2, preserving existing profiles and Snapshots. Version 2 adds `target_builds` and `milestone_bundles`. Append migrations to `MIGRATIONS` so `CURRENT_SCHEMA_VERSION` tracks the last entry. Each runs in a `BEGIN IMMEDIATE` transaction. The workspace provides `saveTargetBuild` with optional PoB2 input on metadata updates, `saveMilestoneBundle`, `deleteMilestoneBundle` and the computed `upgradePlan`.
+- [SyncModal](src/renderer/SyncModal.tsx) separates Snapshot import from Target Build and Notes. [MilestoneBundleModal](src/renderer/MilestoneBundleModal.tsx) supports zero-valued prerequisites and preserves selected members while editing. The queue shows bundle notes, matched counts, category counts and expandable rows. The queue header links to the guide when its URL is valid. Before the first Snapshot, a saved Target Build appears with a summary and access to Guide Notes.
+- `f6a8a57` addressed 17 of 24 standards findings and 10 of 12 specification findings. In `08e9d04`, review fixes covered socket-link target keys, weapon rune aliases, summaries after applying locks, shared `BASE_SCORES`, stale profile switches during creation and stale Target titles on XML replacement. Regression tests accompanied the fixes. `6965191` updated the rune comment and test counts.
+
+The 47 app tests cover the [codec](tests/core/pob-codec.test.ts) (13), [diff engine](tests/core/pob-diff.test.ts) (9), [workspace](tests/main/workspace.test.ts) (13), [IPC](tests/main/ipc.test.ts) (1) and [renderer](tests/renderer/app.test.tsx) (11). Workspace tests use temporary SQLite files, exercise migration from version 0 to 2 and reject a newer schema such as version 99.
+
+## App decisions to preserve
+
+- **Queue order.** `cap-fix` → `milestone-ready` → `general` → `milestone-locked`. Clear `addressesDeficits` on locked rows so an unavailable piece cannot appear to solve a requirement.
+- **Missing evidence.** Each non-gear detector runs in isolation. A missing candidate can mean a detector failed or the target changed. Use `targetKeys` and `failedModules` to mark such members **Unverified**. Assuming that every absent candidate was already equipped could falsely complete a bundle.
+- **Electron boundaries.** [The main process](src/main/index.ts) enables context isolation and sandboxing, disables Node integration, guards navigation and accepts the dev server URL only when unpackaged. A static CSP meta tag broke Vite hot reload, so the app sets a production response header. External links go through `isSafeHttpUrl` and `shell.openExternal` with error handling.
+- **IPC changes.** Keep [shared constants](src/shared/constants.ts), [channels](src/shared/ipc-channels.ts), [API types](src/shared/planner-api.ts), [preload](src/preload/index.ts) and [handlers](src/main/ipc.ts) in sync. Validate lengths, finite numbers, bounds and `PREREQ_KEYS` in the main process.
+- **Accessibility.** Keep native dialogs with focus restoration, expandable `details` rows and arrow-key navigation with roving focus on the category tabs. The original opacity reduction failed contrast checks. Locked rows now use a solid background and warning border.
+
+## Known issues and deferred work
+
+- Bundle keys currently represent a whole passive tree or gem group (`passives:tree`, `gem:<group>`). Individual clusters and supports lack separate keys. Single-piece bundles are allowed, removal has no confirmation, and `sort_order` is reserved for later reordering.
+- [format.ts](src/renderer/format.ts) warns below 50% Chaos resistance. The diff engine caps a positive Target Build requirement at 75% and raises it to meet any higher minimum from an incomplete bundle. The two can disagree.
+- The implementation uses `src/main/workspace/` and a separate `milestone_bundles` table. The original blueprint refers to `src/main/storage/` and an inline column. The packaged `app.asar` sibling path check remains part of #9.
+- Node 22 can print an experimental SQLite warning during Vitest. The warning alone does not indicate a test failure.
+
+## Working agreements
+
+Use a separate branch for each implementation ticket. Agree on public interfaces and how to test them before writing tests or code. Keep the vocabulary consistent across the app, tests and documentation. Update this file after meaningful work and state the next step when handing off or waiting for input.
+
+Route PRs through `/no-mistakes` before merging. If Codex is the requested pipeline provider, check its profile first and use Terra (`gpt-6.1-terra`) with `high` effort. The earlier remote VM lacked the Antigravity CLI and OS keyring, so validation ran locally using the existing plan. A Gemini API key would bill separately. Personal skills stay outside the repository. Running both the internal review in `/implement` and the pipeline review uses two review passes. Consolidating them remains an optional workflow improvement.
+
+## How to run and test the Electron app
+
+Use Node 22 to match CI. Run these commands from the repository root. Local desktop launches need the Electron binary. CI skips that download.
 
 ```bash
-# Install dependencies
-npm install
-
-# Type-check
+npm ci
 npm run typecheck
-
-# Run full Vitest suite (once) / watch mode
 npm test
-npm run test:watch
-
-# Build renderer + Electron main/preload bundles (dist/)
 npm run build
+```
 
-# Launch Electron desktop app
-npm start
+`npm start` builds and opens Electron. `npm run dev:renderer` starts Vite for the renderer alone. `npm run test:watch` runs Vitest interactively.
 
-# Run Vite renderer dev server standalone
-npm run dev:renderer
+### Validating a feature branch
 
-# Check no-mistakes health and gate current feature branch (local T3)
+Commit the intended changes on the feature branch first. Check the current branch and any active run before starting another. Include `--closes` only for a ticket the PR fully resolves. PR #13 was a design proposal and left #3–#9 open.
+
+```bash
 no-mistakes doctor
+no-mistakes axi
 no-mistakes axi run --closes "<issue-number>" --intent "<issue intent>"
 ```
 
-### Local `no-mistakes` and `agy` setup
+If the pipeline creates commits, follow the `branch_sync.next_action` from `no-mistakes axi status`. Run `no-mistakes axi sync` when offered before making follow-up changes. Both PR #13 runs used that step to bring the reviewed commits back into the local branch. A `checks-passed` result means the PR is ready for human review. Verify the actual merge before cleaning up the feature branch.
 
-- Run `no-mistakes doctor` and confirm `agy` is detected and `gate validation` passes.
-- Run `no-mistakes init` in the repository root if the local `no-mistakes` remote isn't configured on this machine yet.
-- Configure `~/.no-mistakes/config.yaml` with `agent: antigravity` and `agent_args_override.antigravity: ["--model", "gemini-helium-high"]` (do **not** use `agent_config` — `no-mistakes` v1.106.1 refuses it for `antigravity`).
-- CI checks and local gate commands are configured in `.github/workflows/ci.yml` (Node 22, `typecheck`, `test`, `build`) and `.no-mistakes.yaml` (`ELECTRON_SKIP_BINARY_DOWNLOAD=1 npm ci`, `npm run typecheck`, `npm test && npm run build`).
+On a new machine, run `no-mistakes init` if the local gate remote is missing. Confirm `gate validation` passes in `no-mistakes doctor`. The PR #13 runs used the local Antigravity CLI (`agy`, Gemini Helium High). In `~/.no-mistakes/config.yaml`, no-mistakes v1.106.1 accepted `agent_args_override.antigravity: ["--model", "gemini-helium-high"]` and rejected `agent_config.antigravity`. The repository config runs `ELECTRON_SKIP_BINARY_DOWNLOAD=1 npm ci`, `npm run typecheck`, then `npm test && npm run build`.
