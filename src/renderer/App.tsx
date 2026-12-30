@@ -182,14 +182,18 @@ export function App({ api, now = () => new Date() }: AppProps) {
         return;
       }
       const maxConfirmedSeq = Math.max(0, ...confirmedSeqByKeyRef.current.values());
-      if (pendingByKeyRef.current.size === 0 && filterSeq >= maxConfirmedSeq) {
-        needsReconcileRef.current = false;
+      if (
+        pendingByKeyRef.current.size === 0 &&
+        filterSeq >= maxConfirmedSeq &&
+        !needsReconcileRef.current
+      ) {
         confirmedFiltersRef.current = { ...nextState.slotFilters };
         setState(nextState);
         return;
       }
       const confirmedSlot = confirmedFiltersRef.current[upgradeKey];
       const nextSearchResult = nextState.slotSearchResults[upgradeKey];
+      const shouldUpdateResults = !needsReconcileRef.current && Boolean(nextSearchResult);
       setState((prev) => {
         if (!prev) return nextState;
         const slotFilters = { ...prev.slotFilters };
@@ -202,8 +206,8 @@ export function App({ api, now = () => new Date() }: AppProps) {
           ...prev,
           upgradePlan: filterSeq >= maxConfirmedSeq ? nextState.upgradePlan : prev.upgradePlan,
           slotFilters,
-          slotSearchResults: nextSearchResult
-            ? { ...prev.slotSearchResults, [upgradeKey]: nextSearchResult }
+          slotSearchResults: shouldUpdateResults
+            ? { ...prev.slotSearchResults, [upgradeKey]: nextSearchResult! }
             : prev.slotSearchResults
         };
       });
