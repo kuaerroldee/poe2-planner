@@ -10,7 +10,7 @@ import {
   type MilestoneBundlePrerequisites,
   type ParsedPob2Build
 } from "../../core/pob";
-import { DEFAULT_LEAGUE } from "../../shared/constants";
+import { DEFAULT_LEAGUE, PREREQ_KEYS } from "../../shared/constants";
 import type {
   CreateProfileInput,
   ImportSnapshotResult,
@@ -24,7 +24,7 @@ import type {
   TargetBuildSummary,
   WorkspaceState
 } from "../../shared/planner-api";
-import { runWorkspaceMigrations } from "./schema";
+import { runInTransaction, runWorkspaceMigrations } from "./schema";
 
 export interface OpenPlannerWorkspaceOptions {
   userDataDir: string;
@@ -87,16 +87,17 @@ interface MilestoneBundleRow {
 const DEFAULT_PROFILE_NAME = "Main Character";
 const ACTIVE_PROFILE_KEY = "active_profile_id";
 
-const PREREQ_KEYS: Array<keyof MilestoneBundlePrerequisites> = [
-  "minSpirit",
-  "minFireResist",
-  "minColdResist",
-  "minLightningResist",
-  "minChaosResist",
-  "minStr",
-  "minDex",
-  "minInt"
-];
+function extractBuildOverview(parsed: BuildStateData) {
+  return {
+    build: parsed.build,
+    vitals: parsed.vitals,
+    equippedItemCount: parsed.items.length,
+    skillGroupCount: parsed.skills.length,
+    jewelCount: parsed.jewels.length,
+    passiveNodeCount: parsed.passiveTree.nodes.length,
+    notes: parsed.notes
+  };
+}
 
 function buildSnapshotSummary(
   id: string,
@@ -108,42 +109,26 @@ function buildSnapshotSummary(
     id,
     profileId,
     importedAt,
-    build: parsed.build,
-    vitals: parsed.vitals,
-    equippedItemCount: parsed.items.length,
-    skillGroupCount: parsed.skills.length,
-    jewelCount: parsed.jewels.length,
-    passiveNodeCount: parsed.passiveTree.nodes.length,
+    ...extractBuildOverview(parsed),
     items: parsed.items,
     skills: parsed.skills,
     jewels: parsed.jewels,
-    passiveTree: parsed.passiveTree,
-    notes: parsed.notes
+    passiveTree: parsed.passiveTree
   };
 }
 
 function buildTargetBuildSummary(
-  profileId: string,
-  title: string,
-  guideUrl: string,
-  guideNotes: string,
-  updatedAt: string,
+  row: Pick<TargetBuildRow, "profile_id" | "title" | "guide_url" | "guide_notes" | "updated_at">,
   parsed: BuildStateData
 ): TargetBuildSummary {
   return {
-    profileId,
-    title,
-    guideUrl,
-    guideNotes,
-    updatedAt,
-    build: parsed.build,
-    vitals: parsed.vitals,
-    equippedItemCount: parsed.items.length,
-    skillGroupCount: parsed.skills.length,
-    jewelCount: parsed.jewels.length,
-    passiveNodeCount: parsed.passiveTree.nodes.length,
-    treeTitle: parsed.passiveTree.title,
-    notes: parsed.notes
+    profileId: row.profile_id,
+    title: row.title,
+    guideUrl: row.guide_url,
+    guideNotes: row.guide_notes,
+    updatedAt: row.updated_at,
+    ...extractBuildOverview(parsed),
+    treeTitle: parsed.passiveTree.title
   };
 }
 
@@ -167,26 +152,9 @@ function normalizePrerequisites(
     if (typeof val !== "number" || !Number.isFinite(val) || val < 0) {
       throw new Error(`Prerequisite ${key} must be a non-negative finite number.`);
     }
-    if (val > 0) {
-      out[key] = val;
-    }
+    out[key] = val;
   }
   return out;
-}
-
-function runInTransaction(db: DatabaseSync, fn: () => void): void {
-  db.exec("BEGIN");
-  try {
-    fn();
-    db.exec("COMMIT");
-  } catch (err) {
-    try {
-      db.exec("ROLLBACK");
-    } catch {
-      // Preserve the original failure if SQLite already rolled back.
-    }
-    throw err;
-  }
 }
 
 export function openPlannerWorkspace(options: OpenPlannerWorkspaceOptions): PlannerWorkspace {
@@ -342,16 +310,7 @@ export function openPlannerWorkspace(options: OpenPlannerWorkspaceOptions): Plan
         ? buildSnapshotSummary(latestRow.id, latestRow.profile_id, latestRow.imported_at, parsedSnapshot)
         : null;
     const activeTargetBuild =
-      targetRow && parsedTarget
-        ? buildTargetBuildSummary(
-            targetRow.profile_id,
-            targetRow.title,
-            targetRow.guide_url,
-            targetRow.guide_notes,
-            targetRow.updated_at,
-            parsedTarget
-          )
-        : null;
+      targetRow && parsedTarget ? buildTargetBuildSummary(targetRow, parsedTarget) : null;
 
     const milestoneBundles = readMilestoneBundles(activeProfileId);
     const upgradePlan =
@@ -463,43 +422,45 @@ export function openPlannerWorkspace(options: OpenPlannerWorkspaceOptions): Plan
       assertProfileExists(profileId);
       const rawTrimmed = input.rawInput?.trim() ?? "";
 
-      let rawXml: string;
-      let parsedWithoutRaw: BuildStateData;
-      let parsedJson: string;
-
+      let decodedNew: ParsedPob2Build | null = null;
       if (rawTrimmed) {
         const decoded = decodePob2Input(rawTrimmed);
         if (!decoded.ok) {
           return { ok: false, error: decoded.error };
         }
-        const { rawXml: decodedXml, ...rest } = decoded.data;
-        rawXml = decodedXml;
-        parsedWithoutRaw = rest;
-        parsedJson = JSON.stringify(rest);
-      } else {
-        const existing = db
-          .prepare("SELECT raw_xml, parsed_json FROM target_builds WHERE profile_id = ?")
-          .get(profileId) as { raw_xml: string; parsed_json: string } | undefined;
-        if (!existing) {
-          return {
-            ok: false,
-            error: {
-              code: "EMPTY_INPUT",
-              message: "Paste a Target Build PoB2 share code or raw <PathOfBuilding2> XML."
-            }
-          };
-        }
-        rawXml = existing.raw_xml;
-        parsedJson = existing.parsed_json;
-        parsedWithoutRaw = JSON.parse(existing.parsed_json) as BuildStateData;
+        decodedNew = decoded.data;
       }
 
-      const title = input.title?.trim() || formatFallbackTargetTitle(parsedWithoutRaw);
       const guideUrl = input.guideUrl.trim();
       const guideNotes = input.guideNotes.trim();
       const updatedAt = clock().toISOString();
 
-      runInTransaction(db, () => {
+      const saved = runInTransaction(db, () => {
+        const existing = db
+          .prepare("SELECT title, raw_xml, parsed_json FROM target_builds WHERE profile_id = ?")
+          .get(profileId) as { title: string; raw_xml: string; parsed_json: string } | undefined;
+
+        let rawXml: string;
+        let parsedJson: string;
+        let parsedWithoutRaw: BuildStateData;
+
+        if (decodedNew) {
+          const { rawXml: nextXml, ...rest } = decodedNew;
+          rawXml = nextXml;
+          parsedWithoutRaw = rest;
+          parsedJson = JSON.stringify(rest);
+        } else {
+          if (!existing) {
+            return null;
+          }
+          rawXml = existing.raw_xml;
+          parsedJson = existing.parsed_json;
+          parsedWithoutRaw = JSON.parse(existing.parsed_json) as BuildStateData;
+        }
+
+        const title =
+          input.title?.trim() || existing?.title || formatFallbackTargetTitle(parsedWithoutRaw);
+
         db.prepare(
           `INSERT INTO target_builds (
              profile_id, title, guide_url, guide_notes, raw_xml, parsed_json, updated_at
@@ -514,18 +475,21 @@ export function openPlannerWorkspace(options: OpenPlannerWorkspaceOptions): Plan
         ).run(profileId, title, guideUrl, guideNotes, rawXml, parsedJson, updatedAt);
         db.prepare("UPDATE profiles SET updated_at = ? WHERE id = ?").run(updatedAt, profileId);
         setAppState(ACTIVE_PROFILE_KEY, profileId);
+        return true;
       });
 
+      if (!saved) {
+        return {
+          ok: false,
+          error: {
+            code: "EMPTY_INPUT",
+            message: "Paste a Target Build PoB2 share code or raw <PathOfBuilding2> XML."
+          }
+        };
+      }
+
       const state = readWorkspaceState();
-      const targetBuild = buildTargetBuildSummary(
-        profileId,
-        title,
-        guideUrl,
-        guideNotes,
-        updatedAt,
-        parsedWithoutRaw
-      );
-      return { ok: true, state, targetBuild };
+      return { ok: true, state, targetBuild: state.activeTargetBuild! };
     },
 
     async saveMilestoneBundle(
@@ -562,7 +526,9 @@ export function openPlannerWorkspace(options: OpenPlannerWorkspaceOptions): Plan
           ).run(name, notes, prerequisitesJson, memberKeysJson, nowIso, input.id, profileId);
         } else {
           const maxOrderRow = db
-            .prepare("SELECT COALESCE(MAX(sort_order), -1) AS max_order FROM milestone_bundles WHERE profile_id = ?")
+            .prepare(
+              "SELECT COALESCE(MAX(sort_order), -1) AS max_order FROM milestone_bundles WHERE profile_id = ?"
+            )
             .get(profileId) as { max_order: number } | undefined;
           const sortOrder = Number(maxOrderRow?.max_order ?? -1) + 1;
           db.prepare(
@@ -597,6 +563,7 @@ export function openPlannerWorkspace(options: OpenPlannerWorkspaceOptions): Plan
           profileId
         );
         db.prepare("UPDATE profiles SET updated_at = ? WHERE id = ?").run(nowIso, profileId);
+        setAppState(ACTIVE_PROFILE_KEY, profileId);
       });
       return readWorkspaceState();
     },

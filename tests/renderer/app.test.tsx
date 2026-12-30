@@ -247,9 +247,12 @@ describe("App", () => {
     );
     await user.click(within(targetDialog).getByRole("button", { name: "Save Target Build" }));
 
-    // Upgrade Queue renders with Target metadata and Guide notes trigger
+    // Upgrade Queue renders with Target metadata, clickable Guide URL, and Guide notes trigger
     expect(await screen.findByRole("heading", { name: "Upgrade Queue" })).toBeInTheDocument();
     expect(within(screen.getByRole("main")).getByText("Target: Peuget2 Immortal Whirling Blades")).toBeInTheDocument();
+    expect(
+      within(screen.getByRole("main")).getByRole("link", { name: "https://poe.ninja/poe2/pob/31d08" })
+    ).toHaveAttribute("href", "https://poe.ninja/poe2/pob/31d08");
 
     await user.click(screen.getByRole("button", { name: "Guide notes" }));
     const notesDialog = screen.getByRole("dialog", { name: "Guide Notes" });
@@ -275,6 +278,22 @@ describe("App", () => {
 
     const state = await ws.getWorkspaceState();
     expect(state.activeTargetBuild?.title).toBe("Peuget2 Immortal Whirling Blades");
+  });
+
+  it("shows a saved Target Build before any Snapshot is imported", async () => {
+    const now = new Date("2026-12-30T01:00:00.000Z");
+    const { ws } = createTestWorkspace(() => now);
+    const profileId = (await ws.getWorkspaceState()).activeProfileId;
+
+    await ws.saveTargetBuild(profileId, {
+      rawInput: createTargetBuildPob2Xml(),
+      guideUrl: "https://poe.ninja/poe2/pob/31d08",
+      guideNotes: "Pre-import notes"
+    });
+
+    render(<App api={ws} now={() => now} />);
+    expect(await screen.findByText(/Target saved: Peuget2 Immortal Whirling Blades/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Guide notes" })).toBeInTheDocument();
   });
 
   it("creates a Milestone Bundle that gates locked pieces below general upgrades and unlocks when a higher-Spirit Snapshot is imported", async () => {
@@ -304,7 +323,7 @@ describe("App", () => {
 
     const bundleSection = await screen.findByRole("region", { name: "Milestone Bundles" });
     expect(within(bundleSection).getByText("Immortal Defensive Swap")).toBeInTheDocument();
-    expect(within(bundleSection).getByText(/Locked · 0\/3 ready/)).toBeInTheDocument();
+    expect(within(bundleSection).getByText(/Locked · 0\/3 matched/)).toBeInTheDocument();
     expect(within(bundleSection).getByText(/Requires: Spirit 130\/160/)).toBeInTheDocument();
 
     const getQueueTitles = () =>
@@ -321,7 +340,7 @@ describe("App", () => {
       createDiffSnapshotPob2Xml({ spirit: 160, spiritUnreserved: 15, fireResist: 75, chaosResist: 50, str: 120, reqStr: 114 })
     );
 
-    expect(await within(bundleSection).findByText(/Ready · 0\/3 ready/)).toBeInTheDocument();
+    expect(await within(bundleSection).findByText(/Ready · 0\/3 matched/)).toBeInTheDocument();
     const readyOrder = getQueueTitles();
     const weaponIdxReady = readyOrder.findIndex((t) => t.includes("Weapon 1 — Nightfall Fang"));
     const jewelIdxReady = readyOrder.findIndex((t) => t.includes("Jewel (Node 26725)"));

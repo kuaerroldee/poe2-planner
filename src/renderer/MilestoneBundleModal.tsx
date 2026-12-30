@@ -17,22 +17,24 @@ interface PrereqFieldDef {
   placeholder: string;
 }
 
-const PREREQ_FIELDS: PrereqFieldDef[] = [
+const PREREQ_FIELDS: readonly PrereqFieldDef[] = [
   { key: "minSpirit", label: "Min Spirit", placeholder: "160" },
   { key: "minFireResist", label: "Min Fire %", placeholder: "75" },
   { key: "minColdResist", label: "Min Cold %", placeholder: "75" },
   { key: "minLightningResist", label: "Min Light %", placeholder: "75" },
-  { key: "minChaosResist", label: "Min Chaos %", placeholder: "50" },
+  { key: "minChaosResist", label: "Min Chaos %", placeholder: "0" },
   { key: "minStr", label: "Min Str", placeholder: "114" },
   { key: "minDex", label: "Min Dex", placeholder: "180" },
   { key: "minInt", label: "Min Int", placeholder: "150" }
 ];
 
-function prereqsToDraft(prereqs: MilestoneBundlePrerequisites | undefined): Record<string, string> {
-  const draft: Record<string, string> = {};
+type PrereqDraft = Partial<Record<keyof MilestoneBundlePrerequisites, string>>;
+
+function prereqsToDraft(prereqs: MilestoneBundlePrerequisites | undefined): PrereqDraft {
+  const draft: PrereqDraft = {};
   for (const field of PREREQ_FIELDS) {
     const val = prereqs?.[field.key];
-    draft[field.key] = val !== undefined && val > 0 ? String(val) : "";
+    draft[field.key] = val !== undefined ? String(val) : "";
   }
   return draft;
 }
@@ -46,7 +48,7 @@ export function MilestoneBundleModal({
 }: MilestoneBundleModalProps) {
   const [name, setName] = useState("");
   const [notes, setNotes] = useState("");
-  const [prereqDraft, setPrereqDraft] = useState<Record<string, string>>({});
+  const [prereqDraft, setPrereqDraft] = useState<PrereqDraft>({});
   const [selectedKeys, setSelectedKeys] = useState<Set<string>>(new Set());
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -90,9 +92,7 @@ export function MilestoneBundleModal({
         setError(`${field.label} must be a non-negative number.`);
         return;
       }
-      if (num > 0) {
-        prerequisites[field.key] = num;
-      }
+      prerequisites[field.key] = num;
     }
 
     setBusy(true);
@@ -119,9 +119,9 @@ export function MilestoneBundleModal({
   for (const item of availableUpgrades) {
     optionMap.set(item.key, item.title);
   }
-  for (const key of selectedKeys) {
+  for (const key of editingBundle?.memberKeys ?? []) {
     if (!optionMap.has(key)) {
-      optionMap.set(key, `${key} (matched)`);
+      optionMap.set(key, `${key} (not in pending queue)`);
     }
   }
   const options = [...optionMap.entries()];

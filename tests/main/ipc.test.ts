@@ -120,6 +120,30 @@ describe("registerPlannerIpcHandlers", () => {
         memberKeys: [123]
       })
     ).toThrow(TypeError);
+    expect(() =>
+      handlers.get(IPC_CHANNELS.saveMilestoneBundle)!(null, "p1", {
+        name: "NaN Prereq",
+        notes: "",
+        prerequisites: { minSpirit: Number.NaN },
+        memberKeys: ["gear:Body Armour"]
+      })
+    ).toThrow(TypeError);
+    expect(() =>
+      handlers.get(IPC_CHANNELS.saveMilestoneBundle)!(null, "p1", {
+        name: "Huge Prereq",
+        notes: "",
+        prerequisites: { minSpirit: 100_001 },
+        memberKeys: ["gear:Body Armour"]
+      })
+    ).toThrow(RangeError);
+    expect(() => handlers.get(IPC_CHANNELS.createProfile)!(null, [])).toThrow(TypeError);
+    expect(() =>
+      handlers.get(IPC_CHANNELS.saveTargetBuild)!(null, "p1", {
+        title: "x".repeat(201),
+        guideUrl: "",
+        guideNotes: ""
+      })
+    ).toThrow(RangeError);
     expect(() => handlers.get(IPC_CHANNELS.deleteMilestoneBundle)!(null, "p1", "")).toThrow(TypeError);
   });
 });

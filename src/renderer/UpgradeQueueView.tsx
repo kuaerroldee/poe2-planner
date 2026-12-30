@@ -1,13 +1,12 @@
 import { useId, useRef, useState } from "react";
 import type {
-  MilestoneBundleDefinition,
   MilestoneBundleStatus,
   UpgradeCategory,
   UpgradePlan,
   UpgradeQueueItem
 } from "../core/pob";
 import type { TargetBuildSummary } from "../shared/planner-api";
-import { handleTabListKeyDown } from "./ui-helpers";
+import { handleTabListKeyDown, isSafeHttpUrl } from "./ui-helpers";
 
 type FilterCategory = "all" | UpgradeCategory;
 
@@ -20,14 +19,40 @@ const FILTER_TABS: readonly { id: FilterCategory; label: string }[] = [
 ];
 const FILTER_IDS = FILTER_TABS.map((tab) => tab.id);
 
+const BUNDLE_STATUS_META: Record<
+  MilestoneBundleStatus["status"],
+  { prefix: string; tagClass: string; memberTagClass: string; memberText: string; summary: string }
+> = {
+  complete: {
+    prefix: "Complete",
+    tagClass: "tag tag-ok",
+    memberTagClass: "tag tag-ok",
+    memberText: "Matched",
+    summary: "All pieces match Target Build"
+  },
+  locked: {
+    prefix: "Locked",
+    tagClass: "tag tag-warn",
+    memberTagClass: "tag tag-warn",
+    memberText: "Locked",
+    summary: "Waiting for prerequisites"
+  },
+  ready: {
+    prefix: "Ready",
+    tagClass: "tag tag-accent",
+    memberTagClass: "tag tag-accent",
+    memberText: "Ready",
+    summary: "Prerequisites met — equip together"
+  }
+};
+
 export interface UpgradeQueueViewProps {
   targetBuild: TargetBuildSummary;
   upgradePlan: UpgradePlan;
-  milestoneBundles: MilestoneBundleDefinition[];
   onOpenGuideNotes: () => void;
   onEditTarget: () => void;
   onCreateBundle: () => void;
-  onEditBundle: (bundle: MilestoneBundleDefinition) => void;
+  onEditBundle: (bundleId: string) => void;
   onDeleteBundle: (bundleId: string) => void;
   onToggleSnapshotDetails: () => void;
   showingSnapshotDetails: boolean;
@@ -46,29 +71,9 @@ function getRowTag(item: UpgradeQueueItem): { text: string; className: string } 
   return null;
 }
 
-function getBundleStatusLabel(bundle: MilestoneBundleStatus): { text: string; tagClass: string } {
-  if (bundle.status === "complete") {
-    return {
-      text: `Complete · ${bundle.readyCount}/${bundle.totalCount}`,
-      tagClass: "tag tag-ok"
-    };
-  }
-  if (bundle.status === "locked") {
-    return {
-      text: `Locked · ${bundle.readyCount}/${bundle.totalCount} ready`,
-      tagClass: "tag tag-warn"
-    };
-  }
-  return {
-    text: `Ready · ${bundle.readyCount}/${bundle.totalCount} ready`,
-    tagClass: "tag tag-accent"
-  };
-}
-
 export function UpgradeQueueView({
   targetBuild,
   upgradePlan,
-  milestoneBundles,
   onOpenGuideNotes,
   onEditTarget,
   onCreateBundle,
@@ -81,20 +86,16 @@ export function UpgradeQueueView({
   const tabRefs = useRef<Partial<Record<FilterCategory, HTMLButtonElement | null>>>({});
   const tabBaseId = useId();
 
-  const bundleDefById = new Map(milestoneBundles.map((b) => [b.id, b]));
   const visibleItems =
     filter === "all"
       ? upgradePlan.queue
       : upgradePlan.queue.filter((item) => item.category === filter);
 
-  const selectTab = (next: FilterCategory, shouldFocus = false) => {
+  const selectTab = (next: FilterCategory) => {
     setFilter(next);
     const el = tabRefs.current[next];
     if (el && typeof el.scrollIntoView === "function") {
       el.scrollIntoView({ block: "nearest", inline: "nearest" });
-    }
-    if (shouldFocus) {
-      el?.focus();
     }
   };
 
@@ -108,7 +109,21 @@ export function UpgradeQueueView({
             {targetBuild.guideUrl ? (
               <>
                 <span aria-hidden="true">·</span>
-                <span className="mono">{targetBuild.guideUrl}</span>
+                {isSafeHttpUrl(targetBuild.guideUrl) ? (
+                  <a
+                    href={targetBuild.guideUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="guide-link mono header-guide-url"
+                    title={targetBuild.guideUrl}
+                  >
+                    {targetBuild.guideUrl}
+                  </a>
+                ) : (
+                  <span className="mono header-guide-url" title={targetBuild.guideUrl}>
+                    {targetBuild.guideUrl}
+                  </span>
+                )}
               </>
             ) : null}
             <span aria-hidden="true">·</span>
@@ -134,37 +149,34 @@ export function UpgradeQueueView({
       {upgradePlan.milestoneBundles.length > 0 ? (
         <section className="milestone-list" aria-label="Milestone Bundles">
           {upgradePlan.milestoneBundles.map((bundle) => {
-            const status = getBundleStatusLabel(bundle);
-            const rawDef = bundleDefById.get(bundle.id);
+            const meta = BUNDLE_STATUS_META[bundle.status];
             return (
               <article
                 key={bundle.id}
-                className={bundle.status === "complete" || bundle.status === "ready" ? "milestone-bar ready" : "milestone-bar"}
+                className={bundle.status === "locked" ? "milestone-bar" : "milestone-bar ready"}
               >
                 <div className="milestone-top">
                   <div className="milestone-heading">
                     <span>{bundle.name}</span>
-                    <span className={status.tagClass}>{status.text}</span>
+                    <span className={meta.tagClass}>
+                      {meta.prefix} · {bundle.readyCount}/{bundle.totalCount} matched
+                    </span>
                   </div>
                   <div className="milestone-meta">
                     {bundle.unmetPrerequisites.length > 0 ? (
                       <span className="prereq-warn">
                         Requires: {bundle.unmetPrerequisites.join(" · ")}
                       </span>
-                    ) : bundle.status === "complete" ? (
-                      <span>All pieces match Target Build</span>
                     ) : (
-                      <span>Prerequisites met — equip together</span>
+                      <span>{meta.summary}</span>
                     )}
-                    {rawDef ? (
-                      <button
-                        type="button"
-                        className="inline-link"
-                        onClick={() => onEditBundle(rawDef)}
-                      >
-                        Edit
-                      </button>
-                    ) : null}
+                    <button
+                      type="button"
+                      className="inline-link"
+                      onClick={() => onEditBundle(bundle.id)}
+                    >
+                      Edit
+                    </button>
                     <button
                       type="button"
                       className="inline-link link-danger"
@@ -174,6 +186,7 @@ export function UpgradeQueueView({
                     </button>
                   </div>
                 </div>
+                {bundle.notes ? <p className="bundle-notes">{bundle.notes}</p> : null}
                 <div className="milestone-items">
                   {bundle.members.map((member) => (
                     <div key={member.upgradeKey} className="milestone-piece">
@@ -181,8 +194,12 @@ export function UpgradeQueueView({
                         <span className="piece-name">{member.label}</span>
                         <span className="piece-sub">{member.reason}</span>
                       </div>
-                      <span className={member.satisfied ? "tag tag-ok" : bundle.status === "locked" ? "tag tag-warn" : "tag tag-accent"}>
-                        {member.satisfied ? "Matched" : bundle.status === "locked" ? "Locked" : "Ready"}
+                      <span
+                        className={
+                          member.satisfied ? "tag tag-ok" : meta.memberTagClass
+                        }
+                      >
+                        {member.satisfied ? "Matched" : member.reason.startsWith("Unverified") ? "Unverified" : meta.memberText}
                       </span>
                     </div>
                   ))}
@@ -211,7 +228,7 @@ export function UpgradeQueueView({
           aria-label="Filter upgrades by category"
           onKeyDown={(event) => {
             handleTabListKeyDown(event, FILTER_IDS, filter, selectTab, (next) => {
-              selectTab(next, true);
+              tabRefs.current[next]?.focus();
             });
           }}
         >
@@ -285,7 +302,7 @@ export function UpgradeQueueView({
                     {item.lockReason ? (
                       <div className="queue-lock-note">{item.lockReason}</div>
                     ) : null}
-                    {item.addressesDeficits.length > 0 ? (
+                    {!item.bundleLocked && item.addressesDeficits.length > 0 ? (
                       <div className="queue-detail-meta">
                         Addresses hard floor: {item.addressesDeficits.join(", ")}
                       </div>

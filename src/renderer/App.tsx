@@ -377,11 +377,14 @@ export function App({ api, now = () => new Date() }: AppProps) {
     rawInput: string
   ): Promise<{ ok: true } | { ok: false; message: string }> => {
     if (!state) return { ok: false, message: "Workspace is still loading." };
+    const seq = selectSeqRef.current;
     const result = await api.importSnapshot(state.activeProfileId, rawInput);
     if (!result.ok) {
       return { ok: false, message: result.error.message };
     }
-    setState(result.state);
+    if (seq === selectSeqRef.current) {
+      setState(result.state);
+    }
     return { ok: true };
   };
 
@@ -389,28 +392,41 @@ export function App({ api, now = () => new Date() }: AppProps) {
     input: SaveTargetBuildInput
   ): Promise<{ ok: true } | { ok: false; message: string }> => {
     if (!state) return { ok: false, message: "Workspace is still loading." };
+    const seq = selectSeqRef.current;
     const result = await api.saveTargetBuild(state.activeProfileId, input);
     if (!result.ok) {
       return { ok: false, message: result.error.message };
     }
-    setState(result.state);
+    if (seq === selectSeqRef.current) {
+      setState(result.state);
+    }
     return { ok: true };
   };
 
   const handleSaveBundle = async (input: SaveMilestoneBundleInput): Promise<void> => {
-    if (!state) return;
+    if (!state) {
+      throw new Error("Workspace is still loading.");
+    }
+    const seq = selectSeqRef.current;
     const nextState = await api.saveMilestoneBundle(state.activeProfileId, input);
-    setState(nextState);
+    if (seq === selectSeqRef.current) {
+      setState(nextState);
+    }
   };
 
   const handleDeleteBundle = async (bundleId: string): Promise<void> => {
     if (!state) return;
+    const seq = selectSeqRef.current;
     setActionError(null);
     try {
       const nextState = await api.deleteMilestoneBundle(state.activeProfileId, bundleId);
-      setState(nextState);
+      if (seq === selectSeqRef.current) {
+        setState(nextState);
+      }
     } catch (err: unknown) {
-      setActionError(err instanceof Error ? err.message : "Failed to remove Milestone Bundle.");
+      if (seq === selectSeqRef.current) {
+        setActionError(err instanceof Error ? err.message : "Failed to remove Milestone Bundle.");
+      }
     }
   };
 
@@ -511,16 +527,18 @@ export function App({ api, now = () => new Date() }: AppProps) {
               <UpgradeQueueView
                 targetBuild={targetBuild}
                 upgradePlan={upgradePlan}
-                milestoneBundles={state?.milestoneBundles ?? []}
                 onOpenGuideNotes={() => setNotesOpen(true)}
                 onEditTarget={() => openSyncModal("target")}
                 onCreateBundle={() => {
                   setEditingBundle(null);
                   setBundleModalOpen(true);
                 }}
-                onEditBundle={(bundle) => {
-                  setEditingBundle(bundle);
-                  setBundleModalOpen(true);
+                onEditBundle={(bundleId) => {
+                  const bundle = state?.milestoneBundles.find((b) => b.id === bundleId) ?? null;
+                  if (bundle) {
+                    setEditingBundle(bundle);
+                    setBundleModalOpen(true);
+                  }
                 }}
                 onDeleteBundle={(bundleId) => {
                   void handleDeleteBundle(bundleId);
@@ -563,29 +581,65 @@ export function App({ api, now = () => new Date() }: AppProps) {
               />
             </>
           ) : (
-            <section className="empty-state">
-              <h1>Import your PoB2 Snapshot</h1>
-              <p>
-                In desktop Path of Building 2, import your character via GGG OAuth, then paste the
-                share code or raw XML to track vitals and Snapshot history locally.
-              </p>
-              <div className="modal-actions">
-                <button
-                  type="button"
-                  className="btn btn-primary"
-                  onClick={() => openSyncModal("snapshot")}
-                >
-                  Sync PoB2
-                </button>
-                <button
-                  type="button"
-                  className="btn"
-                  onClick={() => openSyncModal("target")}
-                >
-                  Load Target Build
-                </button>
-              </div>
-            </section>
+            <>
+              {targetBuild ? (
+                <section className="target-callout" aria-label="Saved Target Build">
+                  <div>
+                    <strong>Target saved: {targetBuild.title}</strong>
+                    <p className="target-callout-sub">
+                      {formatCharacterLabel(
+                        targetBuild.build.level,
+                        targetBuild.build.className || "Unknown",
+                        targetBuild.build.ascendClassName
+                      )}{" "}
+                      · {targetBuild.equippedItemCount} items · {targetBuild.skillGroupCount} skill
+                      groups · {targetBuild.passiveNodeCount} nodes
+                    </p>
+                  </div>
+                  <div className="header-actions">
+                    <button
+                      type="button"
+                      className="btn btn-ghost"
+                      onClick={() => setNotesOpen(true)}
+                    >
+                      Guide notes
+                    </button>
+                    <button
+                      type="button"
+                      className="btn"
+                      onClick={() => openSyncModal("target")}
+                    >
+                      Edit Target
+                    </button>
+                  </div>
+                </section>
+              ) : null}
+              <section className="empty-state">
+                <h1>Import your PoB2 Snapshot</h1>
+                <p>
+                  In desktop Path of Building 2, import your character via GGG OAuth, then paste the
+                  share code or raw XML to track vitals and Snapshot history locally.
+                </p>
+                <div className="modal-actions">
+                  <button
+                    type="button"
+                    className="btn btn-primary"
+                    onClick={() => openSyncModal("snapshot")}
+                  >
+                    Sync PoB2
+                  </button>
+                  {!targetBuild ? (
+                    <button
+                      type="button"
+                      className="btn"
+                      onClick={() => openSyncModal("target")}
+                    >
+                      Load Target Build
+                    </button>
+                  ) : null}
+                </div>
+              </section>
+            </>
           )}
         </div>
       </main>
@@ -637,6 +691,22 @@ export function App({ api, now = () => new Date() }: AppProps) {
           </>
         }
       >
+        {targetBuild ? (
+          <div className="field">
+            <span className="notes-label">Target PoB2 summary</span>
+            <p className="muted-note notes-body num">
+              {formatCharacterLabel(
+                targetBuild.build.level,
+                targetBuild.build.className || "Unknown",
+                targetBuild.build.ascendClassName
+              )}{" "}
+              · {formatCompactNumber(targetBuild.vitals.dps)} DPS ·{" "}
+              {formatCompactNumber(targetBuild.vitals.ehp)} EHP · {targetBuild.equippedItemCount}{" "}
+              items · {targetBuild.skillGroupCount} skill groups · {targetBuild.jewelCount} jewels ·{" "}
+              {targetBuild.passiveNodeCount} nodes
+            </p>
+          </div>
+        ) : null}
         {targetBuild?.guideUrl ? (
           <div className="field">
             <span className="notes-label">Guide URL</span>

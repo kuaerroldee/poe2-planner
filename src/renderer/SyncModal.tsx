@@ -40,6 +40,10 @@ export function SyncModal({
   const [targetError, setTargetError] = useState<string | null>(null);
   const [targetBusy, setTargetBusy] = useState(false);
 
+  const wasOpenRef = useRef(false);
+  const activeTargetRef = useRef(activeTargetBuild);
+  activeTargetRef.current = activeTargetBuild;
+
   const titleId = useId();
   const snapshotTabId = useId();
   const targetTabId = useId();
@@ -52,17 +56,33 @@ export function SyncModal({
   const targetFormId = useId();
 
   const tabRefs = useRef<Partial<Record<SyncModalTab, HTMLButtonElement | null>>>({});
+  const snapshotTextareaRef = useRef<HTMLTextAreaElement | null>(null);
+  const targetTextareaRef = useRef<HTMLTextAreaElement | null>(null);
 
   useEffect(() => {
-    if (!open) return;
+    const justOpened = open && !wasOpenRef.current;
+    wasOpenRef.current = open;
+    if (!justOpened) return;
+
+    const currentTarget = activeTargetRef.current;
     setTab(initialTab);
+    setSnapshotInput("");
     setSnapshotError(null);
     setTargetError(null);
-    setTargetTitle(activeTargetBuild?.title ?? "");
+    setTargetTitle(currentTarget?.title ?? "");
     setTargetInput("");
-    setGuideUrl(activeTargetBuild?.guideUrl ?? "");
-    setGuideNotes(activeTargetBuild?.guideNotes ?? "");
-  }, [open, initialTab, activeTargetBuild]);
+    setGuideUrl(currentTarget?.guideUrl ?? "");
+    setGuideNotes(currentTarget?.guideNotes ?? "");
+
+    // Move focus after tab state updates so reopening on a different tab focuses the visible input.
+    queueMicrotask(() => {
+      if (initialTab === "target") {
+        targetTextareaRef.current?.focus();
+      } else {
+        snapshotTextareaRef.current?.focus();
+      }
+    });
+  }, [open, initialTab]);
 
   const handleClose = () => {
     setSnapshotError(null);
@@ -214,6 +234,7 @@ export function SyncModal({
           <div className="field">
             <label htmlFor={snapshotInputId}>PoB2 share code or XML</label>
             <textarea
+              ref={snapshotTextareaRef}
               id={snapshotInputId}
               className="input mono"
               rows={5}
@@ -250,6 +271,7 @@ export function SyncModal({
           <div className="field">
             <label htmlFor={targetInputId}>Target Build PoB2 share code or XML</label>
             <textarea
+              ref={targetTextareaRef}
               id={targetInputId}
               className="input mono"
               rows={4}

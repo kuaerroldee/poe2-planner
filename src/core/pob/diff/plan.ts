@@ -11,8 +11,8 @@ import type {
   UpgradePriorityTier,
   UpgradeQueueItem
 } from "../plan-types";
-import { detectAllUpgrades, type CandidateUpgrade } from "./detectors";
-import { computeHardDeficits } from "./stats";
+import { detectAllUpgrades, getModuleForKey, type CandidateUpgrade } from "./detectors";
+import { computeHardDeficits, matchAddressedDeficits } from "./stats";
 
 const TIER_RANK: Record<UpgradePriorityTier, number> = {
   "cap-fix": 0,
@@ -75,7 +75,9 @@ function fallbackLabelForKey(key: string): string {
 function evaluateBundles(
   bundles: MilestoneBundleDefinition[],
   snapshot: BuildStateData,
-  candidatesByKey: Map<string, CandidateUpgrade>
+  candidatesByKey: Map<string, CandidateUpgrade>,
+  targetKeys: Set<string>,
+  failedModules: Set<string>
 ): {
   statuses: MilestoneBundleStatus[];
   bundleByKey: Map<string, MilestoneBundleStatus>;
@@ -86,35 +88,70 @@ function evaluateBundles(
   for (const bundle of bundles) {
     const unmetPrerequisites = evaluatePrerequisites(bundle.prerequisites, snapshot);
     const uniqueKeys = [...new Set(bundle.memberKeys.map((k) => k.trim()).filter(Boolean))];
+    const unverifiedLabels: string[] = [];
+
     const members: MilestoneBundleMemberStatus[] = uniqueKeys.map((upgradeKey) => {
       const candidate = candidatesByKey.get(upgradeKey);
-      if (!candidate) {
+      if (candidate) {
         return {
           upgradeKey,
-          label: fallbackLabelForKey(upgradeKey),
-          category: inferCategoryFromKey(upgradeKey),
-          satisfied: true,
-          reason: "Matches Target Build"
+          label: candidate.title,
+          category: candidate.category,
+          satisfied: false,
+          reason:
+            unmetPrerequisites.length > 0
+              ? `Waiting for ${unmetPrerequisites.join(", ")}`
+              : "Ready to equip together"
         };
       }
+
+      const mod = getModuleForKey(upgradeKey);
+      if (mod && failedModules.has(mod)) {
+        const label = fallbackLabelForKey(upgradeKey);
+        unverifiedLabels.push(label);
+        return {
+          upgradeKey,
+          label,
+          category: inferCategoryFromKey(upgradeKey),
+          satisfied: false,
+          reason: `Unverified (${mod} diff skipped)`
+        };
+      }
+
+      if (!targetKeys.has(upgradeKey)) {
+        const label = fallbackLabelForKey(upgradeKey);
+        unverifiedLabels.push(label);
+        return {
+          upgradeKey,
+          label,
+          category: inferCategoryFromKey(upgradeKey),
+          satisfied: false,
+          reason: "Unverified (not in Target Build)"
+        };
+      }
+
       return {
         upgradeKey,
-        label: candidate.title,
-        category: candidate.category,
-        satisfied: false,
-        reason:
-          unmetPrerequisites.length > 0
-            ? `Waiting for ${unmetPrerequisites.join(", ")}`
-            : "Ready to equip together"
+        label: fallbackLabelForKey(upgradeKey),
+        category: inferCategoryFromKey(upgradeKey),
+        satisfied: true,
+        reason: "Matches Target Build"
       };
     });
+
+    const allUnmet = [...unmetPrerequisites];
+    if (uniqueKeys.length === 0) {
+      allUnmet.push("No upgrade pieces configured");
+    } else if (unverifiedLabels.length > 0) {
+      allUnmet.push(`Unverified: ${unverifiedLabels.join(", ")}`);
+    }
 
     const readyCount = members.filter((m) => m.satisfied).length;
     const totalCount = members.length;
     const status: MilestoneBundleStatus["status"] =
-      totalCount > 0 && readyCount === totalCount
+      totalCount > 0 && readyCount === totalCount && allUnmet.length === 0
         ? "complete"
-        : unmetPrerequisites.length > 0
+        : allUnmet.length > 0
           ? "locked"
           : "ready";
 
@@ -126,14 +163,13 @@ function evaluateBundles(
       status,
       readyCount,
       totalCount,
-      unmetPrerequisites,
+      unmetPrerequisites: allUnmet,
       members
     };
 
     statuses.push(bundleStatus);
     for (const member of members) {
       const existing = bundleByKey.get(member.upgradeKey);
-      // A locked bundle takes precedence over ready/complete to prevent partial recommendation.
       if (!existing || (existing.status !== "locked" && bundleStatus.status === "locked")) {
         bundleByKey.set(member.upgradeKey, bundleStatus);
       }
@@ -147,19 +183,58 @@ export function buildUpgradePlan(input: BuildUpgradePlanInput): UpgradePlan {
   const { snapshot, targetBuild, milestoneBundles = [] } = input;
   const warnings: string[] = [];
 
-  // Pass 1: discover candidates without bundle floors so we know which bundles are incomplete.
-  const preliminaryDeficits = computeHardDeficits(snapshot, targetBuild, []);
-  const preliminaryCandidates = detectAllUpgrades(snapshot, targetBuild, preliminaryDeficits, []);
-  const prelimByKey = new Map(preliminaryCandidates.map((c) => [c.key, c]));
-  const incompleteBundles = milestoneBundles.filter((bundle) =>
-    bundle.memberKeys.some((key) => prelimByKey.has(key.trim()))
+  // Single detector pass: collect candidates, valid target keys, and any failed modules.
+  const baseDeficits = computeHardDeficits(snapshot, targetBuild, []);
+  const { candidates, targetKeys, failedModules } = detectAllUpgrades(
+    snapshot,
+    targetBuild,
+    baseDeficits,
+    warnings
   );
-
-  // Pass 2: include incomplete bundle prerequisite floors in hard deficits and collect warnings once.
-  const hardDeficits = computeHardDeficits(snapshot, targetBuild, incompleteBundles);
-  const candidates = detectAllUpgrades(snapshot, targetBuild, hardDeficits, warnings);
   const candidatesByKey = new Map(candidates.map((c) => [c.key, c]));
-  const { statuses, bundleByKey } = evaluateBundles(milestoneBundles, snapshot, candidatesByKey);
+
+  // Recompute hard deficits once with incomplete bundles' prerequisite floors included.
+  const incompleteBundles = milestoneBundles.filter((bundle) => {
+    const keys = bundle.memberKeys.map((k) => k.trim()).filter(Boolean);
+    return keys.length > 0 && keys.some((key) => candidatesByKey.has(key) || !targetKeys.has(key));
+  });
+  const hardDeficits =
+    incompleteBundles.length > 0
+      ? computeHardDeficits(snapshot, targetBuild, incompleteBundles)
+      : baseDeficits;
+
+  // Refresh deficit attribution on candidates with raw stat text when bundle floors raised deficits.
+  if (hardDeficits.length > baseDeficits.length || incompleteBundles.length > 0) {
+    for (const candidate of candidates) {
+      if (candidate.rawTargetText === undefined) continue;
+      const addressed = matchAddressedDeficits(
+        candidate.rawTargetText,
+        candidate.rawCurrentText ?? "",
+        hardDeficits
+      );
+      candidate.addressesDeficits = addressed;
+      if (addressed.length > 0) {
+        if (candidate.subKind === "rune") {
+          candidate.summary = `Addresses ${addressed.join(", ")} · Update runes/soul cores`;
+          candidate.baseScore = Math.max(candidate.baseScore, 98 + addressed.length * 10);
+        } else if (candidate.subKind === "jewel") {
+          candidate.summary = `Addresses ${addressed.join(", ")} · ${candidate.currentText} → ${candidate.targetText}`;
+          candidate.baseScore = Math.max(candidate.baseScore, 95 + addressed.length * 10);
+        } else {
+          candidate.summary = `Addresses ${addressed.join(", ")} · ${candidate.currentText} → ${candidate.targetText}`;
+          candidate.baseScore = Math.max(candidate.baseScore, 100 + addressed.length * 15);
+        }
+      }
+    }
+  }
+
+  const { statuses, bundleByKey } = evaluateBundles(
+    milestoneBundles,
+    snapshot,
+    candidatesByKey,
+    targetKeys,
+    failedModules
+  );
 
   const queue: UpgradeQueueItem[] = candidates.map((candidate) => {
     const bundle = bundleByKey.get(candidate.key) ?? null;
@@ -194,7 +269,7 @@ export function buildUpgradePlan(input: BuildUpgradePlanInput): UpgradePlan {
       bundleName: bundle?.name ?? null,
       bundleLocked: isLocked,
       lockReason,
-      addressesDeficits: candidate.addressesDeficits,
+      addressesDeficits: isLocked ? [] : candidate.addressesDeficits,
       details: candidate.details
     };
   });

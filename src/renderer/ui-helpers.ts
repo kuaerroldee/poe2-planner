@@ -1,13 +1,6 @@
 import type { KeyboardEvent } from "react";
 
-export function isSafeHttpUrl(rawUrl: string): boolean {
-  try {
-    const parsed = new URL(rawUrl.trim());
-    return parsed.protocol === "https:" || parsed.protocol === "http:";
-  } catch {
-    return false;
-  }
-}
+export { isSafeHttpUrl } from "../shared/constants";
 
 export function handleTabListKeyDown<T extends string>(
   event: KeyboardEvent<HTMLElement>,

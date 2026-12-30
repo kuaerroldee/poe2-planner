@@ -253,4 +253,119 @@ describe("buildUpgradePlan", () => {
     expect(completePlan.milestoneBundles[0]!.status).toBe("complete");
     expect(completePlan.milestoneBundles[0]!.readyCount).toBe(3);
   });
+
+  it("never marks missing or unverified bundle members as complete, and enforces zero-valued prerequisite floors", () => {
+    const target = parseBuild(createTargetBuildPob2Xml());
+    const snapshot = parseBuild(createDiffSnapshotPob2Xml({ chaosResist: -10, spirit: 160 }));
+
+    // Bundle referencing a slot absent from Target Build must stay locked/unverified
+    const missingMemberPlan = buildUpgradePlan({
+      snapshot,
+      targetBuild: target,
+      milestoneBundles: [
+        {
+          id: "bundle-stale",
+          name: "Stale Bundle",
+          notes: "",
+          prerequisites: { minChaosResist: 0 },
+          memberKeys: ["gear:Belt"]
+        }
+      ]
+    });
+    const staleStatus = missingMemberPlan.milestoneBundles[0]!;
+    expect(staleStatus.status).toBe("locked");
+    expect(staleStatus.readyCount).toBe(0);
+    expect(staleStatus.members[0]?.satisfied).toBe(false);
+    expect(staleStatus.members[0]?.reason).toMatch(/Unverified/i);
+    expect(staleStatus.unmetPrerequisites).toEqual(
+      expect.arrayContaining([
+        expect.stringMatching(/Chaos Resist -10%\/0%/),
+        expect.stringMatching(/Unverified: Belt/)
+      ])
+    );
+
+    // Zero-member corrupt bundle stays locked rather than ready
+    const emptyBundlePlan = buildUpgradePlan({
+      snapshot: target,
+      targetBuild: target,
+      milestoneBundles: [
+        { id: "empty", name: "Empty", notes: "", prerequisites: {}, memberKeys: [] }
+      ]
+    });
+    expect(emptyBundlePlan.milestoneBundles[0]!.status).toBe("locked");
+  });
+
+  it("handles disabled gems in socketCount, gemId-only gems, duplicate skill groups, bare rune markers, reordered mods, dual-stat mods, and avoids double-crediting runes on gear", () => {
+    const snapshot = parseBuild(createDiffSnapshotPob2Xml({ fireResist: 60, coldResist: 60, str: 90, reqStr: 95 }));
+    const target = parseBuild(createDiffSnapshotPob2Xml({ fireResist: 60, coldResist: 60, str: 90, reqStr: 95 }));
+
+    // Reordered mods on Body Armour should not produce a gear upgrade
+    const snapChest = snapshot.items.find((i) => i.slot === "Body Armour")!;
+    const targetChest = target.items.find((i) => i.slot === "Body Armour")!;
+    targetChest.rawText = snapChest.rawText.split("\n").reverse().join("\n");
+
+    // Disabled gem already occupies a socket; should NOT falsely ask for a 4-link upgrade
+    snapshot.skills[0]!.gems.push({
+      nameSpec: "Concentrated Effect",
+      skillId: "ConcentratedEffect",
+      gemId: "Metadata/Items/Gems/SkillGemConcentratedEffect",
+      level: 1,
+      quality: 0,
+      enabled: false
+    });
+    snapshot.skills[0]!.socketCount = 4;
+    target.skills[0]!.gems.push({
+      nameSpec: "Concentrated Effect",
+      skillId: "ConcentratedEffect",
+      gemId: "Metadata/Items/Gems/SkillGemConcentratedEffect",
+      level: 1,
+      quality: 0,
+      enabled: true
+    });
+    target.skills[0]!.socketCount = 4;
+
+    // Duplicate primary gem skill groups get distinct keys
+    target.skills.push({
+      slot: "Boots",
+      label: "Secondary",
+      enabled: true,
+      mainActiveSkill: 1,
+      socketCount: 4,
+      gems: [
+        { nameSpec: "Whirling Blades", skillId: "WhirlingBlades", gemId: "", level: 1, quality: 0, enabled: true },
+        { nameSpec: "", skillId: "", gemId: "GemSupportA", level: 1, quality: 0, enabled: true },
+        { nameSpec: "Close Combat", skillId: "CloseCombat", gemId: "", level: 1, quality: 0, enabled: true },
+        { nameSpec: "Martial Tempo", skillId: "MartialTempo", gemId: "", level: 1, quality: 0, enabled: true }
+      ]
+    });
+
+    // Weapon 1 gets a dual-res mod in a rune line + bare {rune} marker
+    const targetWeapon = target.items.find((i) => i.slot === "Weapon 1")!;
+    targetWeapon.rawText = `${targetWeapon.rawText}\n{rune}\n{rune}Soul Core: +15% to Fire and Cold Resistances`;
+
+    // Ring 1 gets a dual attribute mod directly on the gear item
+    const targetRing = target.items.find((i) => i.slot === "Ring 1")!;
+    targetRing.rawText = `${targetRing.rawText}\n+14 to Strength and Intelligence`;
+
+    const plan = buildUpgradePlan({ snapshot, targetBuild: target });
+
+    // Reordered chest mods ignored
+    expect(plan.queue.some((i) => i.key === "gear:Body Armour")).toBe(false);
+    // Socket link NOT falsely recommended when 4 sockets already exist (1 disabled gem)
+    expect(plan.queue.some((i) => i.key === "links:Whirling Blades")).toBe(false);
+    // Missing 4-link duplicate group gets unique key #2 and emits socket-links
+    expect(plan.queue.some((i) => i.key === "gem:Whirling Blades #2")).toBe(true);
+    expect(plan.queue.some((i) => i.key === "links:Whirling Blades #2")).toBe(true);
+    // Bare {rune} emits warning instead of empty entry
+    expect(plan.warnings.some((w) => /unreadable rune marker/i.test(w))).toBe(true);
+    // Rune dual-res credits rune:Weapon 1, NOT gear:Weapon 1 (which didn't change base item)
+    expect(plan.queue.some((i) => i.key === "gear:Weapon 1")).toBe(false);
+    const weaponRune = plan.queue.find((i) => i.key === "rune:Weapon 1");
+    expect(weaponRune?.addressesDeficits).toEqual(
+      expect.arrayContaining(["Fire Resistance", "Cold Resistance"])
+    );
+    // Ring dual-attribute mod credits Strength deficit
+    const ringItem = plan.queue.find((i) => i.key === "gear:Ring 1");
+    expect(ringItem?.addressesDeficits).toContain("Strength");
+  });
 });

@@ -32,14 +32,52 @@ function zeroStats(): StatContribution {
 
 function addRuneAliasContribution(line: string, stats: StatContribution): void {
   const lower = line.toLowerCase();
+  // Skip lines that already carry explicit numeric stat values (parsed above).
   if (lower.includes("%") || /\+\d+\s+to\b/i.test(line)) {
-    // Explicit stat line is already handled by numeric regexes below.
     return;
   }
   if (lower.includes("desert rune")) stats.fireResist += 12;
   if (lower.includes("glacial rune")) stats.coldResist += 12;
   if (lower.includes("storm rune")) stats.lightningResist += 12;
   if (lower.includes("soul core of azcapa")) stats.spirit += 15;
+}
+
+function applyResistanceByName(name: string, value: number, stats: StatContribution): boolean {
+  const lower = name.toLowerCase();
+  if (lower === "fire") {
+    stats.fireResist += value;
+    return true;
+  }
+  if (lower === "cold") {
+    stats.coldResist += value;
+    return true;
+  }
+  if (lower === "lightning") {
+    stats.lightningResist += value;
+    return true;
+  }
+  if (lower === "chaos") {
+    stats.chaosResist += value;
+    return true;
+  }
+  return false;
+}
+
+function applyAttributeByName(name: string, value: number, stats: StatContribution): boolean {
+  const lower = name.toLowerCase();
+  if (lower === "strength") {
+    stats.str += value;
+    return true;
+  }
+  if (lower === "dexterity") {
+    stats.dex += value;
+    return true;
+  }
+  if (lower === "intelligence") {
+    stats.int += value;
+    return true;
+  }
+  return false;
 }
 
 export function extractStatContribution(rawText: string): StatContribution {
@@ -52,48 +90,76 @@ export function extractStatContribution(rawText: string): StatContribution {
     if (!line || line.startsWith("--------")) continue;
 
     let matchedNumeric = false;
-    const addMatch = (regex: RegExp, apply: (value: number) => void) => {
+    const addMatch = (regex: RegExp, apply: (value: number, m: RegExpExecArray) => void) => {
       const m = regex.exec(line);
       if (m) {
         const value = Number(m[1]);
         if (Number.isFinite(value)) {
-          apply(value);
+          apply(value, m);
           matchedNumeric = true;
         }
       }
     };
 
-    addMatch(/([+-]?\d+)\s*%\s+to\s+Fire\s+Resistance/i, (v) => {
-      stats.fireResist += v;
-    });
-    addMatch(/([+-]?\d+)\s*%\s+to\s+Cold\s+Resistance/i, (v) => {
-      stats.coldResist += v;
-    });
-    addMatch(/([+-]?\d+)\s*%\s+to\s+Lightning\s+Resistance/i, (v) => {
-      stats.lightningResist += v;
-    });
-    addMatch(/([+-]?\d+)\s*%\s+to\s+Chaos\s+Resistance/i, (v) => {
-      stats.chaosResist += v;
-    });
-    addMatch(/([+-]?\d+)\s*%\s+to\s+all\s+Elemental\s+Resistances/i, (v) => {
-      stats.fireResist += v;
-      stats.coldResist += v;
-      stats.lightningResist += v;
-    });
-    addMatch(/([+-]?\d+)\s+to\s+Strength\b/i, (v) => {
-      stats.str += v;
-    });
-    addMatch(/([+-]?\d+)\s+to\s+Dexterity\b/i, (v) => {
-      stats.dex += v;
-    });
-    addMatch(/([+-]?\d+)\s+to\s+Intelligence\b/i, (v) => {
-      stats.int += v;
-    });
-    addMatch(/([+-]?\d+)\s+to\s+all\s+Attributes\b/i, (v) => {
-      stats.str += v;
-      stats.dex += v;
-      stats.int += v;
-    });
+    // Dual-element resistance (e.g. "+12% to Fire and Cold Resistances")
+    const dualResMatch = /([+-]?\d+)\s*%\s+to\s+(Fire|Cold|Lightning|Chaos)\s+and\s+(Fire|Cold|Lightning|Chaos)\s+Resistances/i.exec(
+      line
+    );
+    if (dualResMatch) {
+      const value = Number(dualResMatch[1]);
+      if (Number.isFinite(value)) {
+        applyResistanceByName(dualResMatch[2]!, value, stats);
+        applyResistanceByName(dualResMatch[3]!, value, stats);
+        matchedNumeric = true;
+      }
+    } else {
+      addMatch(/([+-]?\d+)\s*%\s+to\s+Fire\s+Resistance/i, (v) => {
+        stats.fireResist += v;
+      });
+      addMatch(/([+-]?\d+)\s*%\s+to\s+Cold\s+Resistance/i, (v) => {
+        stats.coldResist += v;
+      });
+      addMatch(/([+-]?\d+)\s*%\s+to\s+Lightning\s+Resistance/i, (v) => {
+        stats.lightningResist += v;
+      });
+      addMatch(/([+-]?\d+)\s*%\s+to\s+Chaos\s+Resistance/i, (v) => {
+        stats.chaosResist += v;
+      });
+      addMatch(/([+-]?\d+)\s*%\s+to\s+all\s+Elemental\s+Resistances/i, (v) => {
+        stats.fireResist += v;
+        stats.coldResist += v;
+        stats.lightningResist += v;
+      });
+    }
+
+    // Dual attributes (e.g. "+14 to Strength and Intelligence")
+    const dualAttrMatch = /([+-]?\d+)\s+to\s+(Strength|Dexterity|Intelligence)\s+and\s+(Strength|Dexterity|Intelligence)\b/i.exec(
+      line
+    );
+    if (dualAttrMatch) {
+      const value = Number(dualAttrMatch[1]);
+      if (Number.isFinite(value)) {
+        applyAttributeByName(dualAttrMatch[2]!, value, stats);
+        applyAttributeByName(dualAttrMatch[3]!, value, stats);
+        matchedNumeric = true;
+      }
+    } else {
+      addMatch(/([+-]?\d+)\s+to\s+Strength\b/i, (v) => {
+        stats.str += v;
+      });
+      addMatch(/([+-]?\d+)\s+to\s+Dexterity\b/i, (v) => {
+        stats.dex += v;
+      });
+      addMatch(/([+-]?\d+)\s+to\s+Intelligence\b/i, (v) => {
+        stats.int += v;
+      });
+      addMatch(/([+-]?\d+)\s+to\s+all\s+Attributes\b/i, (v) => {
+        stats.str += v;
+        stats.dex += v;
+        stats.int += v;
+      });
+    }
+
     addMatch(/([+-]?\d+)\s+to\s+(?:maximum\s+)?Spirit\b/i, (v) => {
       stats.spirit += v;
     });
@@ -109,15 +175,23 @@ export function extractStatContribution(rawText: string): StatContribution {
 function getBundleMaxPrereq(
   bundles: MilestoneBundleDefinition[],
   key: keyof MilestoneBundleDefinition["prerequisites"]
-): number {
-  let max = 0;
+): number | undefined {
+  let max: number | undefined;
   for (const bundle of bundles) {
     const val = bundle.prerequisites[key];
-    if (typeof val === "number" && Number.isFinite(val) && val > max) {
-      max = val;
+    if (typeof val === "number" && Number.isFinite(val)) {
+      if (max === undefined || val > max) {
+        max = val;
+      }
     }
   }
   return max;
+}
+
+function maxOptionalFloor(base: number | undefined, extra: number | undefined): number | undefined {
+  if (base === undefined) return extra;
+  if (extra === undefined) return base;
+  return Math.max(base, extra);
 }
 
 export function computeHardDeficits(
@@ -138,10 +212,10 @@ export function computeHardDeficits(
     kind: HardDeficit["kind"],
     label: string,
     current: number,
-    required: number,
+    required: number | undefined,
     unit = ""
   ) => {
-    if (required > 0 && current < required) {
+    if (required !== undefined && current < required) {
       const missing = required - current;
       deficits.push({
         id,
@@ -160,7 +234,7 @@ export function computeHardDeficits(
     "resistance",
     "Fire Resistance",
     snapRes.fire,
-    Math.max(ELEMENTAL_CAP, getBundleMaxPrereq(incompleteBundles, "minFireResist")),
+    maxOptionalFloor(ELEMENTAL_CAP, getBundleMaxPrereq(incompleteBundles, "minFireResist")),
     "%"
   );
   pushIfBelow(
@@ -168,7 +242,7 @@ export function computeHardDeficits(
     "resistance",
     "Cold Resistance",
     snapRes.cold,
-    Math.max(ELEMENTAL_CAP, getBundleMaxPrereq(incompleteBundles, "minColdResist")),
+    maxOptionalFloor(ELEMENTAL_CAP, getBundleMaxPrereq(incompleteBundles, "minColdResist")),
     "%"
   );
   pushIfBelow(
@@ -176,12 +250,13 @@ export function computeHardDeficits(
     "resistance",
     "Lightning Resistance",
     snapRes.lightning,
-    Math.max(ELEMENTAL_CAP, getBundleMaxPrereq(incompleteBundles, "minLightningResist")),
+    maxOptionalFloor(ELEMENTAL_CAP, getBundleMaxPrereq(incompleteBundles, "minLightningResist")),
     "%"
   );
 
-  const chaosFloor = Math.max(
-    targetRes.chaos > 0 ? Math.min(targetRes.chaos, ELEMENTAL_CAP) : 0,
+  const baseChaosFloor = targetRes.chaos > 0 ? Math.min(targetRes.chaos, ELEMENTAL_CAP) : undefined;
+  const chaosFloor = maxOptionalFloor(
+    baseChaosFloor,
     getBundleMaxPrereq(incompleteBundles, "minChaosResist")
   );
   pushIfBelow("resist-chaos", "resistance", "Chaos Resistance", snapRes.chaos, chaosFloor, "%");
@@ -191,29 +266,41 @@ export function computeHardDeficits(
     "attribute",
     "Strength",
     snapAttr.str,
-    Math.max(snapAttr.strReq, targetAttr.strReq, getBundleMaxPrereq(incompleteBundles, "minStr"))
+    maxOptionalFloor(
+      Math.max(snapAttr.strReq, targetAttr.strReq) || undefined,
+      getBundleMaxPrereq(incompleteBundles, "minStr")
+    )
   );
   pushIfBelow(
     "attr-dex",
     "attribute",
     "Dexterity",
     snapAttr.dex,
-    Math.max(snapAttr.dexReq, targetAttr.dexReq, getBundleMaxPrereq(incompleteBundles, "minDex"))
+    maxOptionalFloor(
+      Math.max(snapAttr.dexReq, targetAttr.dexReq) || undefined,
+      getBundleMaxPrereq(incompleteBundles, "minDex")
+    )
   );
   pushIfBelow(
     "attr-int",
     "attribute",
     "Intelligence",
     snapAttr.int,
-    Math.max(snapAttr.intReq, targetAttr.intReq, getBundleMaxPrereq(incompleteBundles, "minInt"))
+    maxOptionalFloor(
+      Math.max(snapAttr.intReq, targetAttr.intReq) || undefined,
+      getBundleMaxPrereq(incompleteBundles, "minInt")
+    )
   );
 
-  const spiritFloor = Math.max(
-    targetSpirit.total,
+  const spiritFloor = maxOptionalFloor(
+    targetSpirit.total > 0 ? targetSpirit.total : undefined,
     getBundleMaxPrereq(incompleteBundles, "minSpirit")
   );
   if (snapSpirit.unreserved < 0) {
-    const required = Math.max(spiritFloor, snapSpirit.total + Math.abs(snapSpirit.unreserved));
+    const required = Math.max(
+      spiritFloor ?? 0,
+      snapSpirit.total + Math.abs(snapSpirit.unreserved)
+    );
     deficits.push({
       id: "spirit",
       kind: "spirit",
@@ -231,14 +318,14 @@ export function computeHardDeficits(
 }
 
 const DEFICIT_STAT_KEY: Record<string, keyof StatContribution> = {
-  "Fire Resistance": "fireResist",
-  "Cold Resistance": "coldResist",
-  "Lightning Resistance": "lightningResist",
-  "Chaos Resistance": "chaosResist",
-  Strength: "str",
-  Dexterity: "dex",
-  Intelligence: "int",
-  Spirit: "spirit"
+  "resist-fire": "fireResist",
+  "resist-cold": "coldResist",
+  "resist-lightning": "lightningResist",
+  "resist-chaos": "chaosResist",
+  "attr-str": "str",
+  "attr-dex": "dex",
+  "attr-int": "int",
+  spirit: "spirit"
 };
 
 export function matchAddressedDeficits(
@@ -252,7 +339,7 @@ export function matchAddressedDeficits(
   const addressed: string[] = [];
 
   for (const deficit of hardDeficits) {
-    const statKey = DEFICIT_STAT_KEY[deficit.label];
+    const statKey = DEFICIT_STAT_KEY[deficit.id];
     if (!statKey) continue;
     if (targetStats[statKey] > currentStats[statKey]) {
       addressed.push(deficit.label);

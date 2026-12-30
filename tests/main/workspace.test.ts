@@ -438,6 +438,16 @@ describe("openPlannerWorkspace", () => {
     expect(stillSaved.activeTargetBuild?.title).toBe("Peuget2 Whirling Blades v2");
     expect(stillSaved.activeTargetBuild?.guideNotes).toBe("Updated Immortal notes");
 
+    // Metadata-only update with omitted title preserves custom title
+    const preservedTitle = await ws1.saveTargetBuild(shadowId, {
+      guideUrl: "https://mobalytics.gg/poe-2/builds/pueget2-shadow-league-starter",
+      guideNotes: "Notes tweaked again"
+    });
+    expect(preservedTitle.ok).toBe(true);
+    if (preservedTitle.ok) {
+      expect(preservedTitle.targetBuild.title).toBe("Peuget2 Whirling Blades v2");
+    }
+
     // Profile isolation
     const withAlt = await ws1.createProfile({ name: "Alt Monk", league: "Standard" });
     expect(withAlt.activeTargetBuild).toBeNull();

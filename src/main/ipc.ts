@@ -1,6 +1,14 @@
 import type { IpcMain } from "electron";
 import type { MilestoneBundlePrerequisites } from "../core/pob";
-import { MAX_POB2_INPUT_BYTES } from "../shared/constants";
+import {
+  MAX_BUNDLE_MEMBERS,
+  MAX_POB2_INPUT_BYTES,
+  MAX_PREREQ_VALUE,
+  MAX_TEXT_LENGTH,
+  MAX_TITLE_LENGTH,
+  MAX_URL_LENGTH,
+  PREREQ_KEYS
+} from "../shared/constants";
 import { IPC_CHANNELS } from "../shared/ipc-channels";
 import type {
   CreateProfileInput,
@@ -9,18 +17,6 @@ import type {
   SaveTargetBuildInput
 } from "../shared/planner-api";
 
-const MAX_BUNDLE_MEMBERS = 100;
-const PREREQ_KEYS: Array<keyof MilestoneBundlePrerequisites> = [
-  "minSpirit",
-  "minFireResist",
-  "minColdResist",
-  "minLightningResist",
-  "minChaosResist",
-  "minStr",
-  "minDex",
-  "minInt"
-];
-
 function assertObject(value: unknown, label: string): Record<string, unknown> {
   if (value === null || typeof value !== "object" || Array.isArray(value)) {
     throw new TypeError(`${label} must be an object.`);
@@ -28,16 +24,22 @@ function assertObject(value: unknown, label: string): Record<string, unknown> {
   return value as Record<string, unknown>;
 }
 
-function assertNonEmptyString(value: unknown, label: string): string {
+function assertNonEmptyString(value: unknown, label: string, maxLength = MAX_TITLE_LENGTH): string {
   if (typeof value !== "string" || !value.trim()) {
     throw new TypeError(`${label} must be a non-empty string.`);
+  }
+  if (value.length > maxLength) {
+    throw new RangeError(`${label} exceeds maximum length (${maxLength} characters).`);
   }
   return value;
 }
 
-function assertString(value: unknown, label: string): string {
+function assertString(value: unknown, label: string, maxLength = MAX_TEXT_LENGTH): string {
   if (typeof value !== "string") {
     throw new TypeError(`${label} must be a string.`);
+  }
+  if (value.length > maxLength) {
+    throw new RangeError(`${label} exceeds maximum length (${maxLength} characters).`);
   }
   return value;
 }
@@ -51,24 +53,26 @@ function assertCreateProfileInput(value: unknown): CreateProfileInput {
 }
 
 function assertRawPob2Input(value: unknown, label: string): string {
-  const text = assertString(value, label);
-  if (Buffer.byteLength(text, "utf8") > MAX_POB2_INPUT_BYTES) {
+  if (typeof value !== "string") {
+    throw new TypeError(`${label} must be a string.`);
+  }
+  if (Buffer.byteLength(value, "utf8") > MAX_POB2_INPUT_BYTES) {
     throw new RangeError(`${label} exceeds the maximum supported size (10 MB).`);
   }
-  return text;
+  return value;
 }
 
 function assertSaveTargetBuildInput(value: unknown): SaveTargetBuildInput {
   const candidate = assertObject(value, "Target Build input");
   const result: SaveTargetBuildInput = {
-    guideUrl: assertString(candidate.guideUrl, "Guide URL"),
-    guideNotes: assertString(candidate.guideNotes, "Guide notes")
+    guideUrl: assertString(candidate.guideUrl, "Guide URL", MAX_URL_LENGTH),
+    guideNotes: assertString(candidate.guideNotes, "Guide notes", MAX_TEXT_LENGTH)
   };
   if (candidate.rawInput !== undefined) {
     result.rawInput = assertRawPob2Input(candidate.rawInput, "Target Build input");
   }
   if (candidate.title !== undefined) {
-    result.title = assertString(candidate.title, "Target Build title");
+    result.title = assertString(candidate.title, "Target Build title", MAX_TITLE_LENGTH);
   }
   return result;
 }
@@ -82,8 +86,8 @@ function assertPrerequisites(value: unknown): MilestoneBundlePrerequisites {
     if (typeof raw !== "number" || !Number.isFinite(raw)) {
       throw new TypeError(`Prerequisite ${key} must be a finite number.`);
     }
-    if (raw < 0) {
-      throw new RangeError(`Prerequisite ${key} must be non-negative.`);
+    if (raw < 0 || raw > MAX_PREREQ_VALUE) {
+      throw new RangeError(`Prerequisite ${key} must be between 0 and ${MAX_PREREQ_VALUE}.`);
     }
     out[key] = raw;
   }
@@ -104,7 +108,7 @@ function assertSaveMilestoneBundleInput(value: unknown): SaveMilestoneBundleInpu
 
   const result: SaveMilestoneBundleInput = {
     name: assertNonEmptyString(candidate.name, "Milestone Bundle name"),
-    notes: assertString(candidate.notes, "Milestone Bundle notes"),
+    notes: assertString(candidate.notes, "Milestone Bundle notes", MAX_TEXT_LENGTH),
     prerequisites: assertPrerequisites(candidate.prerequisites),
     memberKeys
   };

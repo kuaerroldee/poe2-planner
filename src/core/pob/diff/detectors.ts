@@ -19,12 +19,40 @@ export interface CandidateUpgrade {
   baseScore: number;
   addressesDeficits: string[];
   details: string[];
+  rawTargetText?: string;
+  rawCurrentText?: string;
 }
 
+export interface DetectionResult {
+  candidates: CandidateUpgrade[];
+  targetKeys: Set<string>;
+  failedModules: Set<string>;
+}
+
+const BASE_SCORES = {
+  equipmentCapBase: 100,
+  equipmentCapPerDeficit: 15,
+  equipmentGeneral: 55,
+  runeCapBase: 98,
+  runeCapPerDeficit: 10,
+  runeGeneral: 62,
+  jewelCapBase: 95,
+  jewelCapPerDeficit: 10,
+  jewelGeneral: 58,
+  socketLinksBase: 70,
+  newSkillGroup: 68,
+  anoint: 66,
+  gemDeltaBase: 60,
+  gemDeltaPerGem: 2,
+  passiveTree: 50,
+  flaskCharm: 48
+} as const;
+
 const FLASK_OR_CHARM_RE = /^(?:Flask|Charm)\b/i;
-const RUNE_LINE_RE = /(?:\{rune\}|\(rune\)|\brune:|\bsoul core\b)/i;
+const RUNE_LINE_RE = /^(?:\{rune\}|\(rune\)|[A-Za-z0-9' -]*\brune\s*:|soul core\b)/i;
 const ALLOCATES_RE = /^(?:\{[^}]+\}|\([^)]+\)\s*)*\s*Allocates\b(.*)$/i;
-const METADATA_IGNORE_RE = /^(?:Item Class:|Rarity:|Sockets:|Implicits:|Unique ID:|Item Level:|LevelReq:|Armour:|Evasion:|Energy Shield:|Quality:|Crit:|Attacks per Second:|Range:|Requires)/i;
+const METADATA_IGNORE_RE =
+  /^(?:Item Class:|Rarity:|Sockets:|Implicits:|Unique ID:|Item Level:|LevelReq:|Armour:|Evasion:|Energy Shield:|Crit:|Attacks per Second:|Range:|Requires|Note:|Variant:|Radius:|Limited to:)/i;
 
 function isFlaskOrCharm(slot: string): boolean {
   return FLASK_OR_CHARM_RE.test(slot.trim());
@@ -45,7 +73,17 @@ function extractGearComparableLines(rawText: string): string[] {
     const normalized = normalizeTextLine(trimmed);
     if (normalized) lines.push(normalized);
   }
-  return lines;
+  return lines.sort((a, b) => a.localeCompare(b));
+}
+
+function stripNonGearLines(rawText: string): string {
+  return rawText
+    .split(/\r?\n/)
+    .filter((rawLine) => {
+      const trimmed = rawLine.trim();
+      return !RUNE_LINE_RE.test(trimmed) && !ALLOCATES_RE.test(trimmed);
+    })
+    .join("\n");
 }
 
 function formatItemLabel(item: Pob2Item | Pob2Jewel | undefined): string {
@@ -68,25 +106,59 @@ function extractModSummaryLines(rawText: string, limit = 5): string[] {
   return out.slice(-limit);
 }
 
+function isEmptyEntry(item: { name: string; baseType: string; rawText: string }): boolean {
+  return !item.name.trim() && !item.baseType.trim() && !item.rawText.trim();
+}
+
+function itemsMatch(
+  target: { rarity?: string; name: string; baseType: string; rawText: string },
+  current: { rarity?: string; name: string; baseType: string; rawText: string } | undefined
+): boolean {
+  if (!current) return false;
+  const targetLines = extractGearComparableLines(target.rawText);
+  const currentLines = extractGearComparableLines(current.rawText);
+  const targetSig = `${target.rarity ?? ""}|${target.name.trim()}|${target.baseType.trim()}|${targetLines.join("|")}`;
+  const currentSig = `${current.rarity ?? ""}|${current.name.trim()}|${current.baseType.trim()}|${currentLines.join("|")}`;
+  return targetSig === currentSig;
+}
+
+interface DetectorContext {
+  snapshot: BuildStateData;
+  targetBuild: BuildStateData;
+  hardDeficits: HardDeficit[];
+  warnings: string[];
+  targetKeys: Set<string>;
+}
+
 function runIsolatedDetector(
   moduleName: string,
-  fn: (warnings: string[]) => CandidateUpgrade[],
-  warnings: string[]
+  fn: () => CandidateUpgrade[],
+  warnings: string[],
+  failedModules: Set<string>
 ): CandidateUpgrade[] {
   try {
-    return fn(warnings);
+    return fn();
   } catch (err: unknown) {
+    failedModules.add(moduleName);
     const msg = err instanceof Error ? err.message : String(err);
     warnings.push(`[${moduleName}] skipped due to unexpected parse error: ${msg}`);
     return [];
   }
 }
 
-function detectEquipmentUpgrades(
-  snapshot: BuildStateData,
-  targetBuild: BuildStateData,
-  hardDeficits: HardDeficit[]
-): CandidateUpgrade[] {
+export function getModuleForKey(key: string): string | null {
+  if (key.startsWith("gear:")) return "equipment";
+  if (key.startsWith("gem:") || key.startsWith("links:")) return "gems";
+  if (key.startsWith("passives:")) return "passive-tree";
+  if (key.startsWith("jewel:")) return "jewels";
+  if (key.startsWith("anoint:")) return "anoint";
+  if (key.startsWith("rune:")) return "runes";
+  if (key.startsWith("flask-charm:")) return "flask-charm";
+  return null;
+}
+
+function detectEquipmentUpgrades(ctx: DetectorContext): CandidateUpgrade[] {
+  const { snapshot, targetBuild, hardDeficits, warnings, targetKeys } = ctx;
   const currentBySlot = new Map<string, Pob2Item>();
   for (const item of snapshot.items) {
     if (!isFlaskOrCharm(item.slot)) {
@@ -97,61 +169,62 @@ function detectEquipmentUpgrades(
   const results: CandidateUpgrade[] = [];
   for (const targetItem of targetBuild.items) {
     if (isFlaskOrCharm(targetItem.slot)) continue;
+    if (isEmptyEntry(targetItem)) {
+      warnings.push(`[equipment] Skipped unreadable ${targetItem.slot} entry.`);
+      continue;
+    }
+
+    const key = `gear:${targetItem.slot}`;
+    targetKeys.add(key);
+
     const currentItem = currentBySlot.get(targetItem.slot);
+    if (itemsMatch(targetItem, currentItem)) continue;
 
-    const targetLines = extractGearComparableLines(targetItem.rawText);
-    const currentLines = currentItem ? extractGearComparableLines(currentItem.rawText) : [];
-    const targetSig = `${targetItem.rarity}|${targetItem.name}|${targetItem.baseType}|${targetLines.join("|")}`;
-    const currentSig = currentItem
-      ? `${currentItem.rarity}|${currentItem.name}|${currentItem.baseType}|${currentLines.join("|")}`
-      : "";
-
-    if (targetSig === currentSig) continue;
-
-    const addressed = matchAddressedDeficits(
-      targetItem.rawText,
-      currentItem?.rawText ?? "",
-      hardDeficits
-    );
+    // Exclude rune/anoint lines so separate rune/anoint entries aren't double-credited on gear rows.
+    const rawTargetText = stripNonGearLines(targetItem.rawText);
+    const rawCurrentText = currentItem ? stripNonGearLines(currentItem.rawText) : "";
+    const addressed = matchAddressedDeficits(rawTargetText, rawCurrentText, hardDeficits);
     const currentLabel = formatItemLabel(currentItem);
     const targetLabel = formatItemLabel(targetItem);
     const targetMods = extractModSummaryLines(targetItem.rawText, 4);
 
     results.push({
-      key: `gear:${targetItem.slot}`,
+      key,
       category: "gear",
       subKind: "equipment",
       slot: targetItem.slot,
-      title: `${targetItem.slot} — ${targetItem.name || targetItem.baseType || "Target item"}`,
-      summary: addressed.length > 0
-        ? `Addresses ${addressed.join(", ")} · ${currentLabel} → ${targetLabel}`
-        : `Replace ${currentLabel} with ${targetLabel}`,
+      title: `${targetItem.slot} — ${targetItem.name.trim() || targetItem.baseType.trim() || "Target item"}`,
+      summary:
+        addressed.length > 0
+          ? `Addresses ${addressed.join(", ")} · ${currentLabel} → ${targetLabel}`
+          : `Replace ${currentLabel} with ${targetLabel}`,
       currentText: currentLabel,
       targetText: targetLabel,
-      baseScore: addressed.length > 0 ? 100 + addressed.length * 15 : 55,
+      baseScore:
+        addressed.length > 0
+          ? BASE_SCORES.equipmentCapBase + addressed.length * BASE_SCORES.equipmentCapPerDeficit
+          : BASE_SCORES.equipmentGeneral,
       addressesDeficits: addressed,
-      details: targetMods.length > 0 ? targetMods : [`Equip target ${targetLabel} in ${targetItem.slot}.`]
+      details: targetMods.length > 0 ? targetMods : [`Equip target ${targetLabel} in ${targetItem.slot}.`],
+      rawTargetText,
+      rawCurrentText
     });
   }
 
   return results;
 }
 
-function getGroupIdentity(group: Pob2SkillGroup): { keyName: string; invalidReason?: string } {
+function getGemIdentifier(gem: Pob2Gem): string {
+  return gem.nameSpec.trim() || gem.skillId.trim() || gem.gemId.trim();
+}
+
+function getGroupBaseName(group: Pob2SkillGroup): string {
   const enabledGems = group.gems.filter((gem) => gem.enabled);
   const primary = enabledGems[0] ?? group.gems[0];
   if (primary) {
-    const name = primary.nameSpec.trim() || primary.skillId.trim() || primary.gemId.trim();
-    if (!name) {
-      return {
-        keyName: "",
-        invalidReason: `Unnamed gem in skill group (${group.label || group.slot || "Unassigned"}).`
-      };
-    }
-    return { keyName: name };
+    return getGemIdentifier(primary);
   }
-  const fallback = group.label.trim() || group.slot.trim();
-  return { keyName: fallback };
+  return group.label.trim() || group.slot.trim();
 }
 
 function jewellerOrbLabel(targetSockets: number): string {
@@ -161,23 +234,22 @@ function jewellerOrbLabel(targetSockets: number): string {
   return `${targetSockets} sockets`;
 }
 
-function gemKey(gem: Pob2Gem): string {
-  return (gem.nameSpec.trim() || gem.skillId.trim() || gem.gemId.trim()).toLowerCase();
-}
+function detectGemAndSocketUpgrades(ctx: DetectorContext): CandidateUpgrade[] {
+  const { snapshot, targetBuild, warnings, targetKeys } = ctx;
 
-function detectGemAndSocketUpgrades(
-  snapshot: BuildStateData,
-  targetBuild: BuildStateData,
-  warnings: string[]
-): CandidateUpgrade[] {
-  const currentGroups = new Map<string, Pob2SkillGroup>();
+  // Group snapshot skills by primary gem name so duplicate names don't overwrite each other.
+  const currentGroupsByName = new Map<string, Pob2SkillGroup[]>();
   for (const group of snapshot.skills) {
     if (!group.enabled) continue;
-    const id = getGroupIdentity(group);
-    if (id.keyName) {
-      currentGroups.set(id.keyName.toLowerCase(), group);
-    }
+    const baseName = getGroupBaseName(group).toLowerCase();
+    if (!baseName) continue;
+    const bucket = currentGroupsByName.get(baseName) ?? [];
+    bucket.push(group);
+    currentGroupsByName.set(baseName, bucket);
   }
+
+  const usedSnapshotGroups = new Set<Pob2SkillGroup>();
+  const seenPrimaryCounts = new Map<string, number>();
 
   const results: CandidateUpgrade[] = [];
   for (const targetGroup of targetBuild.skills) {
@@ -187,7 +259,7 @@ function detectGemAndSocketUpgrades(
     const validTargetGems: Pob2Gem[] = [];
     for (const gem of targetGroup.gems) {
       if (!gem.enabled) continue;
-      if (!gemKey(gem)) {
+      if (!getGemIdentifier(gem)) {
         warnings.push(
           `[gems] Skipped unnamed gem in "${targetGroup.label || targetGroup.slot || "Skill group"}".`
         );
@@ -197,47 +269,67 @@ function detectGemAndSocketUpgrades(
     }
     if (validTargetGems.length === 0) continue;
 
-    const primaryName = validTargetGems[0]!.nameSpec.trim() || validTargetGems[0]!.skillId.trim();
-    const currentGroup = currentGroups.get(primaryName.toLowerCase());
-    const targetSocketCount = validTargetGems.length;
+    const primaryName = getGemIdentifier(validTargetGems[0]!);
+    const primaryLower = primaryName.toLowerCase();
+    const occurrence = (seenPrimaryCounts.get(primaryLower) ?? 0) + 1;
+    seenPrimaryCounts.set(primaryLower, occurrence);
+
+    const uniqueName = occurrence > 1 ? `${primaryName} #${occurrence}` : primaryName;
+    const linkKey = `links:${uniqueName}`;
+    const gemGroupKey = `gem:${uniqueName}`;
+
+    // Prefer an unused snapshot group in the same slot; otherwise take the first unused matching group.
+    const candidates = (currentGroupsByName.get(primaryLower) ?? []).filter(
+      (g) => !usedSnapshotGroups.has(g)
+    );
+    const currentGroup =
+      candidates.find((g) => targetGroup.slot && g.slot === targetGroup.slot) ?? candidates[0];
+    if (currentGroup) {
+      usedSnapshotGroups.add(currentGroup);
+    }
+
+    const targetSocketCount = Math.max(targetGroup.socketCount, validTargetGems.length);
     const currentSocketCount = currentGroup
-      ? currentGroup.gems.filter((gem) => gem.enabled).length
+      ? Math.max(currentGroup.socketCount, currentGroup.gems.length)
       : 0;
 
-    if (currentGroup && targetSocketCount > currentSocketCount) {
+    if (targetSocketCount > currentSocketCount && (!currentGroup ? targetSocketCount >= 4 : true)) {
+      targetKeys.add(linkKey);
       const orbLabel = jewellerOrbLabel(targetSocketCount);
       results.push({
-        key: `links:${primaryName}`,
+        key: linkKey,
         category: "gems",
         subKind: "socket-links",
         slot: targetGroup.slot || "Skills",
-        title: `${primaryName} — Upgrade to ${targetSocketCount}-link`,
+        title: `${uniqueName} — Upgrade to ${targetSocketCount}-link`,
         summary: `Expand ${currentSocketCount}-link to ${targetSocketCount}-link via ${orbLabel}`,
-        currentText: `${currentSocketCount} linked gems`,
-        targetText: `${targetSocketCount} linked gems`,
-        baseScore: 70 + targetSocketCount,
+        currentText: currentGroup ? `${currentSocketCount} sockets` : "Not socketed",
+        targetText: `${targetSocketCount} sockets`,
+        baseScore: BASE_SCORES.socketLinksBase + targetSocketCount,
         addressesDeficits: [],
         details: [
-          `Add sockets on ${primaryName} using ${orbLabel}.`,
-          `Target links: ${validTargetGems.map((g) => g.nameSpec || g.skillId).join(", ")}`
+          `Add sockets on ${uniqueName} using ${orbLabel}.`,
+          `Target links: ${validTargetGems.map(getGemIdentifier).join(", ")}`
         ]
       });
     }
 
+    targetKeys.add(gemGroupKey);
+
     if (!currentGroup) {
       results.push({
-        key: `gem:${primaryName}`,
+        key: gemGroupKey,
         category: "gems",
         subKind: "gem",
         slot: targetGroup.slot || "Skills",
-        title: `Add skill group — ${primaryName}`,
-        summary: `Missing ${primaryName} (${targetSocketCount} gem${targetSocketCount === 1 ? "" : "s"})`,
+        title: `Add skill group — ${uniqueName}`,
+        summary: `Missing ${uniqueName} (${validTargetGems.length} gem${validTargetGems.length === 1 ? "" : "s"})`,
         currentText: "Not socketed",
-        targetText: `${primaryName} (${targetSocketCount} gems)`,
-        baseScore: 68,
+        targetText: `${uniqueName} (${validTargetGems.length} gems)`,
+        baseScore: BASE_SCORES.newSkillGroup,
         addressesDeficits: [],
         details: validTargetGems.map(
-          (g) => `${g.nameSpec || g.skillId} (Lv ${g.level}, ${g.quality}% qual)`
+          (g) => `${getGemIdentifier(g)} (Lv ${g.level}, ${g.quality}% qual)`
         )
       });
       continue;
@@ -245,7 +337,7 @@ function detectGemAndSocketUpgrades(
 
     const currentGemMap = new Map<string, Pob2Gem>();
     for (const gem of currentGroup.gems) {
-      const key = gemKey(gem);
+      const key = getGemIdentifier(gem).toLowerCase();
       if (key && gem.enabled) {
         currentGemMap.set(key, gem);
       }
@@ -253,8 +345,8 @@ function detectGemAndSocketUpgrades(
 
     const gemDiffs: string[] = [];
     for (const targetGem of validTargetGems) {
-      const label = targetGem.nameSpec || targetGem.skillId;
-      const curGem = currentGemMap.get(gemKey(targetGem));
+      const label = getGemIdentifier(targetGem);
+      const curGem = currentGemMap.get(label.toLowerCase());
       if (!curGem) {
         gemDiffs.push(`Add ${label} (Lv ${targetGem.level}, ${targetGem.quality}% quality)`);
         continue;
@@ -273,15 +365,15 @@ function detectGemAndSocketUpgrades(
 
     if (gemDiffs.length > 0) {
       results.push({
-        key: `gem:${primaryName}`,
+        key: gemGroupKey,
         category: "gems",
         subKind: "gem",
         slot: targetGroup.slot || "Skills",
-        title: `${primaryName} — Gem upgrades`,
+        title: `${uniqueName} — Gem upgrades`,
         summary: gemDiffs[0] + (gemDiffs.length > 1 ? ` (+${gemDiffs.length - 1} more)` : ""),
         currentText: `${currentGroup.gems.filter((g) => g.enabled).length} active gems`,
         targetText: `${gemDiffs.length} gem delta${gemDiffs.length === 1 ? "" : "s"}`,
-        baseScore: 60 + gemDiffs.length * 2,
+        baseScore: BASE_SCORES.gemDeltaBase + gemDiffs.length * BASE_SCORES.gemDeltaPerGem,
         addressesDeficits: [],
         details: gemDiffs
       });
@@ -291,13 +383,13 @@ function detectGemAndSocketUpgrades(
   return results;
 }
 
-function detectPassiveTreeUpgrades(
-  snapshot: BuildStateData,
-  targetBuild: BuildStateData,
-  warnings: string[]
-): CandidateUpgrade[] {
+function detectPassiveTreeUpgrades(ctx: DetectorContext): CandidateUpgrade[] {
+  const { snapshot, targetBuild, warnings, targetKeys } = ctx;
   const targetNodes = targetBuild.passiveTree.nodes;
   if (targetNodes.length === 0) return [];
+
+  const key = "passives:tree";
+  targetKeys.add(key);
 
   const snapVersion = snapshot.passiveTree.treeVersion.trim();
   const targetVersion = targetBuild.passiveTree.treeVersion.trim();
@@ -324,7 +416,7 @@ function detectPassiveTreeUpgrades(
 
   return [
     {
-      key: "passives:tree",
+      key,
       category: "passives",
       subKind: "passive-tree",
       slot: "Passive Tree",
@@ -332,19 +424,15 @@ function detectPassiveTreeUpgrades(
       summary: `Align active spec with ${targetBuild.passiveTree.title || "Target Build"}`,
       currentText: `${snapshot.passiveTree.nodes.length} nodes`,
       targetText: `${targetNodes.length} nodes`,
-      baseScore: 50,
+      baseScore: BASE_SCORES.passiveTree,
       addressesDeficits: [],
       details
     }
   ];
 }
 
-function detectJewelUpgrades(
-  snapshot: BuildStateData,
-  targetBuild: BuildStateData,
-  hardDeficits: HardDeficit[],
-  warnings: string[]
-): CandidateUpgrade[] {
+function detectJewelUpgrades(ctx: DetectorContext): CandidateUpgrade[] {
+  const { snapshot, targetBuild, hardDeficits, warnings, targetKeys } = ctx;
   const currentByNode = new Map<number, Pob2Jewel>();
   for (const jewel of snapshot.jewels) {
     currentByNode.set(jewel.nodeId, jewel);
@@ -352,43 +440,43 @@ function detectJewelUpgrades(
 
   const results: CandidateUpgrade[] = [];
   for (const targetJewel of targetBuild.jewels) {
-    if (!targetJewel.name.trim() && !targetJewel.baseType.trim() && !targetJewel.rawText.trim()) {
+    if (isEmptyEntry(targetJewel)) {
       warnings.push(`[jewels] Skipped unreadable jewel at node ${targetJewel.nodeId}.`);
       continue;
     }
 
+    const key = `jewel:${targetJewel.nodeId}`;
+    targetKeys.add(key);
+
     const currentJewel = currentByNode.get(targetJewel.nodeId);
-    const targetLines = extractGearComparableLines(targetJewel.rawText);
-    const currentLines = currentJewel ? extractGearComparableLines(currentJewel.rawText) : [];
-    const targetSig = `${targetJewel.name}|${targetJewel.baseType}|${targetLines.join("|")}`;
-    const currentSig = currentJewel
-      ? `${currentJewel.name}|${currentJewel.baseType}|${currentLines.join("|")}`
-      : "";
+    if (itemsMatch(targetJewel, currentJewel)) continue;
 
-    if (targetSig === currentSig) continue;
-
-    const addressed = matchAddressedDeficits(
-      targetJewel.rawText,
-      currentJewel?.rawText ?? "",
-      hardDeficits
-    );
+    const rawTargetText = targetJewel.rawText;
+    const rawCurrentText = currentJewel?.rawText ?? "";
+    const addressed = matchAddressedDeficits(rawTargetText, rawCurrentText, hardDeficits);
     const currentLabel = formatItemLabel(currentJewel);
     const targetLabel = formatItemLabel(targetJewel);
 
     results.push({
-      key: `jewel:${targetJewel.nodeId}`,
+      key,
       category: "anoint",
       subKind: "jewel",
       slot: `Jewel ${targetJewel.nodeId}`,
-      title: `Jewel (Node ${targetJewel.nodeId}) — ${targetJewel.name || targetJewel.baseType}`,
-      summary: addressed.length > 0
-        ? `Addresses ${addressed.join(", ")} · ${currentLabel} → ${targetLabel}`
-        : `Replace ${currentLabel} with ${targetLabel}`,
+      title: `Jewel (Node ${targetJewel.nodeId}) — ${targetJewel.name.trim() || targetJewel.baseType.trim() || "Target jewel"}`,
+      summary:
+        addressed.length > 0
+          ? `Addresses ${addressed.join(", ")} · ${currentLabel} → ${targetLabel}`
+          : `Replace ${currentLabel} with ${targetLabel}`,
       currentText: currentLabel,
       targetText: targetLabel,
-      baseScore: addressed.length > 0 ? 95 + addressed.length * 10 : 58,
+      baseScore:
+        addressed.length > 0
+          ? BASE_SCORES.jewelCapBase + addressed.length * BASE_SCORES.jewelCapPerDeficit
+          : BASE_SCORES.jewelGeneral,
       addressesDeficits: addressed,
-      details: extractModSummaryLines(targetJewel.rawText, 4)
+      details: extractModSummaryLines(targetJewel.rawText, 4),
+      rawTargetText,
+      rawCurrentText
     });
   }
 
@@ -400,7 +488,7 @@ function parseAmuletAnoint(rawText: string): { notable: string | null; invalid: 
     const trimmed = rawLine.trim();
     const match = ALLOCATES_RE.exec(trimmed);
     if (!match) continue;
-    const notable = match[1]?.trim() ?? "";
+    const notable = normalizeTextLine(match[1] ?? "");
     if (!notable) {
       return { notable: null, invalid: true };
     }
@@ -409,11 +497,8 @@ function parseAmuletAnoint(rawText: string): { notable: string | null; invalid: 
   return { notable: null, invalid: false };
 }
 
-function detectAmuletAnointUpgrade(
-  snapshot: BuildStateData,
-  targetBuild: BuildStateData,
-  warnings: string[]
-): CandidateUpgrade[] {
+function detectAmuletAnointUpgrade(ctx: DetectorContext): CandidateUpgrade[] {
+  const { snapshot, targetBuild, warnings, targetKeys } = ctx;
   const targetAmulet = targetBuild.items.find((item) => item.slot === "Amulet");
   if (!targetAmulet) return [];
 
@@ -424,10 +509,17 @@ function detectAmuletAnointUpgrade(
   }
   if (!targetAnoint.notable) return [];
 
+  const key = "anoint:Amulet";
+  targetKeys.add(key);
+
   const currentAmulet = snapshot.items.find((item) => item.slot === "Amulet");
   const currentAnoint = currentAmulet
     ? parseAmuletAnoint(currentAmulet.rawText)
     : { notable: null, invalid: false };
+
+  if (currentAnoint.invalid) {
+    warnings.push("[anoint] Could not parse current Amulet anoint ('Allocates' entry is empty).");
+  }
 
   if (
     currentAnoint.notable &&
@@ -439,7 +531,7 @@ function detectAmuletAnointUpgrade(
   const currentText = currentAnoint.notable ?? "None";
   return [
     {
-      key: "anoint:Amulet",
+      key,
       category: "anoint",
       subKind: "anoint",
       slot: "Amulet Anoint",
@@ -447,25 +539,21 @@ function detectAmuletAnointUpgrade(
       summary: `Anoint via Distilled Emotions (${currentText} → ${targetAnoint.notable})`,
       currentText,
       targetText: targetAnoint.notable,
-      baseScore: 66,
+      baseScore: BASE_SCORES.anoint,
       addressesDeficits: [],
       details: [`Target notable: Allocates ${targetAnoint.notable}`]
     }
   ];
 }
 
-function extractRuneLines(
-  rawText: string,
-  slot: string,
-  warnings: string[]
-): string[] {
+function extractRuneLines(rawText: string, slot: string, warnings: string[]): string[] {
   const runes: string[] = [];
   for (const rawLine of rawText.split(/\r?\n/)) {
     const trimmed = rawLine.trim();
     if (!RUNE_LINE_RE.test(trimmed)) continue;
     const clean = normalizeTextLine(trimmed);
-    // Detect empty/corrupt markers like "{rune}Rune:" with nothing after the colon.
-    if (/^(?:rune|soul core)\s*:?$/i.test(clean)) {
+    // Detect bare "{rune}"/"(rune)" or empty markers like "{rune}Rune:".
+    if (!clean || /^(?:rune|soul core)\s*:?$/i.test(clean)) {
       warnings.push(`[runes] Skipped unreadable rune marker on ${slot}.`);
       continue;
     }
@@ -474,12 +562,8 @@ function extractRuneLines(
   return runes;
 }
 
-function detectRuneUpgrades(
-  snapshot: BuildStateData,
-  targetBuild: BuildStateData,
-  hardDeficits: HardDeficit[],
-  warnings: string[]
-): CandidateUpgrade[] {
+function detectRuneUpgrades(ctx: DetectorContext): CandidateUpgrade[] {
+  const { snapshot, targetBuild, hardDeficits, warnings, targetKeys } = ctx;
   const currentBySlot = new Map<string, Pob2Item>();
   for (const item of snapshot.items) {
     currentBySlot.set(item.slot, item);
@@ -491,46 +575,50 @@ function detectRuneUpgrades(
     const targetRunes = extractRuneLines(targetItem.rawText, targetItem.slot, warnings);
     if (targetRunes.length === 0) continue;
 
+    const key = `rune:${targetItem.slot}`;
+    targetKeys.add(key);
+
     const currentItem = currentBySlot.get(targetItem.slot);
     const currentRunes = currentItem
       ? extractRuneLines(currentItem.rawText, targetItem.slot, warnings)
       : [];
 
-    const targetSig = [...targetRunes].sort().join("|").toLowerCase();
-    const currentSig = [...currentRunes].sort().join("|").toLowerCase();
+    const targetSig = [...targetRunes].sort((a, b) => a.localeCompare(b)).join("|").toLowerCase();
+    const currentSig = [...currentRunes].sort((a, b) => a.localeCompare(b)).join("|").toLowerCase();
     if (targetSig === currentSig) continue;
 
-    const addressed = matchAddressedDeficits(
-      targetRunes.join("\n"),
-      currentRunes.join("\n"),
-      hardDeficits
-    );
+    const rawTargetText = targetRunes.join("\n");
+    const rawCurrentText = currentRunes.join("\n");
+    const addressed = matchAddressedDeficits(rawTargetText, rawCurrentText, hardDeficits);
 
     results.push({
-      key: `rune:${targetItem.slot}`,
+      key,
       category: "gear",
       subKind: "rune",
       slot: `${targetItem.slot} Runes`,
       title: `${targetItem.slot} Runes — ${targetRunes.length} socketed`,
-      summary: addressed.length > 0
-        ? `Addresses ${addressed.join(", ")} · Update runes/soul cores`
-        : `${currentRunes.length} → ${targetRunes.length} target rune(s)`,
+      summary:
+        addressed.length > 0
+          ? `Addresses ${addressed.join(", ")} · Update runes/soul cores`
+          : `${currentRunes.length} → ${targetRunes.length} target rune(s)`,
       currentText: currentRunes.length > 0 ? currentRunes.join(", ") : "None",
       targetText: targetRunes.join(", "),
-      baseScore: addressed.length > 0 ? 98 + addressed.length * 10 : 62,
+      baseScore:
+        addressed.length > 0
+          ? BASE_SCORES.runeCapBase + addressed.length * BASE_SCORES.runeCapPerDeficit
+          : BASE_SCORES.runeGeneral,
       addressesDeficits: addressed,
-      details: targetRunes
+      details: targetRunes,
+      rawTargetText,
+      rawCurrentText
     });
   }
 
   return results;
 }
 
-function detectFlaskAndCharmUpgrades(
-  snapshot: BuildStateData,
-  targetBuild: BuildStateData,
-  warnings: string[]
-): CandidateUpgrade[] {
+function detectFlaskAndCharmUpgrades(ctx: DetectorContext): CandidateUpgrade[] {
+  const { snapshot, targetBuild, warnings, targetKeys } = ctx;
   const currentBySlot = new Map<string, Pob2Item>();
   for (const item of snapshot.items) {
     if (isFlaskOrCharm(item.slot)) {
@@ -541,34 +629,30 @@ function detectFlaskAndCharmUpgrades(
   const results: CandidateUpgrade[] = [];
   for (const targetItem of targetBuild.items) {
     if (!isFlaskOrCharm(targetItem.slot)) continue;
-    if (!targetItem.name.trim() && !targetItem.baseType.trim() && !targetItem.rawText.trim()) {
+    if (isEmptyEntry(targetItem)) {
       warnings.push(`[flask-charm] Skipped unreadable ${targetItem.slot} entry.`);
       continue;
     }
 
-    const currentItem = currentBySlot.get(targetItem.slot);
-    const targetLines = extractGearComparableLines(targetItem.rawText);
-    const currentLines = currentItem ? extractGearComparableLines(currentItem.rawText) : [];
-    const targetSig = `${targetItem.rarity}|${targetItem.name}|${targetItem.baseType}|${targetLines.join("|")}`;
-    const currentSig = currentItem
-      ? `${currentItem.rarity}|${currentItem.name}|${currentItem.baseType}|${currentLines.join("|")}`
-      : "";
+    const key = `flask-charm:${targetItem.slot}`;
+    targetKeys.add(key);
 
-    if (targetSig === currentSig) continue;
+    const currentItem = currentBySlot.get(targetItem.slot);
+    if (itemsMatch(targetItem, currentItem)) continue;
 
     const currentLabel = formatItemLabel(currentItem);
     const targetLabel = formatItemLabel(targetItem);
 
     results.push({
-      key: `flask-charm:${targetItem.slot}`,
+      key,
       category: "gear",
       subKind: "flask-charm",
       slot: targetItem.slot,
-      title: `${targetItem.slot} — ${targetItem.name || targetItem.baseType}`,
+      title: `${targetItem.slot} — ${targetItem.name.trim() || targetItem.baseType.trim() || "Target flask/charm"}`,
       summary: `Replace ${currentLabel} with ${targetLabel}`,
       currentText: currentLabel,
       targetText: targetLabel,
-      baseScore: 48,
+      baseScore: BASE_SCORES.flaskCharm,
       addressesDeficits: [],
       details: extractModSummaryLines(targetItem.rawText, 4)
     });
@@ -582,42 +666,20 @@ export function detectAllUpgrades(
   targetBuild: BuildStateData,
   hardDeficits: HardDeficit[],
   warnings: string[]
-): CandidateUpgrade[] {
-  return [
-    ...runIsolatedDetector(
-      "equipment",
-      () => detectEquipmentUpgrades(snapshot, targetBuild, hardDeficits),
-      warnings
-    ),
-    ...runIsolatedDetector(
-      "gems",
-      (w) => detectGemAndSocketUpgrades(snapshot, targetBuild, w),
-      warnings
-    ),
-    ...runIsolatedDetector(
-      "passive-tree",
-      (w) => detectPassiveTreeUpgrades(snapshot, targetBuild, w),
-      warnings
-    ),
-    ...runIsolatedDetector(
-      "jewels",
-      (w) => detectJewelUpgrades(snapshot, targetBuild, hardDeficits, w),
-      warnings
-    ),
-    ...runIsolatedDetector(
-      "anoint",
-      (w) => detectAmuletAnointUpgrade(snapshot, targetBuild, w),
-      warnings
-    ),
-    ...runIsolatedDetector(
-      "runes",
-      (w) => detectRuneUpgrades(snapshot, targetBuild, hardDeficits, w),
-      warnings
-    ),
-    ...runIsolatedDetector(
-      "flask-charm",
-      (w) => detectFlaskAndCharmUpgrades(snapshot, targetBuild, w),
-      warnings
-    )
+): DetectionResult {
+  const targetKeys = new Set<string>();
+  const failedModules = new Set<string>();
+  const ctx: DetectorContext = { snapshot, targetBuild, hardDeficits, warnings, targetKeys };
+
+  const candidates = [
+    ...runIsolatedDetector("equipment", () => detectEquipmentUpgrades(ctx), warnings, failedModules),
+    ...runIsolatedDetector("gems", () => detectGemAndSocketUpgrades(ctx), warnings, failedModules),
+    ...runIsolatedDetector("passive-tree", () => detectPassiveTreeUpgrades(ctx), warnings, failedModules),
+    ...runIsolatedDetector("jewels", () => detectJewelUpgrades(ctx), warnings, failedModules),
+    ...runIsolatedDetector("anoint", () => detectAmuletAnointUpgrade(ctx), warnings, failedModules),
+    ...runIsolatedDetector("runes", () => detectRuneUpgrades(ctx), warnings, failedModules),
+    ...runIsolatedDetector("flask-charm", () => detectFlaskAndCharmUpgrades(ctx), warnings, failedModules)
   ];
+
+  return { candidates, targetKeys, failedModules };
 }

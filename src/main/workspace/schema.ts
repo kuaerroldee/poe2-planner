@@ -73,6 +73,22 @@ const MIGRATIONS: Migration[] = [
 
 export const CURRENT_SCHEMA_VERSION = MIGRATIONS[MIGRATIONS.length - 1]!.version;
 
+export function runInTransaction<T>(db: DatabaseSync, fn: () => T): T {
+  db.exec("BEGIN IMMEDIATE");
+  try {
+    const result = fn();
+    db.exec("COMMIT");
+    return result;
+  } catch (err) {
+    try {
+      db.exec("ROLLBACK");
+    } catch {
+      // Preserve the original failure if SQLite already rolled back.
+    }
+    throw err;
+  }
+}
+
 export function runWorkspaceMigrations(db: DatabaseSync): void {
   const row = db.prepare("PRAGMA user_version").get() as { user_version: number } | undefined;
   const currentVersion = Number(row?.user_version ?? 0);
@@ -85,18 +101,9 @@ export function runWorkspaceMigrations(db: DatabaseSync): void {
 
   for (const migration of MIGRATIONS) {
     if (migration.version <= currentVersion) continue;
-    db.exec("BEGIN");
-    try {
+    runInTransaction(db, () => {
       db.exec(migration.sql);
       db.exec(`PRAGMA user_version = ${migration.version};`);
-      db.exec("COMMIT");
-    } catch (err) {
-      try {
-        db.exec("ROLLBACK");
-      } catch {
-        // Preserve the original migration failure.
-      }
-      throw err;
-    }
+    });
   }
 }
