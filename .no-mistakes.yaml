@@ -1,0 +1,4 @@
+commands:
+  prepare: "ELECTRON_SKIP_BINARY_DOWNLOAD=1 npm ci"
+  lint: "npm run typecheck"
+  test: "npm test && npm run build"
