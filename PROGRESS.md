@@ -55,7 +55,7 @@ Issue `#1` is merged and closed on `main` (PR `#10`, commit `744ef74`). Issue `#
    - Run `no-mistakes doctor` and confirm `agy` is detected and `gate validation` passes.
    - Run `no-mistakes init` in the repository root if the local `no-mistakes` remote isn't configured on this machine yet.
    - Configure `~/.no-mistakes/config.yaml` with `agent: antigravity` and `agent_args_override.antigravity: ["--model", "gemini-helium-high"]` (do **not** use `agent_config` — `no-mistakes` v1.106.1 refuses it for `antigravity`).
-   - Note on CI checks: this repo does not yet have `.github/workflows/` CI checks. Before or during the `ci` step, either generate a GitHub Actions workflow (`no-mistakes ci-workflow`) or configure `no_ci: true` in `.no-mistakes.yaml` on `main` if `no-mistakes` waits for checks.
+   - CI checks and local gate commands are configured in `.github/workflows/ci.yml` (Node 22, `typecheck`, `test`, `build`) and `.no-mistakes.yaml` (`ELECTRON_SKIP_BINARY_DOWNLOAD=1 npm ci`, `npm run typecheck`, `npm test && npm run build`).
 3. Run `/no-mistakes` on `feat/2-target-build-milestone-queue` to validate, push, and open the PR closing `#2` (e.g., `no-mistakes axi run --closes 2 --intent "<Issue #2 intent>"`), resolve any gate findings, merge the PR into `main`, and delete the feature branch once merged.
 4. Update `PROGRESS.md` on `main` to move `#2` to Completed (with its PR link and merge SHA).
 5. Pick the next unblocked ticket (using a separate feature branch per ticket and pre-agreeing TDD seams before coding):
@@ -95,7 +95,6 @@ Issue `#1` is merged and closed on `main` (PR `#10`, commit `744ef74`). Issue `#
 ## Known Issues
 
 - **Node 22 `ExperimentalWarning: SQLite`:** Printed to stderr during Vitest runs; harmless informational warning from `node:sqlite`.
-- **No `.github/workflows/` CI file yet:** `no-mistakes` CI readiness requires either real GitHub checks or explicit `no_ci: true` in `.no-mistakes.yaml` on `main`.
 - **Deferred non-blocking code-review items:**
   - `src/main/workspace/` naming vs `src/main/storage/` in `docs/poe2-build-planner-design.md`.
   - Milestone Bundle keys currently operate at `passives:tree` and `gem:<group>` granularity rather than individual passive clusters or support gems.
