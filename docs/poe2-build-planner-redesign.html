@@ -954,7 +954,9 @@ page.addEventListener('pointerdown', event => {
   const options = { signal: session.signal };
   const from = rows.indexOf(row);
   const offsets = rows.map(item => item.parentElement.offsetTop);
-  const height = row.parentElement.offsetHeight;
+  const heights = rows.map(item => item.parentElement.offsetHeight);
+  const height = heights[from];
+  const slots = offsets.map((offset, i) => i > from ? offset + heights[i] - height : offset);
   const grab = startY - row.getBoundingClientRect().top;
   let target = from, frame, pointer = event;
 
@@ -964,8 +966,8 @@ page.addEventListener('pointerdown', event => {
     const bounds = list.getBoundingClientRect();
     const inside = x >= bounds.left && x <= bounds.right && y >= bounds.top && y <= bounds.bottom;
     const top = Math.max(0, Math.min(bounds.height - height, y - bounds.top - grab));
-    target = inside ? offsets.reduce((best, offset, i) =>
-      Math.abs(offset - top) < Math.abs(offsets[best] - top) ? i : best, from) : from;
+    target = inside ? slots.reduce((best, slot, i) =>
+      Math.abs(slot - top) < Math.abs(slots[best] - top) ? i : best, from) : from;
     list.classList.toggle('dragging', inside);
     row.classList.toggle('moving', inside);
     rows.forEach((item, i) => {
@@ -1093,14 +1095,17 @@ function priorityNote(id, keys, results, cheapest) {
     ? (count === 2 ? 'both stats' : 'all ' + count + ' stats')
     : count + ' of your ' + keys.length + ' preferred stats';
   if (!next) return `${top.name} has ${amount}.`;
-  const extra = top.cost - cheapest.cost;
-  const premium = `<strong>${extra} ex more</strong> than ${cheapest.name}`;
   if (coverage(next, keys) < count) {
-    return `${top.name} has ${amount} ${extra ? 'for ' + premium : 'at the lowest price'}.`;
+    const extra = top.cost - cheapest.cost;
+    return `${top.name} has ${amount} ${extra ? `for <strong>${extra} ex more</strong> than ${cheapest.name}` : 'at the lowest price'}.`;
   }
   const deciding = keys.find(key => (top.mods[key] || 0) !== (next.mods[key] || 0));
   if (!deciding) return 'Your preferred stats are tied. The lower price wins.';
-  return `${statName(id, deciding)} breaks the tie. ${top.name} ${extra ? 'costs ' + premium : 'also costs the least'}.`;
+  const gap = top.cost - next.cost;
+  const comparison = gap > 0 ? `costs <strong>${gap} ex more</strong> than ${next.name}`
+    : gap < 0 ? `costs <strong>${-gap} ex less</strong> than ${next.name}`
+      : `costs the same as ${next.name}`;
+  return `${statName(id, deciding)} breaks the tie. ${top.name} ${comparison}.`;
 }
 function orderNote(id, results) {
   const keys = preferredStats(id);

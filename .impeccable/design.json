@@ -127,12 +127,20 @@
         "value": "1050px"
       },
       {
+        "name": "trade-compact",
+        "value": "900px"
+      },
+      {
         "name": "tablet",
         "value": "830px"
       },
       {
         "name": "narrow",
-        "value": "640px"
+        "value": "700px"
+      },
+      {
+        "name": "small",
+        "value": "385px"
       }
     ]
   },
@@ -182,7 +190,7 @@
       "kind": "nav",
       "refersTo": "navigation",
       "description": "Underline the current view.",
-      "html": "<nav aria-label=\"Planner views\" class=\"ds-nav\"><button aria-current=\"page\">Upgrade plan</button><button>Character</button><button>Guide</button></nav>",
+      "html": "<nav aria-label=\"Planner views\" class=\"ds-nav\"><button aria-current=\"page\">Upgrade plan</button><button>Trade</button><button>Character</button><button>Guide</button></nav>",
       "css": ".ds-nav{display:flex;gap:30px;min-height:68px;background:var(--header,#14171c);border-bottom:1px solid var(--line,#2d3139)}.ds-nav button{display:inline-flex;align-items:center;justify-content:center;gap:8px;padding:0;border:0;background:none;font:500 14px/1.5 Inter,\"Segoe UI\",sans-serif;cursor:pointer;transition:background-color .15s,color .15s,border-color .15s;position:relative;color:var(--muted,#9fa5b0)}.ds-nav button:hover{color:var(--ink,#f2f0eb)}.ds-nav button:focus-visible{outline:2px solid var(--gold,#e8c48a);outline-offset:3px}@media(prefers-reduced-motion:reduce){.ds-nav button{transition:none}}.ds-nav button[aria-current]{color:var(--gold,#e8c48a)}.ds-nav [aria-current]::after{content:\"\";position:absolute;bottom:-1px;left:0;right:0;height:2px;background:var(--gold,#e8c48a)}"
     },
     {
