@@ -432,10 +432,9 @@ describe("App (Redesigned Upgrade plan + Trade editor)", () => {
     await ws.refreshMarketData(profileId, true);
 
     render(<App api={ws} now={() => now} />);
-    await screen.findByRole("heading", { name: "Next upgrade" });
 
     // Open Ring 1 listings from Up next (Amulet and Ring 1 both tie as cap-fix; Amulet sorts first alphabetically).
-    await user.click(screen.getByRole("button", { name: /Ring 1 —/i }));
+    await user.click(await screen.findByRole("button", { name: /Ring 1 —/i }));
     const drawer = await screen.findByRole("dialog");
     expect(await within(drawer).findByText("Viper Band")).toBeInTheDocument();
     expect(within(drawer).getByText("Dusk Loop")).toBeInTheDocument();
@@ -619,13 +618,13 @@ describe("App (Redesigned Upgrade plan + Trade editor)", () => {
     await ws.refreshMarketData(profileId, true);
 
     render(<App api={ws} now={() => now} />);
-    await screen.findByRole("heading", { name: "Next upgrade" });
+    const ringButton = await screen.findByRole("button", { name: /Ring 1 —/i });
 
     const writeTextSpy = vi
       .spyOn(navigator.clipboard, "writeText")
       .mockRejectedValueOnce(new Error("Clipboard denied"));
 
-    await user.click(screen.getByRole("button", { name: /Ring 1 —/i }));
+    await user.click(ringButton);
     const drawer = await screen.findByRole("dialog");
     expect(await within(drawer).findByText("Viper Band")).toBeInTheDocument();
 
@@ -1057,10 +1056,9 @@ describe("App (Redesigned Upgrade plan + Trade editor)", () => {
     await ws.refreshMarketData(profileId, true);
 
     render(<App api={ws} now={() => now} />);
-    await screen.findByRole("heading", { name: "Next upgrade" });
 
     // 1. Standalone Mark Bought on Ring 1 via ListingDrawer
-    await user.click(screen.getByRole("button", { name: /Ring 1 —/i }));
+    await user.click(await screen.findByRole("button", { name: /Ring 1 —/i }));
     const ringDrawer = await screen.findByRole("dialog");
     expect(await within(ringDrawer).findByText("Viper Band")).toBeInTheDocument();
     expect(within(ringDrawer).getByText("Life")).toBeInTheDocument();

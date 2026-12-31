@@ -421,7 +421,10 @@ export function SyncModal({
               className="input mono"
               rows={6}
               value={pasteInput}
-              onChange={(event) => setPasteInput(event.target.value)}
+              onChange={(event) => {
+                setPasteInput(event.target.value);
+                if (pasteError) setPasteError(null);
+              }}
               placeholder={"Item Class: Rings\nRarity: Rare\nViper Band\nRuby Ring\n--------\n..."}
               data-initial-focus={tab === "paste" ? "" : undefined}
             />
@@ -459,7 +462,10 @@ export function SyncModal({
                 id={pasteSlotId}
                 className="input"
                 value={pasteSlot}
-                onChange={(event) => setPasteSlot(event.target.value)}
+                onChange={(event) => {
+                  setPasteSlot(event.target.value);
+                  if (pasteError) setPasteError(null);
+                }}
               >
                 {pasteCandidateKeys.map((key) => (
                   <option key={key} value={key}>
