@@ -56,8 +56,8 @@ async function gitRevision(root: string): Promise<string> {
   const common = (await readFile(path.join(gitDir, "commondir"), "utf8").catch(() => "")).trim();
   const commonDir = common ? path.resolve(gitDir, common) : gitDir;
   const head = (await readFile(path.join(gitDir, "HEAD"), "utf8").catch(() => "")).trim();
-  const match = /^ref: (refs\/(?:heads|tags)\/[a-zA-Z0-9_./-]+)$/.exec(head);
-  if (!match || match[1]!.split("/").includes("..")) return head;
+  const match = /^ref: (refs\/(?:heads|tags)\/[^\s\\]+)$/.exec(head);
+  if (!match || match[1]!.split("/").some((part) => part === "." || part === ".." || part === "")) return head;
   const ref = match[1]!;
   const loose = await readFile(path.join(commonDir, ref), "utf8").catch(() => "");
   if (loose) return loose.trim();
