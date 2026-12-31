@@ -972,9 +972,11 @@ export function App({ api, setupApi, now = () => new Date() }: AppProps) {
           initialLeague={activeProfile.league}
           onClose={closeSetup}
           onSaved={(nextState) => {
-            applyProfileSwitch(nextState);
             closeSetup();
-            if (nextState.profiles.find((profile) => profile.id === activeProfile.id)?.league !== activeProfile.league) {
+            if (nextState.profiles.find((profile) => profile.id === activeProfile.id)?.league === activeProfile.league) {
+              applyNonFilterState(nextState, filterSeqRef.current);
+            } else {
+              applyProfileSwitch(nextState);
               const seq = selectSeqRef.current;
               const filterSeq = filterSeqRef.current;
               void api.refreshMarketData(activeProfile.id, false).then((refreshed) => {

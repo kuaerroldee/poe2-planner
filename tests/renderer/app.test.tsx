@@ -1207,6 +1207,42 @@ describe("Setup Wizard", () => {
     expect(await screen.findByRole("dialog", { name: "Setup Wizard" })).toBeVisible();
   });
 
+  it("applies a market refresh still in flight after Setup saves the same league", async () => {
+    const user = userEvent.setup();
+    const { ws } = createTestWorkspace(() => new Date());
+    const refreshMarketData = ws.refreshMarketData.bind(ws);
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => { release = resolve; });
+    vi.spyOn(ws, "refreshMarketData").mockImplementation(async (...args) => {
+      await gate;
+      return refreshMarketData(...args);
+    });
+    const setup: SetupApi = {
+      getSetupState: vi.fn<SetupApi["getSetupState"]>(async () => ({
+        complete: false,
+        secureStorage: true,
+        leagues: [],
+        pob2Directory: "",
+        luaJitPath: "",
+        credentials: { poeSession: "missing", discordWebhook: "missing" }
+      })),
+      saveSetup: vi.fn(() => ws.getWorkspaceState()),
+      verifyPob2Installation: vi.fn(),
+      testTradeConnection: vi.fn(),
+      sendDiscordTest: vi.fn()
+    };
+    render(<App api={ws} setupApi={setup} />);
+
+    const step = within(await screen.findByRole("dialog", { name: "Setup Wizard" }));
+    await user.click(step.getByRole("button", { name: "Next" }));
+    await user.click(step.getByRole("button", { name: "Skip for now" }));
+    await user.click(step.getByRole("button", { name: "Done" }));
+    await vi.waitFor(() => expect(screen.queryByRole("dialog", { name: "Setup Wizard" })).not.toBeInTheDocument());
+    release();
+
+    expect(await screen.findByText("1 Div = 85 ex")).toBeVisible();
+  });
+
   it("skips replacement drafts but keeps explicit removals of saved credentials", async () => {
     const user = userEvent.setup();
     const { ws } = createTestWorkspace(() => new Date());
