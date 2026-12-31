@@ -127,7 +127,7 @@ export function TradeEditorView({
           <p className="callout">
             {collectedSelected
               ? `${label} is collected for its Milestone Bundle · Watch paused while collected.`
-              : "This slot is complete in your local plan · Watch paused after purchase."}
+              : "This slot is complete in your local plan · Watch paused while complete."}
           </p>
           <button type="button" className="text" onClick={onBackToPlan}>
             Back to upgrade plan <Icon name="arrow" />

@@ -1292,6 +1292,9 @@ describe("Setup Wizard", () => {
 it("shows arriving Live Alerts and records a purchased alert through the existing workspace flow", async () => {
   const user = userEvent.setup();
   const { ws } = createTestWorkspace(() => new Date());
+  const profileId = (await ws.getWorkspaceState()).activeProfileId;
+  await ws.importSnapshot(profileId, createDiffSnapshotPob2Xml());
+  await ws.saveTargetBuild(profileId, { rawInput: createTargetBuildPob2Xml(), guideUrl: "", guideNotes: "" });
   const workspace = await ws.getWorkspaceState();
   const offer = createMockTradeClient(() => new Date());
   const result = await offer.client.searchSlot("Standard", { query: {} }, null);
@@ -1314,7 +1317,7 @@ it("shows arriving Live Alerts and records a purchased alert through the existin
   act(() => {
     state = {
       ...state, unreadCount: 1,
-      alerts: [{ id: "live-1", upgradeKey: "gear:Ring 2", slot: "Ring 2",
+      alerts: [{ id: "live-1", upgradeKey: "gear:Ring 1", slot: "Ring 1",
         createdAt: new Date().toISOString(), unread: true, statChanges: [], offer: result.offers[0]! }]
     };
     receive?.({ state, deliveredAlertId: "live-1" });
@@ -1353,4 +1356,31 @@ it("surfaces an expired Trade2 session outside the drawer and opens the Setup Wi
   expect(notice).toBeVisible();
   await user.click(screen.getByRole("button", { name: "Open Setup Wizard" }));
   expect(await screen.findByRole("dialog", { name: "Setup Wizard" })).toBeVisible();
+});
+
+it("keeps an alert for a manually completed slot but withdraws Mark Bought", async () => {
+  const user = userEvent.setup();
+  const { ws } = createTestWorkspace(() => new Date());
+  const profileId = (await ws.getWorkspaceState()).activeProfileId;
+  await ws.importSnapshot(profileId, createDiffSnapshotPob2Xml());
+  await ws.saveTargetBuild(profileId, { rawInput: createTargetBuildPob2Xml(), guideUrl: "", guideNotes: "" });
+  await ws.completeUpgradeStep(profileId, "gear:Ring 1");
+  const offer = (await createMockTradeClient(() => new Date()).client.searchSlot("Standard", { query: {} }, null)).offers[0]!;
+  const state: LiveAlertsState = {
+    profileId, session: "ready", activeCount: 0, unreadCount: 0,
+    settings: { maxWatches: 6, chime: false }, pausedKeys: [],
+    alerts: [{ id: "live-1", upgradeKey: "gear:Ring 1", slot: "Ring 1",
+      createdAt: new Date().toISOString(), unread: false, statChanges: [], offer }]
+  };
+  const alerts = {
+    getLiveAlerts: async () => state,
+    subscribeLiveAlerts: () => () => {},
+    markLiveAlertsRead: async () => state
+  } as unknown as LiveAlertsApi;
+  render(<App api={ws} liveAlertsApi={alerts} />);
+  await user.click(await screen.findByRole("button", { name: "Live Alerts" }));
+  const drawer = within(await screen.findByRole("dialog", { name: "Live Alerts" }));
+  expect(await drawer.findByRole("link", { name: "Open on Trade2" })).toBeVisible();
+  expect(drawer.getByText(/not waiting for an upgrade/)).toBeVisible();
+  expect(drawer.queryByRole("button", { name: "Mark Bought" })).not.toBeInTheDocument();
 });

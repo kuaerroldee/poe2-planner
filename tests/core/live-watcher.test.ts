@@ -4,6 +4,8 @@ import { createLiveWatcher, type WatchTarget, type LiveSocketEvents } from "../.
 
 afterEach(() => vi.useRealTimers());
 
+type Watcher = ReturnType<typeof createLiveWatcher<WatchTarget>>;
+
 function makeTarget(index: number): WatchTarget {
   return { key: `gear:${index}`, revision: "one", league: "Standard" };
 }
@@ -126,5 +128,77 @@ it("holds every new Live Search until a search Retry-After has elapsed", async (
   expect(search).toHaveBeenCalledTimes(1);
   await vi.advanceTimersByTimeAsync(1);
   expect(search).toHaveBeenCalledTimes(3);
+  watcher.stop();
+});
+
+it("keeps received listings and the in-flight fetch across an ordinary reconnect", async () => {
+  vi.useFakeTimers();
+  const sockets: LiveSocketEvents[] = [];
+  const fetches: Array<{ ids: string[]; signal: AbortSignal; finish: () => void }> = [];
+  const watcher = createLiveWatcher({
+    search: async () => "search-id",
+    connect: (_target, _search, _secret, events) => {
+      sockets.push(events);
+      return () => {};
+    },
+    onItems: (_target, _search, ids, signal) =>
+      new Promise<void>((finish) => { fetches.push({ ids, signal, finish }); }),
+    onStatus: vi.fn()
+  });
+  watcher.reconcile([makeTarget(1)], 6, "fixture-session");
+  await vi.advanceTimersByTimeAsync(750);
+  sockets[0]!.open();
+  sockets[0]!.items(["first"]);
+  await vi.advanceTimersByTimeAsync(150);
+  sockets[0]!.items(["queued"]);
+  sockets[0]!.end();
+  await vi.advanceTimersByTimeAsync(1000);
+  sockets[1]!.open();
+  sockets[0]!.items(["from-dead-socket"]);
+  sockets[1]!.items(["second"]);
+  await vi.advanceTimersByTimeAsync(150);
+  expect(fetches).toHaveLength(1);
+  expect(fetches[0]!.signal.aborted).toBe(false);
+  fetches[0]!.finish();
+  await vi.advanceTimersByTimeAsync(150);
+  expect(fetches.map((fetch) => fetch.ids)).toEqual([["first"], ["queued", "second"]]);
+  watcher.stop();
+});
+
+it.each([
+  ["retirement", (watcher: Watcher) => watcher.reconcile([], 6, "fixture-session")],
+  ["a changed revision", (watcher: Watcher) =>
+    watcher.reconcile([{ ...makeTarget(1), revision: "two" }], 6, "fixture-session")],
+  ["shutdown", (watcher: Watcher) => watcher.stop()],
+  ["auth expiry", (_watcher: Watcher, socket: LiveSocketEvents) => socket.end(401)]
+])("aborts and discards listings on %s, even between connections", async (_name, retire) => {
+  vi.useFakeTimers();
+  const sockets: LiveSocketEvents[] = [];
+  const signals: AbortSignal[] = [];
+  const onItems = vi.fn((_target: WatchTarget, _search: string, _ids: string[], signal: AbortSignal) => {
+    signals.push(signal);
+    return new Promise<void>((finish) => signal.addEventListener("abort", () => finish()));
+  });
+  const watcher: Watcher = createLiveWatcher({
+    search: async () => "search-id",
+    connect: (_target, _search, _secret, events) => {
+      sockets.push(events);
+      return () => {};
+    },
+    onItems,
+    onStatus: vi.fn()
+  });
+  watcher.reconcile([makeTarget(1), makeTarget(2)], 6, "fixture-session");
+  await vi.advanceTimersByTimeAsync(750);
+  sockets[0]!.open();
+  sockets[1]!.open();
+  sockets[0]!.items(["first"]);
+  await vi.advanceTimersByTimeAsync(150);
+  sockets[0]!.items(["queued"]);
+  if (_name !== "auth expiry") sockets[0]!.end();
+  retire(watcher, sockets[_name === "auth expiry" ? 1 : 0]!);
+  await vi.advanceTimersByTimeAsync(5000);
+  expect(signals[0]!.aborted).toBe(true);
+  expect(onItems).toHaveBeenCalledTimes(1);
   watcher.stop();
 });

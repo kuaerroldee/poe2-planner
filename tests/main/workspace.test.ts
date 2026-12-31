@@ -1450,6 +1450,8 @@ it("applies a weapon's Physical DPS minimum locally instead of in the Live Searc
       ...filter, watchEnabled: true, maxPriceEx: 30, minStats: { physical: 200, speed: 10 }
     });
     const watch = ws.getLiveWatchPlan().targets.find((entry) => entry.key === "gear:Weapon 1")!;
+    expect(watch.payload.query.filters).toMatchObject({ trade_filters: { filters: { price: { max: 30 } } } });
+    expect(watch.payload.query.filters).not.toHaveProperty("trade_filters.filters.price.option");
     const stats = watch.payload.query.stats as Array<{ type: string; filters: unknown[] }>;
     expect(stats.find((group) => group.type === "and")?.filters)
       .toEqual([{ id: "explicit.stat_speed", value: { min: 10 } }]);

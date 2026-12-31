@@ -39,7 +39,8 @@ interface Stream<T> {
   stable?: ReturnType<typeof setTimeout>;
   searchId?: string;
   flush?: ReturnType<typeof setTimeout>;
-  pending: Map<string, boolean>;
+  fetching: boolean;
+  pending: Map<string, { searchId: string; alone: boolean }>;
 }
 
 export function createLiveWatcher<T extends WatchTarget>(deps: WatchDependencies<T>) {
@@ -54,21 +55,46 @@ export function createLiveWatcher<T extends WatchTarget>(deps: WatchDependencies
   });
 
   function disconnect(stream: Stream<T>) {
-    stream.controller.abort();
     clearTimeout(stream.retry);
-    clearTimeout(stream.flush);
     clearTimeout(stream.stable);
-    stream.flush = undefined;
-    stream.pending.clear();
     stream.active = false;
     const close = stream.disconnect;
     stream.disconnect = undefined;
     close?.();
   }
 
+  function retire(stream: Stream<T>) {
+    stream.controller.abort();
+    clearTimeout(stream.flush);
+    stream.pending.clear();
+    disconnect(stream);
+  }
+
   function clearStreams() {
-    for (const stream of streams.values()) disconnect(stream);
+    for (const stream of streams.values()) retire(stream);
     streams.clear();
+  }
+
+  function scheduleBatch(stream: Stream<T>) {
+    const { signal } = stream.controller;
+    if (signal.aborted || stream.flush || stream.fetching || !stream.pending.size) return;
+    stream.flush = setTimeout(() => {
+      stream.flush = undefined;
+      const [next] = stream.pending;
+      const [first, { searchId, alone }] = next!;
+      const ids = alone ? [first] : [...stream.pending]
+        .filter(([, entry]) => !entry.alone && entry.searchId === searchId).slice(0, 30).map(([id]) => id);
+      for (const id of ids) stream.pending.delete(id);
+      stream.fetching = true;
+      void Promise.resolve().then(() => {
+        if (!signal.aborted) return deps.onItems(stream.target, searchId, ids, signal);
+      }).catch(() => {
+        // A failed batch does not close its socket or retry stale listings.
+      }).finally(() => {
+        stream.fetching = false;
+        scheduleBatch(stream);
+      });
+    }, 150);
   }
 
   async function start(stream: Stream<T>, credential: string) {
@@ -77,11 +103,12 @@ export function createLiveWatcher<T extends WatchTarget>(deps: WatchDependencies
       stream.retry = setTimeout(() => void start(stream, credential), Math.min(hold, 2_147_483_647));
       return;
     }
-    const controller = stream.controller = new AbortController();
-    const { signal } = controller;
+    const { signal } = stream.controller;
+    let ended = false;
 
     function end(httpStatus?: number, retryDelayMs = 0) {
-      if (signal.aborted) return;
+      if (ended || signal.aborted) return;
+      ended = true;
       if (httpStatus === 401 || httpStatus === 403) {
         expired = true;
         clearStreams();
@@ -98,48 +125,27 @@ export function createLiveWatcher<T extends WatchTarget>(deps: WatchDependencies
       const searchId = stream.searchId ?? await deps.search(stream.target, signal);
       if (signal.aborted) return;
       stream.searchId = searchId;
-      let fetching = false;
-
-      function scheduleBatch() {
-        if (signal.aborted || stream.flush || fetching || !stream.pending.size) return;
-        stream.flush = setTimeout(() => {
-          stream.flush = undefined;
-          const [next] = stream.pending;
-          const ids = next![1] ? [next![0]]
-            : [...stream.pending].filter(([, alone]) => !alone).slice(0, 30).map(([id]) => id);
-          for (const id of ids) stream.pending.delete(id);
-          fetching = true;
-          void Promise.resolve().then(() => {
-            if (!signal.aborted) return deps.onItems(stream.target, searchId, ids, signal);
-          }).catch(() => {
-            // A failed batch does not close its socket or retry stale listings.
-          }).finally(() => {
-            fetching = false;
-            scheduleBatch();
-          });
-        }, 150);
-      }
 
       if (deps.beforeConnect) await deps.beforeConnect(signal);
       if (signal.aborted) return;
       const close = deps.connect(stream.target, searchId, credential, {
         open() {
-          if (signal.aborted) return;
+          if (ended || signal.aborted) return;
           stream.active = true;
           stream.stable = setTimeout(() => { stream.attempts = 0; }, 30_000);
           deps.onStatus();
         },
         items(ids, fetchAlone = false) {
-          if (signal.aborted || !stream.active) return;
+          if (ended || signal.aborted || !stream.active) return;
           for (const id of ids) {
             if (stream.pending.size >= 120) break;
-            stream.pending.set(id, fetchAlone);
+            stream.pending.set(id, { searchId, alone: fetchAlone });
           }
-          scheduleBatch();
+          scheduleBatch(stream);
         },
         end
       });
-      if (signal.aborted) close();
+      if (ended || signal.aborted) close();
       else stream.disconnect = close;
     } catch (error) {
       if (error instanceof TradeRateLimitError) {
@@ -164,7 +170,7 @@ export function createLiveWatcher<T extends WatchTarget>(deps: WatchDependencies
           const target = desired.get(key);
           if (target?.revision !== stream.target.revision) {
             streams.delete(key);
-            disconnect(stream);
+            retire(stream);
           } else {
             stream.target = target;
           }
@@ -172,7 +178,7 @@ export function createLiveWatcher<T extends WatchTarget>(deps: WatchDependencies
         for (const target of desired.values()) {
           if (streams.has(target.key)) continue;
           const stream: Stream<T> = {
-            target, attempts: 0, active: false, controller: new AbortController(), pending: new Map()
+            target, attempts: 0, active: false, fetching: false, controller: new AbortController(), pending: new Map()
           };
           streams.set(target.key, stream);
           const credential = session;

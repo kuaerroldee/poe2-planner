@@ -26,9 +26,10 @@ export function playAlertChime(): void {
 }
 
 export function LiveAlertsDrawer({
-  state, api, open, onClose, onSetup, onBought
+  state, api, open, waitingKeys, onClose, onSetup, onBought
 }: {
   state: LiveAlertsState | null;
+  waitingKeys: string[];
   api: LiveAlertsApi;
   open: boolean;
   onClose: () => void;
@@ -66,7 +67,8 @@ export function LiveAlertsDrawer({
     matches.sort((a, b) => (a.offer.normalizedPriceEx ?? Infinity) - (b.offer.normalizedPriceEx ?? Infinity));
   }
 
-  function renderAlert({ id, slot, offer, statChanges }: LiveAlert) {
+  function renderAlert({ id, upgradeKey, slot, offer, statChanges }: LiveAlert) {
+    const waiting = waitingKeys.includes(upgradeKey);
     const art = resolveItemArt(offer.baseType, offer.iconUrl);
     return (
       <article key={id} className="live-alert-card">
@@ -82,6 +84,7 @@ export function LiveAlertsDrawer({
           <ul>{offer.modLines.map((mod, index) => <li key={index}>{mod}</li>)}</ul>
           {statChanges.length ? <p>Estimated change: {statChanges.join(", ")}</p> : null}
         </details> : null}
+        {waiting ? null : <p className="muted">This slot is not waiting for an upgrade in your local plan.</p>}
         <div className="listing-actions">
           <a className="quiet" href={offer.tradeUrl} target="_blank" rel="noreferrer">
             <Icon name="external" /> Open on Trade2
@@ -90,11 +93,11 @@ export function LiveAlertsDrawer({
             onClick={() => void run(async () => navigator.clipboard.writeText(offer.whisper), "Whisper copied.")}>
             Copy Whisper
           </button> : null}
-          <button className="quiet" type="button" disabled={busy}
+          {waiting ? <button className="quiet" type="button" disabled={busy}
             onClick={() => void run(async () => {
               await onBought(id);
               watchSummary.current?.focus();
-            })}>Mark Bought</button>
+            })}>Mark Bought</button> : null}
           <button className="quiet" type="button" disabled={busy}
             onClick={() => void run(async () => {
               await api.dismissLiveAlert(id);

@@ -1025,6 +1025,7 @@ export function App({ api, setupApi, liveAlertsApi, now = () => new Date() }: Ap
           api={liveAlertsApi}
           open={liveAlertsOpen}
           state={liveAlerts}
+          waitingKeys={upgradePlan?.queue.filter((item) => !item.collected).map((item) => item.key) ?? []}
           onClose={closeLiveAlerts}
           onSetup={() => {
             closeLiveAlerts();

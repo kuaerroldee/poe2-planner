@@ -799,7 +799,7 @@ export function openPlannerWorkspace(options: OpenPlannerWorkspaceOptions): Plan
       const defaults = deriveSlotTradeDefaults(item, plan.hardDeficits);
       const { payload } = buildTrade2SearchPayload(item, defaults, {
         ...filter, minScore: 0, minStats: { ...filter.minStats, physical: 0 }
-      }, catalog);
+      }, catalog, true);
       const revision = JSON.stringify([
         scope.profileId, scope.league, scope.snapshotId, payload, filter.weights, filter.minScore,
         filter.minStats, filter.minOpenSockets
