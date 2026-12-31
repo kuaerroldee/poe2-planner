@@ -1174,8 +1174,10 @@ describe("Setup Wizard", () => {
     const wizard = await screen.findByRole("dialog", { name: "Setup Wizard" });
     const step = within(wizard);
     const league = step.getByLabelText("Active PoE 2 Trade league");
-    expect(step.getByRole("button", { name: "Next" })).toBeDisabled();
+    expect(league).toHaveValue("Dawn of the Hunt");
     await vi.waitFor(() => expect(wizard.querySelector('option[value="Current League"]')).not.toBeNull());
+    await user.clear(league);
+    expect(step.getByRole("button", { name: "Next" })).toBeDisabled();
     await user.type(league, "Private League");
     await user.click(step.getByRole("button", { name: "Next" }));
     const cookie = step.getByLabelText("POESESSID");

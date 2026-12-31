@@ -2,6 +2,7 @@ import { constants, readFileSync } from "node:fs";
 import { access, stat } from "node:fs/promises";
 import path from "node:path";
 import { parseEnv } from "node:util";
+import type { TradeRateLimiter } from "../../core/trade/rate-limiter";
 import type { CredentialKind, Pob2Installation, SetupApi, SetupCheckResult } from "../../shared/setup-api";
 import type { PlannerWorkspace } from "../workspace";
 import { createConnectionChecks, validDiscordWebhook, validPoeSession } from "./connections";
@@ -60,10 +61,11 @@ export function createSetupService(
   workspace: Pick<PlannerWorkspace, "readSetup" | "writeSetup" | "refreshSetupLeagues">,
   encryption: EncryptionAdapter,
   overrides: Partial<Record<CredentialKind, string>>,
+  tradeRateLimiter: TradeRateLimiter,
   request: typeof fetch = fetch
 ): SetupApi {
   const store = createCredentialStore(encryption, overrides);
-  const checks = createConnectionChecks(request);
+  const checks = createConnectionChecks(request, tradeRateLimiter);
 
   async function check(
     kind: CredentialKind,

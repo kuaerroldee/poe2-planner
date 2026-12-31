@@ -2,6 +2,7 @@ import os from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { app, BrowserWindow, ipcMain, safeStorage, session, shell } from "electron";
+import { Trade2Client, TradeRateLimiter } from "../core/trade";
 import { isSafeHttpUrl } from "../shared/constants";
 import { registerPlannerIpcHandlers, registerSetupIpcHandlers } from "./ipc";
 import { createSetupService, readDeveloperOverrides } from "./setup/service";
@@ -106,7 +107,11 @@ void app.whenReady().then(() => {
     });
   }
 
-  workspace = openPlannerWorkspace({ userDataDir });
+  const tradeRateLimiter = new TradeRateLimiter();
+  workspace = openPlannerWorkspace({
+    userDataDir,
+    tradeClient: new Trade2Client({ rateLimiter: tradeRateLimiter })
+  });
   registerPlannerIpcHandlers(ipcMain, workspace);
   const setup = createSetupService(
     workspace,
@@ -117,7 +122,8 @@ void app.whenReady().then(() => {
       encryptString: (value) => safeStorage.encryptString(value),
       decryptString: (value) => safeStorage.decryptString(value)
     },
-    readDeveloperOverrides(path.join(app.getAppPath(), ".env.local"), app.isPackaged)
+    readDeveloperOverrides(path.join(app.getAppPath(), ".env.local"), app.isPackaged),
+    tradeRateLimiter
   );
   registerSetupIpcHandlers(ipcMain, setup, (event) => {
     const frame = event.senderFrame;

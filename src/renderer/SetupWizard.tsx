@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState, type RefObject } from "react";
-import { DEFAULT_LEAGUE, MAX_TITLE_LENGTH } from "../shared/constants";
+import { MAX_TITLE_LENGTH } from "../shared/constants";
 import type { WorkspaceState } from "../shared/planner-api";
 import {
   MAX_DISCORD_WEBHOOK_LENGTH,
@@ -122,7 +122,7 @@ export function SetupWizard({ api, initial, profileId, initialLeague, onClose, o
   const titleId = useId();
   const leagueListId = useId();
   const [step, setStep] = useState(0);
-  const [league, setLeague] = useState(!initial.complete && initialLeague === DEFAULT_LEAGUE ? "" : initialLeague);
+  const [league, setLeague] = useState(initialLeague);
   const [pob2Directory, setPob2Directory] = useState(initial.pob2Directory);
   const [luaJitPath, setLuaJitPath] = useState(initial.luaJitPath);
   const [verification, setVerification] = useState<SetupCheckResult | null>(null);
@@ -134,7 +134,7 @@ export function SetupWizard({ api, initial, profileId, initialLeague, onClose, o
   const [removePoe, setRemovePoe] = useState(false);
   const [removeDiscord, setRemoveDiscord] = useState(false);
   const stepHeading = useRef<HTMLHeadingElement>(null);
-  const leagueOptions = initial.leagues.length > 0 ? [...new Set(initial.leagues)] : ["Standard"];
+  const leagueOptions = [...new Set(initial.leagues)];
   const canAdvance = Boolean(league.trim());
 
   useEffect(() => {

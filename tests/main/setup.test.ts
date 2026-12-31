@@ -1,6 +1,7 @@
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { Trade2Client, TradeRateLimiter } from "../../src/core/trade";
 import { openPlannerWorkspace } from "../../src/main/workspace";
 import { createSetupService, readDeveloperOverrides } from "../../src/main/setup/service";
 import { describe, expect, it, vi } from "vitest";
@@ -32,7 +33,7 @@ describe("Setup Wizard connection checks", () => {
       .mockResolvedValueOnce(new Response(null, { status: 401 }))
       .mockResolvedValueOnce(new Response(null, { status: 403 }))
       .mockRejectedValueOnce(new Error("fixture-session"));
-    const checks = createConnectionChecks(request);
+    const checks = createConnectionChecks(request, new TradeRateLimiter());
 
     await expect(checks.testTradeConnection("fixture-session")).resolves.toMatchObject({ status: "ok" });
     expect(request).toHaveBeenLastCalledWith(
@@ -51,13 +52,34 @@ describe("Setup Wizard connection checks", () => {
     expect(request).toHaveBeenCalledTimes(4);
   });
 
+  it("shares Trade2 penalties with the client and reports exhausted 429s as rate limiting", async () => {
+    let now = 0;
+    const sleep = vi.fn(async (ms: number) => { now += ms; });
+    const limiter = new TradeRateLimiter({ clock: () => now, sleep, maxRetries: 0 });
+    const request = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(Response.json({ result: [] }, {
+        headers: { "X-Rate-Limit-Ip": "5:10:60", "X-Rate-Limit-Ip-State": "1:10:60" }
+      }))
+      .mockResolvedValueOnce(Response.json({}))
+      .mockResolvedValueOnce(new Response(null, { status: 429 }));
+    await new Trade2Client({ fetchFn: request, rateLimiter: limiter }).syncLeagues();
+    const checks = createConnectionChecks(request, limiter);
+
+    await expect(checks.testTradeConnection("fixture-session")).resolves.toMatchObject({ status: "ok" });
+    expect(sleep.mock.calls).toEqual([[60_000]]);
+    await expect(checks.testTradeConnection("fixture-session")).resolves.toMatchObject({
+      status: "unavailable", message: expect.stringContaining("429")
+    });
+  });
+
   it("only sends a test embed to Discord and requires a confirmed message", async () => {
     const request = vi.fn<typeof fetch>()
       .mockResolvedValueOnce(Response.json({ id: "1042" }))
       .mockResolvedValueOnce(new Response(null, { status: 204 }));
-    const checks = createConnectionChecks(request);
+    const checks = createConnectionChecks(request, new TradeRateLimiter());
     const webhook = "https://discord.com/api/webhooks/1234/fixture-webhook";
     await expect(checks.sendDiscordTest(webhook.replace("discord.com", "discord.com.example"))).resolves.toMatchObject({ status: "invalid" });
+    await expect(checks.sendDiscordTest(webhook.replace("/api/", "/api/v10/"))).resolves.toMatchObject({ status: "invalid" });
     expect(request).not.toHaveBeenCalled();
     await expect(checks.sendDiscordTest(webhook)).resolves.toMatchObject({ status: "ok" });
     expect(request).toHaveBeenLastCalledWith(
@@ -78,7 +100,7 @@ describe("Setup Wizard persistence", () => {
       const request = vi.fn<typeof fetch>().mockImplementation(async () => Response.json({}));
       const first = openPlannerWorkspace({ userDataDir: dir });
       try {
-        const setup = createSetupService(first, encryption, {}, request);
+        const setup = createSetupService(first, encryption, {}, new TradeRateLimiter(), request);
         expect((await setup.getSetupState()).complete).toBe(false);
         const { activeProfileId } = await first.getWorkspaceState();
         await setup.saveSetup({
@@ -91,7 +113,7 @@ describe("Setup Wizard persistence", () => {
 
       const reopened = openPlannerWorkspace({ userDataDir: dir });
       try {
-        const local = createSetupService(reopened, encryption, readDeveloperOverrides(envFile, true), request);
+        const local = createSetupService(reopened, encryption, readDeveloperOverrides(envFile, true), new TradeRateLimiter(), request);
         expect(await local.getSetupState()).toMatchObject({
           complete: true, credentials: { poeSession: "stored" }
         });
@@ -99,7 +121,7 @@ describe("Setup Wizard persistence", () => {
         await local.testTradeConnection();
         expect(request.mock.lastCall?.[1]?.headers).toMatchObject({ Cookie: "POESESSID=fixture-session" });
 
-        const dev = createSetupService(reopened, encryption, readDeveloperOverrides(envFile, false), request);
+        const dev = createSetupService(reopened, encryption, readDeveloperOverrides(envFile, false), new TradeRateLimiter(), request);
         expect(await dev.getSetupState()).toMatchObject({ credentials: { poeSession: "developer" } });
         await dev.testTradeConnection();
         expect(request.mock.lastCall?.[1]?.headers).toMatchObject({ Cookie: "POESESSID=fixture-override" });
@@ -118,7 +140,7 @@ it("refuses to persist a draft without OS encryption while allowing credential-f
   const workspace = openPlannerWorkspace({ userDataDir: dir });
   try {
     const encryptString = vi.fn();
-    const setup = createSetupService(workspace, { ...encryption, isEncryptionAvailable: () => false, encryptString }, {});
+    const setup = createSetupService(workspace, { ...encryption, isEncryptionAvailable: () => false, encryptString }, {}, new TradeRateLimiter());
     const { activeProfileId } = await workspace.getWorkspaceState();
     const input = { profileId: activeProfileId, league: "Standard", pob2Directory: "", luaJitPath: "" };
     await expect(setup.saveSetup({ ...input, poeSession: "fixture-session" })).rejects.toThrow("OS credential storage is unavailable");
@@ -137,7 +159,7 @@ it("checks the PoB2 wrapper and the LuaJIT executable paths without launching a 
   const dir = mkdtempSync(path.join(tmpdir(), "planner-setup-"));
   const workspace = openPlannerWorkspace({ userDataDir: dir });
   try {
-    const setup = createSetupService(workspace, encryption, {});
+    const setup = createSetupService(workspace, encryption, {}, new TradeRateLimiter());
     const luaJitPath = path.join(dir, process.platform === "win32" ? "luajit.exe" : "luajit");
     const paths = { pob2Directory: dir, luaJitPath };
     await expect(setup.verifyPob2Installation(paths)).resolves.toMatchObject({

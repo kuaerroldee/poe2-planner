@@ -1,4 +1,5 @@
 import { DEFAULT_TRADE_USER_AGENT, TRADE2_ORIGIN } from "../../core/trade/client";
+import { TradeRateLimitError, type TradeRateLimiter } from "../../core/trade/rate-limiter";
 import {
   MAX_DISCORD_WEBHOOK_LENGTH, MAX_POE_SESSION_LENGTH, type SetupCheckResult
 } from "../../shared/setup-api";
@@ -10,10 +11,10 @@ export function validPoeSession(value: string): boolean {
 
 export function validDiscordWebhook(value: string): boolean {
   return value.length <= MAX_DISCORD_WEBHOOK_LENGTH && value.trim() === value &&
-    /^https:\/\/discord\.com\/api\/(?:v10\/)?webhooks\/\d+\/[\w-]+$/.test(value);
+    /^https:\/\/discord\.com\/api\/webhooks\/\d+\/[\w-]+$/.test(value);
 }
 
-export function createConnectionChecks(request: typeof fetch) {
+export function createConnectionChecks(request: typeof fetch, tradeRateLimiter: TradeRateLimiter) {
   return {
     async testTradeConnection(value: string): Promise<SetupCheckResult> {
       if (!validPoeSession(value)) {
@@ -21,19 +22,18 @@ export function createConnectionChecks(request: typeof fetch) {
       }
 
       try {
-        const response = await request(`${TRADE2_ORIGIN}/api/trade2/settings`, {
-          redirect: "error",
-          signal: AbortSignal.timeout(TIMEOUT_MS),
-          headers: {
-            Accept: "application/json",
-            Cookie: `POESESSID=${value}`,
-            "User-Agent": DEFAULT_TRADE_USER_AGENT
-          }
-        });
+        const response = await tradeRateLimiter.schedule("settings", () =>
+          request(`${TRADE2_ORIGIN}/api/trade2/settings`, {
+            redirect: "error",
+            signal: AbortSignal.timeout(TIMEOUT_MS),
+            headers: {
+              Accept: "application/json",
+              Cookie: `POESESSID=${value}`,
+              "User-Agent": DEFAULT_TRADE_USER_AGENT
+            }
+          })
+        );
         await response.body?.cancel();
-        if (response.status === 429) {
-          return { status: "unavailable", message: "Trade2 is rate-limiting requests (HTTP 429). Wait before testing again." };
-        }
         if (response.status === 401 || response.status === 403) {
           return {
             status: "rejected",
@@ -44,7 +44,10 @@ export function createConnectionChecks(request: typeof fetch) {
           return { status: "ok", message: "Trade2 accepted your session." };
         }
         return { status: "unavailable", message: `Trade2 could not verify the session (HTTP ${response.status}). Try again later.` };
-      } catch {
+      } catch (error) {
+        if (error instanceof TradeRateLimitError) {
+          return { status: "unavailable", message: "Trade2 is rate-limiting requests (HTTP 429). Wait before testing again." };
+        }
         return { status: "network", message: "Could not reach Trade2. Check your connection and try again." };
       }
     },
