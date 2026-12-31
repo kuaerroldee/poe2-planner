@@ -57,7 +57,9 @@ Option A combines apples-to-apples XML diffing with the guide author's real-worl
 
 ### 4. Combat math & candidate scoring engine: two-stage XML + optional Headless PoB2 verifier (Q4)
 
-**Decision:** Run fast local XML diffing and stat-weight scoring by default for every build diff and trade scan, paired with an optional local **Headless PoB2** verifier (`LuaJIT` + `PathOfBuilding-PoE2`'s `HeadlessWrapper.lua`) that evaluates exact DPS, EHP, Spirit, and resistance deltas on the top ~10–20 trade finalists—with a graceful fallback to one-click item-text copy into desktop PoB2 when LuaJIT/PoB2 is absent or temporarily lagging a game patch.
+**Decision:** Run fast local XML diffing and stat-weight scoring by default, with an optional local **Headless PoB2** verifier for trade finalists. In the Setup Wizard, choose a trusted `PathOfBuilding-PoE2` checkout (or its `src` folder) and LuaJIT executable. Use **Verify finalists** in the listing drawer or Trade editor to evaluate up to 12 ranked listings against the imported Snapshot; verified rows show PoB2 DPS, EHP, resistance, attribute and Spirit deltas. Optimistic local changes are not the baseline. Verification runs one bounded subprocess at a time and caches successful results for the app session by Snapshot, slot, item and runtime.
+
+If verification is unavailable or fails, the local estimate remains usable. **Copy Item for PoB2** copies available item data for pasting into desktop PoB2; if item data is missing, copying is unavailable and refreshing listings may restore it. Weapon slots and jewels on weapon-set passives are evaluated in their own set. If the main skill group excludes that set, the listing is skipped for a manual PoB2 check. Restart the app after manually editing PoB2 Lua files, since the runtime cache identity tracks the executable, wrapper, manifest and Git revision rather than all source files.
 
 | Option | User experience | Technical correctness | Risk | Cost |
 | --- | --- | --- | --- | --- |
@@ -228,7 +230,7 @@ To ensure an implementer can build `POE2Planner` without referring back to the g
    - Supports optimistic local mutations (**Mark Bought** from a fetched Trade2 item or pasted `Ctrl+C` PoE 2 item text) layered atop the latest imported Snapshot until a fresh PoB2 Snapshot replaces the layer.
 2. **Two-Stage Scoring & Optional Headless PoB2 Verifier (`src/core/scoring/`)**
    - Stage 1 (default, instant): Computes hard-floor compliance (elemental/chaos resists, attributes, Spirit, crediting open rune sockets with configurable rune defaults) and linear weighted-sum scores per slot normalized by `poe.ninja` currency rates.
-   - Stage 2 (optional verifier): Invokes a configured local `luajit` binary against a local `PathOfBuilding-PoE2` `HeadlessWrapper.lua` checkout to simulate swapping the top 10–20 candidate trade listings into the current Snapshot and return exact DPS/EHP/resist deltas. Degrades cleanly with a one-click "Copy Item for PoB2" button when unconfigured or broken after a patch.
+   - Stage 2: See [the optional Headless PoB2 verifier decision](#4-combat-math--candidate-scoring-engine-two-stage-xml--optional-headless-pob2-verifier-q4).
 3. **Trade2 Client, Catalog Sync & Economy Cache (`src/core/trade/`)**
    - Syncs `/api/trade2/data/leagues`, `/api/trade2/data/stats`, and `/api/trade2/data/items` on startup (cached in SQLite with TTL) so mod-to-stat-ID mapping stays current after patches.
    - Syncs `poe.ninja`'s public PoE 2 economy feed (cached in SQLite with TTL) for cross-currency normalization (Exalted ↔ Chaos ↔ Divine).
@@ -237,7 +239,7 @@ To ensure an implementer can build `POE2Planner` without referring back to the g
 4. **Live Search WebSocket Watcher & Alert Dispatcher (`src/core/watcher/`)**
    - Connects to `wss://www.pathofexile.com/api/trade2/live/{league}/{search_id}` using the user's `safeStorage`-decrypted `POESESSID`, `Origin: https://www.pathofexile.com`, and a standard browser `User-Agent`.
    - Enforces a hard active-watch ceiling (default 6, configurable up to 12), batches incoming item IDs through the central rate-limited `/api/trade2/fetch/` queue, scores each hit against the slot's price ceiling and minimum upgrade score, deduplicates by item ID + per-seller cooldown in SQLite, and auto-pauses watches when the slot is marked upgraded.
-   - Dispatches passing alerts simultaneously to the renderer via Electron IPC (alert feed + subtle audio chime) and to the configured Discord webhook URL (rich embed with item mods, normalized price, estimated/verified delta, Instant Buyout badge, and direct `pathofexile.com/trade2` link).
+   - Dispatches passing alerts simultaneously to the renderer via Electron IPC (alert feed + subtle audio chime) and to the configured Discord webhook URL (rich embed with item mods, normalized price, estimated delta, Instant Buyout badge, and direct `pathofexile.com/trade2` link).
 5. **Local Storage & Encrypted Secrets (`src/main/storage/`)**
    - Resolves `app.getPath('userData')` (`%LOCALAPPDATA%/POE2Planner` on Windows, `~/.config/poe2planner` on Linux, `~/Library/Application Support/POE2Planner` on macOS).
    - SQLite schema tables: `profiles` (multi-character/league), `snapshots` (timestamped PoB2 XML + parsed summary + optimistic overlay JSON), `target_builds` (PoB2 XML, guide URL, notes, Milestone Bundles, slot weight overrides), `trade_catalog_cache`, `economy_rates`, `slot_watches` (query spec, price ceiling, min score, active flag, search_id), `alert_history` (dedup keys, seller cooldowns, payloads), and `encrypted_secrets` (ciphertext blobs from Electron `safeStorage.encryptString`).
