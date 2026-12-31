@@ -66,6 +66,7 @@ export function TradeEditorView({
 
   useEffect(() => {
     setMinDrafts({});
+    setHoverExampleStat(null);
   }, [activeKey]);
 
   if (!upgradePlan || searchableItems.length === 0) {
@@ -136,7 +137,12 @@ export function TradeEditorView({
   };
 
   const remainingPriorities = defaults.statKeys.filter((k) => !filter.priorities.includes(k));
-  const exampleKey = hoverExampleStat ?? defaults.samplePriorities[0] ?? defaults.statKeys[0];
+  const exampleKey =
+    (hoverExampleStat && defaults.statKeys.includes(hoverExampleStat)
+      ? hoverExampleStat
+      : null) ??
+    defaults.samplePriorities[0] ??
+    defaults.statKeys[0];
   const examplePoints = exampleKey
     ? Math.round(10 * (filter.weights[exampleKey] ?? 0))
     : 0;

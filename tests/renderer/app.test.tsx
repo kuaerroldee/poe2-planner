@@ -998,4 +998,36 @@ describe("App (Redesigned Upgrade plan + Trade editor)", () => {
       expect(fireInput).toHaveValue(11);
     });
   });
+
+  it("resets the scoring worked example stat when switching to a slot without that stat", async () => {
+    const user = userEvent.setup();
+    const now = new Date("2026-12-30T01:00:00.000Z");
+    const mock = createMockTradeClient(() => now);
+    const { ws } = createTestWorkspace(() => now, undefined, mock.client);
+    const profileId = (await ws.getWorkspaceState()).activeProfileId;
+
+    await ws.importSnapshot(
+      profileId,
+      createDiffSnapshotPob2Xml({ fireResist: 64, chaosResist: 50, str: 112, reqStr: 114 })
+    );
+    await ws.saveTargetBuild(profileId, {
+      rawInput: createTargetBuildPob2Xml(),
+      guideUrl: "",
+      guideNotes: ""
+    });
+    await ws.refreshMarketData(profileId, true);
+
+    render(<App api={ws} now={() => now} />);
+    await user.click(await screen.findByRole("button", { name: "Trade" }));
+    await user.selectOptions(screen.getByLabelText("Slot"), "gear:Ring 1");
+    await user.click(screen.getByLabelText("Set points per stat"));
+
+    fireEvent.change(screen.getByLabelText("Points per Strength"), { target: { value: "2" } });
+    expect(screen.getByText(/10 Strength is worth 20 points/i)).toBeInTheDocument();
+
+    await user.selectOptions(screen.getByLabelText("Slot"), "gear:Body Armour");
+    await user.click(screen.getByLabelText("Set points per stat"));
+    expect(screen.queryByText(/10 Strength is worth/i)).not.toBeInTheDocument();
+    expect(screen.getByText(/10 Energy Shield is worth 5 points/i)).toBeInTheDocument();
+  });
 });
