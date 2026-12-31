@@ -120,7 +120,7 @@ interface SetupWizardProps {
 
 export function SetupWizard({ api, initial, profileId, initialLeague, onClose, onSaved }: SetupWizardProps) {
   const titleId = useId();
-  const leagueListId = useId();
+  const leagueId = useId();
   const [step, setStep] = useState(0);
   const [league, setLeague] = useState(initialLeague);
   const [pob2Directory, setPob2Directory] = useState(initial.pob2Directory);
@@ -206,20 +206,29 @@ export function SetupWizard({ api, initial, profileId, initialLeague, onClose, o
       <fieldset className="setup-fields" disabled={saving}>
         <section hidden={step !== 0}>
           <div className="field">
-            <label htmlFor={leagueListId}>Active PoE 2 Trade league</label>
-            <input
-              className="input"
-              id={leagueListId}
-              list={`${leagueListId}-options`}
-              value={league}
-              maxLength={MAX_TITLE_LENGTH}
-              onChange={(event) => setLeague(event.currentTarget.value)}
-            />
-            <datalist id={`${leagueListId}-options`}>
-              {leagueOptions.map((name) => (
-                <option value={name} key={name} />
-              ))}
-            </datalist>
+            <label htmlFor={leagueId}>Active PoE 2 Trade league</label>
+            <div className="setup-input-row">
+              <input
+                className="input"
+                id={leagueId}
+                value={league}
+                maxLength={MAX_TITLE_LENGTH}
+                onChange={(event) => setLeague(event.currentTarget.value)}
+              />
+              {leagueOptions.length > 0 ? (
+                <select
+                  className="input"
+                  aria-label="Current leagues"
+                  value={leagueOptions.includes(league) ? league : ""}
+                  onChange={(event) => setLeague(event.currentTarget.value)}
+                >
+                  <option value="" disabled>Current leagues</option>
+                  {leagueOptions.map((name) => (
+                    <option value={name} key={name}>{name}</option>
+                  ))}
+                </select>
+              ) : null}
+            </div>
           </div>
           <p>Import your character in PoB2 using its Path of Exile sign-in, then export a Snapshot. Planning and on-demand Trade2 searches need no credentials in this app.</p>
           <details className="setup-guide">

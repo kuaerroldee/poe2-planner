@@ -1175,7 +1175,10 @@ describe("Setup Wizard", () => {
     const step = within(wizard);
     const league = step.getByLabelText("Active PoE 2 Trade league");
     expect(league).toHaveValue("Dawn of the Hunt");
-    await vi.waitFor(() => expect(wizard.querySelector('option[value="Current League"]')).not.toBeNull());
+    const picker = await step.findByRole("combobox", { name: "Current leagues" });
+    expect(within(picker).getByRole("option", { name: "Standard" })).toBeInTheDocument();
+    await user.selectOptions(picker, "Current League");
+    expect(league).toHaveValue("Current League");
     await user.clear(league);
     expect(step.getByRole("button", { name: "Next" })).toBeDisabled();
     await user.type(league, "Private League");
