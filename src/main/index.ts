@@ -155,6 +155,7 @@ void app.whenReady().then(async () => {
   const finalVerifier = createFinalistVerifier({
     readInput: plannerWorkspace.readFinalistSource,
     isCurrent: plannerWorkspace.isCurrentVerification,
+    verificationRevision: plannerWorkspace.verificationRevision,
     resolveRuntime: () => resolvePob2Runtime(
       plannerWorkspace.readSetup().settings,
       plannerWorkspace.readChosenPob2Installation()

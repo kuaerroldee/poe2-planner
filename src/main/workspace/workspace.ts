@@ -80,6 +80,7 @@ export interface PlannerWorkspace extends PlannerApi {
   choosePob2Installation(paths: Pob2Installation): void;
   adoptSavedPob2Installation(): Promise<void>;
   isCurrentVerification(input: VerifyFinalistsInput): boolean;
+  verificationRevision(): number;
   readFinalistSource(input: VerifyFinalistsInput): FinalistSource | null;
   getLiveWatchPlan(): { targets: SlotWatch[]; settings: LiveAlertSettings };
   recordLiveOffers(watch: SlotWatch, offers: TradeListingOffer[]): LiveAlert[];
@@ -293,7 +294,9 @@ export function openPlannerWorkspace(options: OpenPlannerWorkspaceOptions): Plan
     return row?.value ?? null;
   };
 
+  let verificationRevision = 0;
   const setAppState = (key: string, value: string): void => {
+    if (key === ACTIVE_PROFILE_KEY && getAppState(key) !== value) verificationRevision++;
     db.prepare(
       `INSERT INTO app_state (key, value) VALUES (?, ?)
        ON CONFLICT(key) DO UPDATE SET value = excluded.value`
@@ -915,6 +918,7 @@ export function openPlannerWorkspace(options: OpenPlannerWorkspaceOptions): Plan
     },
 
     isCurrentVerification,
+    verificationRevision: () => verificationRevision,
 
     readFinalistSource(input) {
       if (!isCurrentVerification(input)) return null;
@@ -1101,6 +1105,7 @@ export function openPlannerWorkspace(options: OpenPlannerWorkspaceOptions): Plan
         setAppState(ACTIVE_PROFILE_KEY, profileId);
       });
 
+      verificationRevision++;
       const state = readWorkspaceState();
       const snapshot = buildSnapshotSummary(id, profileId, importedAt, parsedWithoutRaw);
       return { ok: true, state, snapshot };

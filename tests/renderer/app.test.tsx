@@ -1429,3 +1429,44 @@ it("shows verified finalist deltas and copies PoB2 text independently of verific
     writeText.mockRestore();
   }
 });
+
+it("does not copy an estimated item when PoB2 text is unavailable", async () => {
+  const user = userEvent.setup();
+  const { client } = createMockTradeClient(() => new Date());
+  const offer = (await client.searchSlot("Standard", { query: {} }, null)).offers[0]!;
+  const { CopyPob2ItemButton } = await import("../../src/renderer/views/Pob2ListingControls");
+  const writeText = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue();
+  try {
+    render(<CopyPob2ItemButton offer={{ ...offer, pob2Text: undefined }} />);
+    const button = screen.getByRole("button", { name: "Copy Item for PoB2" });
+    expect(button).toBeDisabled();
+    expect(screen.getByRole("status")).toHaveTextContent("Copy for PoB2 unavailable");
+    await user.click(button);
+    expect(writeText).not.toHaveBeenCalled();
+  } finally {
+    writeText.mockRestore();
+  }
+});
+
+it.each(["slot", "Snapshot"])("discards a pending result after a %s changes away and back", async (change) => {
+  const user = userEvent.setup();
+  const { ws } = createTestWorkspace(() => new Date());
+  const { activeProfileId } = await ws.getWorkspaceState();
+  const imported = await ws.importSnapshot(activeProfileId, createDiffSnapshotPob2Xml());
+  if (!imported.ok) throw new Error(imported.error.message);
+  const { client } = createMockTradeClient(() => new Date());
+  const offer = { ...(await client.searchSlot("Standard", { query: {} }, null)).offers[0]!, pob2Text: "ring" };
+  let finish!: (value: { status: "ok"; skipped: number; listings: Array<{ offerId: string; itemText: string; deltas: { dps: number; ehp: number; fire: number; cold: number; lightning: number; chaos: number; str: number; dex: number; int: number; spirit: number } }> }) => void;
+  const verify = () => new Promise<Parameters<typeof finish>[0]>((resolve) => { finish = resolve; });
+  const panel = (other: boolean) => <OfferSelectionPanel offers={[offer]} filter={null}
+    snapshot={other && change === "Snapshot" ? { ...imported.snapshot, id: "another" } : imported.snapshot}
+    upgradeKey={other && change === "slot" ? "gear:Ring 2" : "gear:Ring 1"}
+    selectionName="test" selectedOfferId={offer.id} onSelectOffer={() => {}} isBundleMember={false}
+    busy={false} onMarkBought={() => {}} onVerifyFinalists={verify} />;
+  const rendered = render(panel(false));
+  await user.click(screen.getByRole("button", { name: "Verify finalists" }));
+  rendered.rerender(panel(true));
+  rendered.rerender(panel(false));
+  await act(async () => finish({ status: "ok", skipped: 0, listings: [{ offerId: offer.id, itemText: "ring", deltas: { dps: 10, ehp: 0, fire: 0, cold: 0, lightning: 0, chaos: 0, str: 0, dex: 0, int: 0, spirit: 0 } }] }));
+  expect(screen.queryByText(/^Verified by PoB2/)).not.toBeInTheDocument();
+});

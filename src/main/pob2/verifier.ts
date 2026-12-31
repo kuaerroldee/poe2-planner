@@ -21,6 +21,7 @@ function cacheKey(...parts: string[]): string {
 export function createFinalistVerifier(deps: {
   readInput(input: VerifyFinalistsInput): FinalistSource | null;
   isCurrent(input: VerifyFinalistsInput): boolean;
+  verificationRevision(): number;
   resolveRuntime(): Promise<Pob2Runtime | null>;
   run?: typeof runPob2Process;
 }) {
@@ -35,13 +36,14 @@ export function createFinalistVerifier(deps: {
     async verify(input: VerifyFinalistsInput): Promise<VerifyFinalistsResult> {
       if (running) return { status: "busy", message: "PoB2 is already verifying another slot." };
       running = true;
+      const revision = deps.verificationRevision();
       try {
         const runtime = await deps.resolveRuntime();
         if (!runtime) {
           return { status: "unavailable", message: "Choose a local PoB2 source folder and LuaJIT executable in Setup." };
         }
         const source = deps.readInput(input);
-        if (!source || !deps.isCurrent(input)) {
+        if (!source || revision !== deps.verificationRevision() || !deps.isCurrent(input)) {
           return { status: "stale", message: "The Snapshot or listings changed. Open the slot and verify again." };
         }
         const snapshotHash = cacheKey(source.xml);
@@ -73,7 +75,7 @@ export function createFinalistVerifier(deps: {
         if (runtimeChanged) {
           return { status: "stale", message: "The PoB2 installation changed. Verify the listings again." };
         }
-        if (stopping.signal.aborted || !deps.isCurrent(input)) {
+        if (stopping.signal.aborted || revision !== deps.verificationRevision() || !deps.isCurrent(input)) {
           return { status: "stale", message: "The Snapshot or listings changed. Open the slot and verify again." };
         }
         const listings: VerifiedListing[] = [];

@@ -1,5 +1,4 @@
 import { useEffect, useRef, useState } from "react";
-import { buildOfferRawText } from "../../core/pob/overlay";
 import type { TradeListingOffer } from "../../core/trade/types";
 import type { Pob2Deltas, VerifyFinalistsResult } from "../../shared/pob2-verifier-api";
 import { Icon } from "../icons";
@@ -33,9 +32,10 @@ export function CopyPob2ItemButton({ offer }: { offer: TradeListingOffer }) {
     return () => clearTimeout(timeout.current);
   }, [offer.id, offer.pob2Text]);
   async function copyItem() {
+    if (!offer.pob2Text) return;
     clearTimeout(timeout.current);
     try {
-      await navigator.clipboard.writeText(offer.pob2Text ?? buildOfferRawText(offer));
+      await navigator.clipboard.writeText(offer.pob2Text);
       setCopy("done");
       timeout.current = setTimeout(() => setCopy("idle"), 1800);
     } catch {
@@ -44,10 +44,11 @@ export function CopyPob2ItemButton({ offer }: { offer: TradeListingOffer }) {
   }
   return (
     <>
-      <button type="button" className="btn btn-sm" onClick={() => void copyItem()}>
+      <button type="button" className="btn btn-sm" disabled={!offer.pob2Text} onClick={() => void copyItem()}>
         <Icon name={copy === "done" ? "check" : "copy"} />
         {copy === "done" ? "Item copied for PoB2" : "Copy Item for PoB2"}
       </button>
+      {!offer.pob2Text ? <span className="field-hint" role="status">Copy for PoB2 unavailable; refresh listings for item data.</span> : null}
       {copy === "failed" ? <span className="field-hint" role="status">Could not copy the item.</span> : null}
     </>
   );

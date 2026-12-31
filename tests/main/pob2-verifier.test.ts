@@ -44,6 +44,7 @@ it("reuses successful deltas only for an identical Snapshot, item, slot and runt
     readInput: () => ({ xml, offers: [{ offerId: "offer-1", itemText: item }] }),
     resolveRuntime: async () => ({ ...runtime, fingerprint }),
     isCurrent: () => current,
+    verificationRevision: () => 0,
     run
   });
   const request = { profileId: "profile", snapshotId: "old", upgradeKey: "gear:Ring 1" };
@@ -68,6 +69,7 @@ it("drops verification if the selected runtime changes while the child is runnin
   const verifier = createFinalistVerifier({
     readInput: () => ({ xml: input.xml, offers: [{ offerId: "listing", itemText: "ring" }] }),
     isCurrent: () => true,
+    verificationRevision: () => 0,
     resolveRuntime: async () => ({ ...runtime, fingerprint: revision }),
     run: async () => {
       revision = "second";

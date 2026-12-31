@@ -283,17 +283,23 @@ export function OfferSelectionPanel({
   showDisclaimer?: boolean;
 }) {
   const context = JSON.stringify([snapshot?.id, upgradeKey, verificationRevision]);
+  const contextRef = useRef({ context, revision: 0 });
+  if (contextRef.current.context !== context) {
+    contextRef.current = { context, revision: contextRef.current.revision + 1 };
+  }
+  const revision = contextRef.current.revision;
   const [running, setRunning] = useState(false);
-  const [verification, setVerification] = useState<{ context: string; result: VerifyFinalistsResult } | null>(null);
-  const result = verification?.context === context ? verification.result : null;
+  const [verification, setVerification] = useState<{ revision: number; result: VerifyFinalistsResult } | null>(null);
+  const result = verification?.revision === revision ? verification.result : null;
 
   async function verify() {
     if (!snapshot || !onVerifyFinalists || running) return;
     setRunning(true);
     try {
-      setVerification({ context, result: await onVerifyFinalists(snapshot.id, upgradeKey) });
+      const result = await onVerifyFinalists(snapshot.id, upgradeKey);
+      if (contextRef.current.revision === revision) setVerification({ revision, result });
     } catch {
-      setVerification({ context, result: { status: "failed", message: "PoB2 could not evaluate these listings." } });
+      if (contextRef.current.revision === revision) setVerification({ revision, result: { status: "failed", message: "PoB2 could not evaluate these listings." } });
     } finally {
       setRunning(false);
     }

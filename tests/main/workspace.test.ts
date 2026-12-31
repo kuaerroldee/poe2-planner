@@ -1515,3 +1515,37 @@ it("approves PoB2 paths saved before native selection once, after validating the
     fresh.close();
   }
 });
+
+it("invalidates an in-flight verification when profiles switch away and back", async () => {
+  const ws = openPlannerWorkspace({ userDataDir: createTempUserDataDir() });
+  try {
+    const first = (await ws.getWorkspaceState()).activeProfileId;
+    const imported = await ws.importSnapshot(first, createSamplePob2Xml());
+    if (!imported.ok) throw new Error(imported.error.message);
+    const second = (await ws.createProfile({ name: "Other", league: "Standard" })).activeProfileId;
+    await ws.selectProfile(first);
+    const { createFinalistVerifier } = await import("../../src/main/pob2/verifier");
+    let finish!: () => void;
+    let started!: () => void;
+    const running = new Promise<void>((resolve) => { started = resolve; });
+    const verifier = createFinalistVerifier({
+      readInput: () => ({ xml: "snapshot", offers: [{ offerId: "one", itemText: "ring" }] }),
+      isCurrent: ws.isCurrentVerification,
+      verificationRevision: ws.verificationRevision,
+      resolveRuntime: async () => ({ executable: "test", cwd: ".", luaPath: "", fingerprint: "test" }),
+      run: async () => {
+        started();
+        await new Promise<void>((resolve) => { finish = resolve; });
+        return [{ dps: 1, ehp: 0, fire: 0, cold: 0, lightning: 0, chaos: 0, str: 0, dex: 0, int: 0, spirit: 0 }];
+      }
+    });
+    const result = verifier.verify({ profileId: first, snapshotId: imported.snapshot.id, upgradeKey: "gear:Ring 1" });
+    await running;
+    await ws.selectProfile(second);
+    await ws.selectProfile(first);
+    finish();
+    await expect(result).resolves.toMatchObject({ status: "stale" });
+  } finally {
+    ws.close();
+  }
+});
