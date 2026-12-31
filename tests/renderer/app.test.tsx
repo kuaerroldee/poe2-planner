@@ -1031,4 +1031,121 @@ describe("App (Redesigned Upgrade plan + Trade editor)", () => {
     expect(screen.queryByText(/10 Strength is worth/i)).not.toBeInTheDocument();
     expect(screen.getByText(/10 Energy Shield is worth 5 points/i)).toBeInTheDocument();
   });
+
+  it("supports standalone Mark Bought, Paste Item tab, Milestone Bundle collect-then-apply, Undo last, Revert, and Snapshot reconciliation", async () => {
+    const user = userEvent.setup();
+    const now = new Date("2026-12-31T01:00:00.000Z");
+    const mock = createMockTradeClient(() => now);
+    const { ws } = createTestWorkspace(() => now, undefined, mock.client);
+    const profileId = (await ws.getWorkspaceState()).activeProfileId;
+
+    await ws.importSnapshot(
+      profileId,
+      createDiffSnapshotPob2Xml({ spirit: 130, fireResist: 64, chaosResist: 50, str: 112, reqStr: 114 })
+    );
+    await ws.saveTargetBuild(profileId, {
+      rawInput: createTargetBuildPob2Xml(),
+      guideUrl: "",
+      guideNotes: ""
+    });
+    await ws.saveMilestoneBundle(profileId, {
+      name: "Immortal defensive swap",
+      notes: "Collect armour + jewel together at 160 Spirit.",
+      prerequisites: { minSpirit: 160 },
+      memberKeys: ["gear:Body Armour", "jewel:26725", "passives:tree"]
+    });
+    await ws.refreshMarketData(profileId, true);
+
+    render(<App api={ws} now={() => now} />);
+    await screen.findByRole("heading", { name: "Next upgrade" });
+
+    // 1. Standalone Mark Bought on Ring 1 via ListingDrawer
+    await user.click(screen.getByRole("button", { name: /Ring 1 —/i }));
+    const ringDrawer = await screen.findByRole("dialog");
+    expect(await within(ringDrawer).findByText("Viper Band")).toBeInTheDocument();
+    await user.click(within(ringDrawer).getByRole("button", { name: /Mark Viper Band bought/i }));
+
+    expect(await screen.findByText(/Viper Band bought · 1 unverified local change/i)).toBeInTheDocument();
+
+    // Character view flags unverified local projection
+    await user.click(screen.getByRole("button", { name: "Character" }));
+    expect(await screen.findByText(/Unverified local projection/i)).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Upgrade plan" }));
+
+    // 2. Open grouped Milestone Bundle drawer -> drill into Body Armour -> mark bought (collects without changing Spirit)
+    await user.click(screen.getByRole("button", { name: /Immortal defensive swap/i }));
+    const bundleDrawer = await screen.findByRole("dialog");
+    expect(within(bundleDrawer).getByText(/0 of 3 pieces collected/i)).toBeInTheDocument();
+    await user.click(
+      within(bundleDrawer).getByRole("button", { name: /View listings, Body Armour/i })
+    );
+
+    expect(await within(bundleDrawer).findByText("Mirage Shroud")).toBeInTheDocument();
+    expect(within(bundleDrawer).getByRole("button", { name: "Back" })).toBeInTheDocument();
+    await user.click(within(bundleDrawer).getByRole("button", { name: /Mark Mirage Shroud bought/i }));
+
+    // Drawer returns to bundle showing 1 of 3 collected; Spirit remains 130 in Character view
+    expect(await within(bundleDrawer).findByText(/1 of 3 pieces collected/i)).toBeInTheDocument();
+    await user.click(within(bundleDrawer).getByRole("button", { name: "Close" }));
+    await user.click(screen.getByRole("button", { name: "Character" }));
+    expect(await screen.findByText("130 / 160")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Upgrade plan" }));
+
+    // 3. Paste Item tab collects the Jewel bundle piece
+    await user.click(screen.getAllByRole("button", { name: "Sync PoB2" })[0]!);
+    const syncDialog = screen.getByRole("dialog", { name: "Sync PoB2 Snapshot" });
+    await user.click(within(syncDialog).getByRole("tab", { name: "Paste Item" }));
+    const pasteBox = within(syncDialog).getByLabelText("PoE 2 item block (Ctrl+C)");
+    await user.click(pasteBox);
+    await user.paste(
+      "Item Class: Jewels\nRarity: Rare\nGale Prism\nEmerald\n--------\nItem Level: 80\n--------\n8% of Damage taken Recouped as Life"
+    );
+    expect(await within(syncDialog).findByText(/Gale Prism · Emerald/i)).toBeInTheDocument();
+    await user.click(within(syncDialog).getByRole("button", { name: "Collect for Bundle" }));
+
+    // Bundle drawer opens ready to apply together!
+    const readyDrawer = await screen.findByRole("dialog");
+    expect(await within(readyDrawer).findByText(/2 of 3 pieces collected/i)).toBeInTheDocument();
+    await user.click(within(readyDrawer).getByRole("button", { name: /Apply set together/i }));
+
+    expect(
+      await within(screen.getByRole("main")).findByText(/Immortal defensive swap applied/i)
+    ).toBeInTheDocument();
+
+    // Verify projected Spirit jumped to 182 after Apply
+    await user.click(screen.getByRole("button", { name: "Character" }));
+    expect(await screen.findByText("182")).toBeInTheDocument();
+
+    // 4. Undo last reverts apply -> Spirit back to 130 / 160
+    await user.click(screen.getByRole("button", { name: "Undo last" }));
+    expect(await screen.findByText("130 / 160")).toBeInTheDocument();
+
+    // 5. Revert clears remaining local changes
+    await user.click(screen.getByRole("button", { name: "Revert" }));
+    await vi.waitFor(() => {
+      expect(
+        within(screen.getByRole("main")).queryByText(/unverified local change/i)
+      ).not.toBeInTheDocument();
+    });
+
+    // 6. Trade editor shows purchased state with usable Slot picker after Mark Bought
+    await user.click(screen.getByRole("button", { name: "Trade" }));
+    await user.selectOptions(screen.getByLabelText("Slot"), "gear:Ring 1");
+    await user.click(screen.getByRole("button", { name: "Search Trade2" }));
+    await user.click(await screen.findByRole("button", { name: /Mark Viper Band bought/i }));
+    expect(await screen.findByRole("heading", { name: /Ring 1 complete/i })).toBeInTheDocument();
+    expect(screen.getByLabelText("Slot")).toBeInTheDocument();
+
+    // 7. Sync PoB2 clears local changes after a fresh Snapshot
+    await user.click(screen.getByRole("button", { name: "Back to upgrade plan" }));
+    await importSnapshotViaModal(
+      user,
+      createDiffSnapshotPob2Xml({ spirit: 182, fireResist: 75, chaosResist: 50, str: 128, reqStr: 114 })
+    );
+    await vi.waitFor(() => {
+      expect(
+        within(screen.getByRole("main")).queryByText(/unverified local change/i)
+      ).not.toBeInTheDocument();
+    });
+  });
 });

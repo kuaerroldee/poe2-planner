@@ -1,5 +1,7 @@
 import { useEffect, useId, useRef, useState } from "react";
+import { buildOfferRawText } from "../../core/pob/overlay";
 import type { MilestoneBundleStatus, UpgradeQueueItem } from "../../core/pob";
+import { extractOverlayItemStats } from "../../core/pob/diff/stats";
 import {
   formatPointTotal,
   formatTradeModValue,
@@ -8,29 +10,85 @@ import {
   type SlotTradeSearchResult,
   type TradeListingOffer
 } from "../../core/trade";
+import type { SnapshotSummary } from "../../shared/planner-api";
 import { Icon } from "../icons";
 import { resolveItemArt } from "../item-art";
 import { isSafeHttpUrl } from "../ui-helpers";
 
 export interface ListingDrawerProps {
   open: boolean;
+  mode: "item" | "bundle";
   item: UpgradeQueueItem | null;
   bundle: MilestoneBundleStatus | null;
+  snapshot: SnapshotSummary | null;
   filter: SlotFilterConfig | null;
   searchResult: SlotTradeSearchResult | null;
   searching: boolean;
   searchError: string | null;
+  busy?: boolean;
+  onBack?: () => void;
   onClose: () => void;
   onSearch: (upgradeKey: string, force: boolean) => void;
   onEditFilters: (upgradeKey: string) => void;
+  onOpenMemberListings: (upgradeKey: string) => void;
+  onMarkBought: (upgradeKey: string, offerId: string) => void;
+  onCompleteStep: (upgradeKey: string) => void;
+  onApplyBundle: (bundleId: string) => void;
+}
+
+export function buildOfferPreviewLines(
+  offer: TradeListingOffer,
+  upgradeKey: string,
+  snapshot: SnapshotSummary | null
+): Array<{ label: string; value: string }> {
+  const lines: Array<{ label: string; value: string }> = [];
+  if (snapshot && (upgradeKey.startsWith("gear:") || upgradeKey.startsWith("jewel:"))) {
+    const isJewel = upgradeKey.startsWith("jewel:");
+    const currentRaw = isJewel
+      ? (snapshot.jewels.find((j) => `jewel:${j.nodeId}` === upgradeKey)?.rawText ?? "")
+      : (snapshot.items.find((i) => `gear:${i.slot}` === upgradeKey)?.rawText ?? "");
+    const oldStats = extractOverlayItemStats(currentRaw);
+    const newStats = extractOverlayItemStats(buildOfferRawText(offer));
+    const pushDelta = (label: string, delta: number, unit = "") => {
+      if (delta === 0) return;
+      lines.push({ label, value: `${delta > 0 ? "+" : ""}${delta}${unit}` });
+    };
+    pushDelta("Fire resistance", newStats.fireResist - oldStats.fireResist, "%");
+    pushDelta("Cold resistance", newStats.coldResist - oldStats.coldResist, "%");
+    pushDelta("Lightning resistance", newStats.lightningResist - oldStats.lightningResist, "%");
+    pushDelta("Chaos resistance", newStats.chaosResist - oldStats.chaosResist, "%");
+    pushDelta("Strength", newStats.str - oldStats.str);
+    pushDelta("Dexterity", newStats.dex - oldStats.dex);
+    pushDelta("Intelligence", newStats.int - oldStats.int);
+    pushDelta("Spirit", newStats.spirit - oldStats.spirit);
+  }
+  if (typeof offer.dpsDelta === "number" && Number.isFinite(offer.dpsDelta)) {
+    lines.push({
+      label: "Estimated damage",
+      value: `${offer.dpsDelta >= 0 ? "+" : ""}${Math.round(offer.dpsDelta).toLocaleString("en-US")} DPS`
+    });
+  }
+  if (typeof offer.ehpDelta === "number" && Number.isFinite(offer.ehpDelta)) {
+    lines.push({
+      label: "Estimated effective HP",
+      value: `${offer.ehpDelta >= 0 ? "+" : ""}${Math.round(offer.ehpDelta).toLocaleString("en-US")}`
+    });
+  }
+  return lines;
 }
 
 export function ListingOfferCard({
   offer,
-  filter
+  filter,
+  selectionName,
+  selected,
+  onSelect
 }: {
   offer: TradeListingOffer;
   filter: SlotFilterConfig | null;
+  selectionName?: string;
+  selected?: boolean;
+  onSelect?: (offerId: string) => void;
 }) {
   const [copied, setCopied] = useState(false);
   const [liveImgFailed, setLiveImgFailed] = useState(false);
@@ -69,8 +127,8 @@ export function ListingOfferCard({
     }
   };
 
-  return (
-    <article className="listing-card">
+  const bodyContent = (
+    <>
       {art ? (
         <img
           className={art.className}
@@ -129,43 +187,100 @@ export function ListingOfferCard({
                 .map(([key, value]) => `${value} ${key}`)
                 .join(" · ")}
         </span>
-        <div className="listing-actions">
-          {isSafeHttpUrl(offer.tradeUrl) ? (
-            <a
-              href={offer.tradeUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="btn btn-sm"
-            >
-              Open on Trade2 <Icon name="external" />
-            </a>
-          ) : null}
-          {offer.whisper ? (
-            <button type="button" className="btn btn-sm" onClick={() => void handleCopyWhisper()}>
-              <Icon name={copied ? "check" : "copy"} />
-              {copied ? "Copied" : "Copy Whisper"}
-            </button>
-          ) : null}
-        </div>
       </div>
+    </>
+  );
+
+  return (
+    <article className={`listing-card${selected ? " selected" : ""}`}>
+      {selectionName && onSelect ? (
+        <div className="listing-body">
+          <label className="listing-select">
+            <input
+              type="radio"
+              name={selectionName}
+              value={offer.id}
+              checked={Boolean(selected)}
+              onChange={() => onSelect(offer.id)}
+            />
+            {bodyContent}
+          </label>
+          <div className="listing-actions">
+            {isSafeHttpUrl(offer.tradeUrl) ? (
+              <a
+                href={offer.tradeUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="btn btn-sm"
+              >
+                Open on Trade2 <Icon name="external" />
+              </a>
+            ) : null}
+            {offer.whisper ? (
+              <button type="button" className="btn btn-sm" onClick={() => void handleCopyWhisper()}>
+                <Icon name={copied ? "check" : "copy"} />
+                {copied ? "Copied" : "Copy Whisper"}
+              </button>
+            ) : null}
+          </div>
+        </div>
+      ) : (
+        <>
+          {bodyContent}
+          <div className="listing-actions">
+            {isSafeHttpUrl(offer.tradeUrl) ? (
+              <a
+                href={offer.tradeUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="btn btn-sm"
+              >
+                Open on Trade2 <Icon name="external" />
+              </a>
+            ) : null}
+            {offer.whisper ? (
+              <button type="button" className="btn btn-sm" onClick={() => void handleCopyWhisper()}>
+                <Icon name={copied ? "check" : "copy"} />
+                {copied ? "Copied" : "Copy Whisper"}
+              </button>
+            ) : null}
+          </div>
+        </>
+      )}
     </article>
   );
 }
 
 export function ListingDrawer({
   open,
+  mode,
   item,
   bundle,
+  snapshot,
   filter,
   searchResult,
   searching,
   searchError,
+  busy = false,
+  onBack,
   onClose,
   onSearch,
-  onEditFilters
+  onEditFilters,
+  onOpenMemberListings,
+  onMarkBought,
+  onCompleteStep,
+  onApplyBundle
 }: ListingDrawerProps) {
   const dialogRef = useRef<HTMLDialogElement>(null);
   const titleId = useId();
+  const [selectedOfferId, setSelectedOfferId] = useState<string>("");
+
+  const offers = searchResult?.rankedOffers ?? [];
+  const activeOffer = offers.find((o) => o.id === selectedOfferId) ?? offers[0] ?? null;
+
+  useEffect(() => {
+    setSelectedOfferId("");
+  }, [item?.key]);
 
   useEffect(() => {
     const dialog = dialogRef.current;
@@ -195,22 +310,29 @@ export function ListingDrawer({
     };
   }, [onClose]);
 
+  const isBundleView = mode === "bundle" && bundle !== null;
   const isGear =
-    item !== null &&
-    !item.bundleLocked &&
-    (item.subKind === "equipment" || item.subKind === "jewel");
+    !isBundleView && item !== null && (item.subKind === "equipment" || item.subKind === "jewel");
 
-  const title = item
-    ? item.bundleLocked && bundle
-      ? bundle.name
-      : isGear
+  const title = isBundleView
+    ? bundle.name
+    : item
+      ? isGear
         ? `${item.slot} listings`
         : item.title
-    : "Details";
+      : "Details";
+
+  const previewLines =
+    isGear && item && activeOffer ? buildOfferPreviewLines(activeOffer, item.key, snapshot) : [];
 
   return (
     <dialog ref={dialogRef} className="drawer-dialog" aria-labelledby={titleId}>
       <div className="panel-head line">
+        {onBack ? (
+          <button type="button" className="icon-btn" aria-label="Back" onClick={onBack}>
+            <Icon name="back" />
+          </button>
+        ) : null}
         <h2 id={titleId} tabIndex={-1}>
           {title}
         </h2>
@@ -224,23 +346,82 @@ export function ListingDrawer({
         </button>
       </div>
 
-      {item && item.bundleLocked && bundle ? (
+      {isBundleView && bundle ? (
         <>
-          <p>{bundle.notes || "Complete prerequisites before equipping coupled bundle pieces."}</p>
+          <p>{bundle.notes || "Collect coupled pieces before applying them together."}</p>
           <h3>
-            {bundle.readyCount} of {bundle.totalCount} matched
+            {bundle.collectedCount ?? bundle.readyCount} of {bundle.totalCount} pieces collected
           </h3>
+          <dl className="fields materials">
+            {bundle.members.map((member) => {
+              const isSearchableMember =
+                member.upgradeKey.startsWith("gear:") || member.upgradeKey.startsWith("jewel:");
+              return (
+                <div key={member.upgradeKey}>
+                  <dt>
+                    <strong>{member.collectedLabel || member.label}</strong>
+                    <div className="muted" style={{ fontSize: "0.85rem" }}>
+                      {member.reason}
+                    </div>
+                  </dt>
+                  <dd>
+                    {member.satisfied ? (
+                      <span className="positive">Equipped</span>
+                    ) : member.collected ? (
+                      <span className="positive">Collected</span>
+                    ) : isSearchableMember ? (
+                      <button
+                        type="button"
+                        className="text"
+                        aria-label={`View listings, ${member.label}`}
+                        onClick={() => onOpenMemberListings(member.upgradeKey)}
+                      >
+                        View listings
+                      </button>
+                    ) : (
+                      <span className="muted">With swap</span>
+                    )}
+                  </dd>
+                </div>
+              );
+            })}
+          </dl>
+          <p>
+            {bundle.remainingCostEx === 0
+              ? "All collectible pieces ready."
+              : bundle.remainingCostEx !== null && bundle.remainingCostEx !== undefined
+                ? `${Number(bundle.remainingCostEx.toFixed(1))} ex remaining`
+                : "Adjust Trade filters to price the remaining pieces."}
+            {bundle.passiveRespecNodes && bundle.passiveRespecNodes > 0
+              ? ` · ${bundle.passiveRespecNodes} passive ${
+                  bundle.passiveRespecNodes === 1 ? "refund" : "refunds"
+                }${
+                  bundle.passiveRespecGold
+                    ? ` (~${bundle.passiveRespecGold.toLocaleString("en-US")} gold est.)`
+                    : ""
+                }`
+              : ""}
+          </p>
           {bundle.unmetPrerequisites.length > 0 ? (
             <p className="gold">Requires: {bundle.unmetPrerequisites.join(", ")}</p>
           ) : null}
-          <ul className="bundle-members">
-            {bundle.members.map((member) => (
-              <li key={member.upgradeKey}>
-                <strong>{member.label}</strong>{" "}
-                <span className="muted">— {member.satisfied ? "Matched" : member.reason}</span>
-              </li>
-            ))}
-          </ul>
+          <div className="panel-bottom">
+            {bundle.canApplyTogether ? (
+              <button
+                type="button"
+                className="action"
+                disabled={busy}
+                onClick={() => onApplyBundle(bundle.id)}
+              >
+                Apply set together <Icon name="arrow" />
+              </button>
+            ) : (
+              <p className="line muted">
+                <Icon name="lock" /> Full swap locked until all pieces are collected and
+                prerequisites are met.
+              </p>
+            )}
+          </div>
         </>
       ) : item && isGear ? (
         <>
@@ -266,8 +447,7 @@ export function ListingDrawer({
           {searchResult ? (
             <>
               <p className="muted">
-                {searchResult.rankedOffers.length}{" "}
-                {searchResult.rankedOffers.length === 1 ? "match" : "matches"}
+                {offers.length} {offers.length === 1 ? "match" : "matches"}
                 {filter?.maxPriceEx !== null && filter?.maxPriceEx !== undefined
                   ? ` · Max ${filter.maxPriceEx} ex`
                   : ""}
@@ -278,15 +458,59 @@ export function ListingDrawer({
               {searchResult.warnings.length > 0 ? (
                 <p className="warn-note">{searchResult.warnings.join(" ")}</p>
               ) : null}
-              {searchResult.rankedOffers.length === 0 ? (
+              {offers.length === 0 ? (
                 <p className="empty">
                   No Acceptable Items match these filters. Adjust minimums or include In-Person
                   listings in Trade.
                 </p>
               ) : (
-                searchResult.rankedOffers.map((offer) => (
-                  <ListingOfferCard key={offer.id} offer={offer} filter={filter} />
-                ))
+                <>
+                  {offers.map((offer) => (
+                    <ListingOfferCard
+                      key={offer.id}
+                      offer={offer}
+                      filter={filter}
+                      selectionName="listing-drawer"
+                      selected={activeOffer?.id === offer.id}
+                      onSelect={setSelectedOfferId}
+                    />
+                  ))}
+                  {activeOffer ? (
+                    <>
+                      <h3>With {activeOffer.name}</h3>
+                      {item.bundleId ? (
+                        <p className="muted">
+                          These gains apply when you equip the full set. Marking bought adds it to
+                          your collected pieces without changing stats yet.
+                        </p>
+                      ) : null}
+                      {previewLines.length > 0 ? (
+                        <dl className="fields">
+                          {previewLines.map((line) => (
+                            <div key={line.label}>
+                              <dt>{line.label}</dt>
+                              <dd>{line.value}</dd>
+                            </div>
+                          ))}
+                        </dl>
+                      ) : null}
+                      <div className="panel-bottom">
+                        <button
+                          type="button"
+                          className="action"
+                          disabled={busy}
+                          onClick={() => onMarkBought(item.key, activeOffer.id)}
+                        >
+                          Mark {activeOffer.name} bought <Icon name="check" />
+                        </button>
+                      </div>
+                      <p className="callout muted">
+                        Recording a purchase only updates this local plan. It won&apos;t buy or
+                        equip anything in the game.
+                      </p>
+                    </>
+                  ) : null}
+                </>
               )}
             </>
           ) : (
@@ -335,6 +559,16 @@ export function ListingDrawer({
               ))}
             </ol>
           ) : null}
+          <div className="panel-bottom">
+            <button
+              type="button"
+              className="action"
+              disabled={busy}
+              onClick={() => onCompleteStep(item.key)}
+            >
+              Mark complete <Icon name="check" />
+            </button>
+          </div>
         </>
       ) : null}
     </dialog>

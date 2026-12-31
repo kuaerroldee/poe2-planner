@@ -1,37 +1,67 @@
-import { useEffect, useId, useRef, useState, type FormEvent } from "react";
-import type { SaveTargetBuildInput, TargetBuildSummary } from "../shared/planner-api";
+import { useEffect, useId, useMemo, useRef, useState, type FormEvent } from "react";
+import { parsePastedItem } from "../core/pob/paste-item";
+import type { LocalOverlaySummary, UpgradePlan } from "../core/pob";
+import type {
+  PasteItemInput,
+  SaveTargetBuildInput,
+  SnapshotSummary,
+  TargetBuildSummary
+} from "../shared/planner-api";
 import { ModalDialog } from "./ModalDialog";
 import { handleTabListKeyDown } from "./ui-helpers";
 
-export type SyncModalTab = "snapshot" | "target";
+export type SyncModalTab = "snapshot" | "paste" | "target";
 
 export interface SyncModalProps {
   open: boolean;
   initialTab: SyncModalTab;
+  activeSnapshot: SnapshotSummary | null;
   activeTargetBuild: TargetBuildSummary | null;
+  upgradePlan: UpgradePlan | null;
+  localOverlay: LocalOverlaySummary | null;
   disabled: boolean;
   onClose: () => void;
   onImportSnapshot: (rawInput: string) => Promise<{ ok: true } | { ok: false; message: string }>;
+  onPasteItem: (
+    input: PasteItemInput
+  ) => Promise<{ ok: true } | { ok: false; message: string; candidateKeys?: string[] }>;
   onSaveTargetBuild: (
     input: SaveTargetBuildInput
   ) => Promise<{ ok: true } | { ok: false; message: string }>;
 }
 
-const SYNC_TABS: readonly SyncModalTab[] = ["snapshot", "target"];
+const SYNC_TABS: readonly SyncModalTab[] = ["snapshot", "paste", "target"];
+
+function labelForUpgradeKey(key: string): string {
+  const idx = key.indexOf(":");
+  if (idx < 0) return key;
+  const prefix = key.slice(0, idx);
+  const rest = key.slice(idx + 1);
+  return prefix === "jewel" ? `Jewel (Node ${rest})` : rest;
+}
 
 export function SyncModal({
   open,
   initialTab,
+  activeSnapshot,
   activeTargetBuild,
+  upgradePlan,
+  localOverlay,
   disabled,
   onClose,
   onImportSnapshot,
+  onPasteItem,
   onSaveTargetBuild
 }: SyncModalProps) {
   const [tab, setTab] = useState<SyncModalTab>(initialTab);
   const [snapshotInput, setSnapshotInput] = useState("");
   const [snapshotError, setSnapshotError] = useState<string | null>(null);
   const [snapshotBusy, setSnapshotBusy] = useState(false);
+
+  const [pasteInput, setPasteInput] = useState("");
+  const [pasteSlot, setPasteSlot] = useState("");
+  const [pasteError, setPasteError] = useState<string | null>(null);
+  const [pasteBusy, setPasteBusy] = useState(false);
 
   const [targetTitle, setTargetTitle] = useState("");
   const [targetInput, setTargetInput] = useState("");
@@ -46,9 +76,13 @@ export function SyncModal({
 
   const titleId = useId();
   const snapshotTabId = useId();
+  const pasteTabId = useId();
   const targetTabId = useId();
   const snapshotInputId = useId();
   const snapshotFormId = useId();
+  const pasteInputId = useId();
+  const pasteSlotId = useId();
+  const pasteFormId = useId();
   const targetTitleId = useId();
   const targetInputId = useId();
   const guideUrlId = useId();
@@ -57,6 +91,7 @@ export function SyncModal({
 
   const tabRefs = useRef<Partial<Record<SyncModalTab, HTMLButtonElement | null>>>({});
   const snapshotTextareaRef = useRef<HTMLTextAreaElement | null>(null);
+  const pasteTextareaRef = useRef<HTMLTextAreaElement | null>(null);
   const targetTextareaRef = useRef<HTMLTextAreaElement | null>(null);
 
   useEffect(() => {
@@ -68,24 +103,69 @@ export function SyncModal({
     setTab(initialTab);
     setSnapshotInput("");
     setSnapshotError(null);
+    setPasteInput("");
+    setPasteSlot("");
+    setPasteError(null);
     setTargetError(null);
     setTargetTitle(currentTarget?.title ?? "");
     setTargetInput("");
     setGuideUrl(currentTarget?.guideUrl ?? "");
     setGuideNotes(currentTarget?.guideNotes ?? "");
 
-    // Move focus after tab state updates so reopening on a different tab focuses the visible input.
     queueMicrotask(() => {
       if (initialTab === "target") {
         targetTextareaRef.current?.focus();
+      } else if (initialTab === "paste") {
+        pasteTextareaRef.current?.focus();
       } else {
         snapshotTextareaRef.current?.focus();
       }
     });
   }, [open, initialTab]);
 
+  const parsedPreview = useMemo(() => {
+    if (!pasteInput.trim()) return null;
+    return parsePastedItem(pasteInput);
+  }, [pasteInput]);
+
+  const pasteCandidateKeys = useMemo(() => {
+    if (!parsedPreview || !parsedPreview.ok) return [];
+    if (parsedPreview.item.isJewel) {
+      const queueKeys =
+        upgradePlan?.queue.filter((i) => i.subKind === "jewel").map((i) => i.key) ?? [];
+      if (queueKeys.length > 0) return queueKeys;
+      return activeSnapshot?.jewels.map((j) => `jewel:${j.nodeId}`) ?? [];
+    }
+    return parsedPreview.item.inferredSlots.map((slot) =>
+      slot.startsWith("Flask ") || slot.startsWith("Charm ")
+        ? `flask-charm:${slot}`
+        : `gear:${slot}`
+    );
+  }, [parsedPreview, upgradePlan, activeSnapshot]);
+
+  useEffect(() => {
+    if (pasteCandidateKeys.length === 1) {
+      setPasteSlot(pasteCandidateKeys[0]!);
+    } else if (pasteCandidateKeys.length > 0 && !pasteCandidateKeys.includes(pasteSlot)) {
+      const inQueue = upgradePlan?.queue.find((q) => pasteCandidateKeys.includes(q.key));
+      setPasteSlot(inQueue?.key ?? pasteCandidateKeys[0]!);
+    } else if (pasteCandidateKeys.length === 0) {
+      setPasteSlot("");
+    }
+  }, [pasteCandidateKeys, pasteSlot, upgradePlan]);
+
+  const selectedPasteBundle = useMemo(() => {
+    if (!pasteSlot || !upgradePlan) return null;
+    return (
+      upgradePlan.milestoneBundles.find(
+        (b) => b.status !== "complete" && b.members.some((m) => m.upgradeKey === pasteSlot)
+      ) ?? null
+    );
+  }, [pasteSlot, upgradePlan]);
+
   const handleClose = () => {
     setSnapshotError(null);
+    setPasteError(null);
     setTargetError(null);
     onClose();
   };
@@ -106,6 +186,29 @@ export function SyncModal({
       setSnapshotError(err instanceof Error ? err.message : "Failed to import PoB2 Snapshot.");
     } finally {
       setSnapshotBusy(false);
+    }
+  };
+
+  const handlePasteSubmit = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    setPasteBusy(true);
+    setPasteError(null);
+    try {
+      const result = await onPasteItem({
+        rawText: pasteInput,
+        targetUpgradeKey: pasteSlot || undefined
+      });
+      if (!result.ok) {
+        setPasteError(result.message);
+        return;
+      }
+      setPasteInput("");
+      setPasteSlot("");
+      onClose();
+    } catch (err: unknown) {
+      setPasteError(err instanceof Error ? err.message : "Failed to paste item.");
+    } finally {
+      setPasteBusy(false);
     }
   };
 
@@ -133,7 +236,12 @@ export function SyncModal({
     }
   };
 
-  const modalTitle = tab === "snapshot" ? "Sync PoB2 Snapshot" : "Target Build & Notes";
+  const modalTitle =
+    tab === "snapshot"
+      ? "Sync PoB2 Snapshot"
+      : tab === "paste"
+        ? "Paste Item (Ctrl+C)"
+        : "Target Build & Notes";
 
   return (
     <ModalDialog
@@ -156,6 +264,31 @@ export function SyncModal({
                 disabled={snapshotBusy || disabled}
               >
                 {snapshotBusy ? "Importing…" : "Import Snapshot"}
+              </button>
+            </div>
+          </>
+        ) : tab === "paste" ? (
+          <>
+            <span className="field-hint">
+              {selectedPasteBundle
+                ? `Collects for ${selectedPasteBundle.name} without changing stats yet`
+                : "Equips into local overlay until next PoB2 Snapshot"}
+            </span>
+            <div className="modal-actions">
+              <button type="button" className="btn btn-ghost" onClick={handleClose}>
+                Cancel
+              </button>
+              <button
+                type="submit"
+                form={pasteFormId}
+                className="btn btn-primary"
+                disabled={pasteBusy || disabled || !activeSnapshot}
+              >
+                {pasteBusy
+                  ? "Saving…"
+                  : selectedPasteBundle
+                    ? "Collect for Bundle"
+                    : "Equip Item"}
               </button>
             </div>
           </>
@@ -205,10 +338,29 @@ export function SyncModal({
           tabIndex={tab === "snapshot" ? 0 : -1}
           onClick={() => {
             setTab("snapshot");
+            setPasteError(null);
             setTargetError(null);
           }}
         >
           Import PoB2 Snapshot
+        </button>
+        <button
+          ref={(el) => {
+            tabRefs.current.paste = el;
+          }}
+          id={pasteTabId}
+          type="button"
+          className="seg-btn"
+          role="tab"
+          aria-selected={tab === "paste"}
+          tabIndex={tab === "paste" ? 0 : -1}
+          onClick={() => {
+            setTab("paste");
+            setSnapshotError(null);
+            setTargetError(null);
+          }}
+        >
+          Paste Item
         </button>
         <button
           ref={(el) => {
@@ -223,6 +375,7 @@ export function SyncModal({
           onClick={() => {
             setTab("target");
             setSnapshotError(null);
+            setPasteError(null);
           }}
         >
           Target Build &amp; Notes
@@ -244,12 +397,91 @@ export function SyncModal({
               data-initial-focus={tab === "snapshot" ? "" : undefined}
             />
             <span className="field-hint">
-              Character import uses PoB2&apos;s official GGG OAuth — no account cookies required.
+              Importing a fresh PoB2 Snapshot replaces any unverified local changes.
             </span>
           </div>
+          {localOverlay?.hasChanges ? (
+            <div className="paste-preview">
+              <strong>Pending local changes ({localOverlay.changeCount})</strong>
+              <ol className="reconcile-list">
+                {localOverlay.changes.map((change) => (
+                  <li key={change.id}>{change.label}</li>
+                ))}
+              </ol>
+            </div>
+          ) : null}
           {snapshotError ? (
             <div className="error-banner" role="alert">
               {snapshotError}
+            </div>
+          ) : null}
+        </form>
+      </div>
+
+      <div role="tabpanel" aria-labelledby={pasteTabId} hidden={tab !== "paste"}>
+        <form id={pasteFormId} onSubmit={handlePasteSubmit}>
+          <div className="field">
+            <label htmlFor={pasteInputId}>PoE 2 item block (Ctrl+C)</label>
+            <textarea
+              ref={pasteTextareaRef}
+              id={pasteInputId}
+              className="input mono"
+              rows={6}
+              value={pasteInput}
+              onChange={(event) => setPasteInput(event.target.value)}
+              placeholder={"Item Class: Rings\nRarity: Rare\nViper Band\nRuby Ring\n--------\n..."}
+              data-initial-focus={tab === "paste" ? "" : undefined}
+            />
+            <span className="field-hint">
+              Hover an item in game and press Ctrl+C, then paste it here to equip or collect it.
+            </span>
+          </div>
+          {parsedPreview?.ok ? (
+            <div className="paste-preview">
+              <strong>
+                {parsedPreview.item.name}
+                {parsedPreview.item.baseType &&
+                parsedPreview.item.baseType !== parsedPreview.item.name
+                  ? ` · ${parsedPreview.item.baseType}`
+                  : ""}
+              </strong>
+              <small>
+                {parsedPreview.item.rarity}
+                {parsedPreview.item.itemLevel > 0 ? ` · ilvl ${parsedPreview.item.itemLevel}` : ""}
+                {parsedPreview.item.totalSockets > 0
+                  ? ` · ${parsedPreview.item.openSockets}/${parsedPreview.item.totalSockets} open sockets`
+                  : ""}
+                {parsedPreview.item.corrupted ? " · Corrupted" : ""}
+              </small>
+            </div>
+          ) : parsedPreview && !parsedPreview.ok ? (
+            <div className="error-banner" role="alert">
+              {parsedPreview.error.message}
+            </div>
+          ) : null}
+          {pasteCandidateKeys.length > 0 ? (
+            <div className="field">
+              <label htmlFor={pasteSlotId}>Target slot</label>
+              <select
+                id={pasteSlotId}
+                className="input"
+                value={pasteSlot}
+                onChange={(event) => setPasteSlot(event.target.value)}
+              >
+                {pasteCandidateKeys.map((key) => (
+                  <option key={key} value={key}>
+                    {labelForUpgradeKey(key)}
+                  </option>
+                ))}
+              </select>
+            </div>
+          ) : null}
+          {!activeSnapshot ? (
+            <p className="field-hint">Import a PoB2 Snapshot before pasting an item.</p>
+          ) : null}
+          {pasteError ? (
+            <div className="error-banner" role="alert">
+              {pasteError}
             </div>
           ) : null}
         </form>

@@ -6,6 +6,7 @@ export const MAX_BUNDLE_MEMBERS = 100;
 export const MAX_TITLE_LENGTH = 200;
 export const MAX_URL_LENGTH = 2048;
 export const MAX_TEXT_LENGTH = 50_000;
+export const MAX_PASTE_ITEM_LENGTH = 50_000;
 export const MAX_PREREQ_VALUE = 100_000;
 export const MAX_FILTER_PRIORITIES = 16;
 export const MAX_FILTER_PRICE_EX = 1_000_000;
