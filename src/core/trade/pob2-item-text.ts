@@ -7,6 +7,7 @@ const PROPERTY_NAMES: Record<string, string> = {
 };
 
 const MOD_FLAGS = ["fractured", "crafted", "desecrated", "mutated"];
+const SOCKETED_JEWELS = ["Diamond", "Emerald", "Ruby", "Sapphire"];
 
 const list = (value: unknown): unknown[] => Array.isArray(value) ? value : [];
 const record = (value: unknown): Record<string, unknown> | null =>
@@ -57,7 +58,13 @@ export function formatTradeItemForPob2(item: Record<string, unknown>): string | 
     }
   }
   const sockets = list(item.sockets).map((socket) => record(socket)?.type === "jewel" ? "J" : "S");
-  if (sockets.length && sockets.length <= 12) lines.push(`Sockets: ${sockets.join(" ")}`);
+  if (sockets.length && sockets.length <= 12) {
+    lines.push(`Sockets: ${sockets.join(" ")}`);
+    for (const socketed of list(item.socketedItems)) {
+      const augment = line(record(socketed)?.baseType);
+      if (augment && !SOCKETED_JEWELS.includes(augment)) lines.push(`Rune: ${augment}`);
+    }
+  }
 
   const mods = (field: string, tag = "") => list(item[field]).flatMap((entry) => {
     const detail = record(entry);
