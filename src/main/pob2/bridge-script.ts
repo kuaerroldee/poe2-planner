@@ -52,8 +52,13 @@ end
 local slot = slotName and build.itemsTab.slots[slotName]
 assert(slot and not slot.inactive)
 
+local allocMode = node and build.spec.allocNodes[node].allocMode
+local weaponSet = slot.weaponSet or (allocMode ~= 0 and allocMode or nil)
+if weaponSet then build.itemsTab.activeItemSet.weaponSet = weaponSet end
+
 local calculate, baseline = build.calcsTab:GetMiscCalculator()
 assert(type(calculate) == "function" and type(baseline) == "table")
+if weaponSet then baseline = calculate({ weaponSet = weaponSet }, true) end
 local stats = { "TotalEHP", "FireResist", "ColdResist", "LightningResist", "ChaosResist", "Str", "Dex", "Int", "Spirit" }
 
 local function damage(output)
@@ -79,7 +84,7 @@ for index, raw in ipairs(candidates) do
     local item = new("Item"):Item(raw)
     assert(item.base and build.itemsTab:IsItemValidForSlot(item, slotName))
     local result = {}
-    for i, value in ipairs(measure(calculate({ repSlotName = slotName, repItem = item }, true))) do
+    for i, value in ipairs(measure(calculate({ repSlotName = slotName, repItem = item, weaponSet = weaponSet }, true))) do
       result[i] = string.format("%.17g", value - starting[i])
     end
     return table.concat(result, " ")

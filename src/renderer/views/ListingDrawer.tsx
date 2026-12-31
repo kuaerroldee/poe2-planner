@@ -342,7 +342,9 @@ export function OfferSelectionPanel({
           </h3>
           {isBundleMember ? (
             <p className="muted">
-              Marking bought collects this piece for the Milestone Bundle. Apply the set together to equip it.
+              {activeDeltas
+                ? "Verified for this piece alone against your Snapshot. Marking bought collects it for the Milestone Bundle. Apply the set together to equip it."
+                : "These gains apply when you equip the full set."}
             </p>
           ) : null}
           {activeDeltas ? (

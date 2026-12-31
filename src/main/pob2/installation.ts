@@ -65,7 +65,7 @@ export async function resolvePob2Runtime(
   const wrapper = await wrapperPath(current.pob2Directory);
   if (!wrapper) return null;
   const cwd = path.dirname(wrapper);
-  const roots = [...new Set([current.pob2Directory, cwd])];
+  const roots = path.basename(cwd) === "src" ? [path.dirname(cwd), cwd] : [cwd];
   const luaPath = roots.flatMap((root) => [
     path.join(root, "runtime", "lua", "?.lua"),
     path.join(root, "runtime", "lua", "?", "init.lua"),

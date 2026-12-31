@@ -1407,15 +1407,21 @@ it("shows verified finalist deltas and copies PoB2 text independently of verific
   try {
     const panel = (key: string, snapshot = imported.snapshot) => <OfferSelectionPanel
       offers={offers} snapshot={snapshot} filter={null} upgradeKey={key} selectionName="verify-test"
-      selectedOfferId={offers[0]!.id} onSelectOffer={vi.fn()} isBundleMember={false} busy={false}
+      selectedOfferId={offers[0]!.id} onSelectOffer={vi.fn()} isBundleMember busy={false}
       onMarkBought={vi.fn()} onVerifyFinalists={verify}
     />;
+    const estimateNote = "These gains apply when you equip the full set.";
+    const verifiedNote = "Verified for this piece alone against your Snapshot. Marking bought collects it for the Milestone Bundle. Apply the set together to equip it.";
     const rendered = render(panel("gear:Ring 2"));
+    expect(screen.getByText(estimateNote)).toBeVisible();
+    expect(screen.queryByText(verifiedNote)).not.toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Copy Item for PoB2" }));
     expect(writeText).toHaveBeenCalledWith(itemText);
     await user.click(screen.getByRole("button", { name: "Verify finalists" }));
     expect(await screen.findByText(/^Verified by PoB2/)).toBeVisible();
     expect(screen.getByText("+1,234 DPS")).toBeVisible();
+    expect(screen.getByText(verifiedNote)).toBeVisible();
+    expect(screen.queryByText(estimateNote)).not.toBeInTheDocument();
     expect(verify).toHaveBeenCalledWith(imported.snapshot.id, "gear:Ring 2");
     rendered.rerender(panel("gear:Ring 1"));
     expect(screen.queryByText(/^Verified by PoB2/)).not.toBeInTheDocument();

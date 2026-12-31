@@ -151,6 +151,7 @@ Implemented on `feat/7-headless-pob2-verifier` from `c1ffab6` after approval of 
 
 - Standards and Spec review led to binary request framing for CRLF Snapshots, native module lookup rooted at the selected checkout, atomic installation approval on Setup save, better cache invalidation, catalyst quality preservation, and rejection of Snapshots that PoB2 could not load.
 - Pipeline review aligned the Copy item text with PoB2's Trade importer (marked-up property names, jewel sockets, granted skills and flagged modifiers) and counted minion DPS. The runtime fingerprint now covers only the LuaJIT executable, wrapper, manifest and Git revision, so restart the app after editing PoB2 Lua files by hand. Paths saved in Setup before this feature are validated and approved once at startup.
+- Weapon slots, and jewel sockets on weapon-set passives, are measured with their own weapon set active. Choosing the checkout's `src` folder also searches the repository root for libraries and updates. The Milestone Bundle note differs for estimates and verified rows.
 - `npm run typecheck`, `npm test` (16 suites, 152 tests), and `npm run build` passed. Linux smoke tests used PoB2 v0.28.0 with the LuaJIT runtime from upstream's test image. The direct subprocess verified a CRLF Snapshot and rejected an unsupported tree. A built Electron run exercised Setup approval, imported Snapshot and Target Build, a simulated Trade2 listing and the real PoB2 calculation. Native Windows and macOS runtimes were not exercised.
 
 ## App decisions to preserve

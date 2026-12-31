@@ -1,8 +1,9 @@
 import { spawnSync } from "node:child_process";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { expect, it, vi } from "vitest";
+import { resolvePob2Runtime } from "../../src/main/pob2/installation";
 import { runPob2Process } from "../../src/main/pob2/process";
 import { createFinalistVerifier } from "../../src/main/pob2/verifier";
 
@@ -111,6 +112,82 @@ it.skipIf(!hasLuaJit).each([
     await writeFile(path.join(cwd, "HeadlessWrapper.lua"), headlessStub(baseline, candidate));
     await expect(runPob2Process({ ...runtime, executable: luaJit, cwd }, { ...input, items: ["ring"] }))
       .resolves.toMatchObject([{ dps, ehp: 0 }]);
+  } finally {
+    await rm(cwd, { recursive: true, force: true });
+  }
+});
+
+it("loads libraries and tracks updates from the checkout root when its src folder is selected", async () => {
+  const repo = await realpath(await mkdtemp(path.join(tmpdir(), "planner-pob2-checkout-")));
+  try {
+    const src = path.join(repo, "src");
+    await mkdir(src);
+    await mkdir(path.join(repo, ".git"));
+    await writeFile(path.join(src, "HeadlessWrapper.lua"), "");
+    await writeFile(path.join(repo, "luajit"), "", { mode: 0o755 });
+    await writeFile(path.join(repo, ".git", "HEAD"), "first");
+    await writeFile(path.join(repo, "manifest.xml"), "<PoBVersion/>");
+    const chosen = { pob2Directory: src, luaJitPath: path.join(repo, "luajit") };
+
+    const first = (await resolvePob2Runtime(chosen, chosen))!;
+    const extension = process.platform === "win32" ? "dll" : "so";
+    expect(first.cwd).toBe(src);
+    expect(first.luaPath.split(";")).toContain(path.join(repo, "runtime", "lua", "?.lua"));
+    expect(first.luaCPath!.split(";")).toContain(path.join(repo, "runtime", `?.${extension}`));
+
+    await writeFile(path.join(repo, ".git", "HEAD"), "second");
+    const pulled = (await resolvePob2Runtime(chosen, chosen))!;
+    expect(pulled.fingerprint).not.toBe(first.fingerprint);
+    await writeFile(path.join(repo, "manifest.xml"), "<PoBVersion><Version/></PoBVersion>");
+    expect((await resolvePob2Runtime(chosen, chosen))!.fingerprint).not.toBe(pulled.fingerprint);
+  } finally {
+    await rm(repo, { recursive: true, force: true });
+  }
+});
+
+function weaponSetStub(lockedSkillSet: number | null) {
+  return `
+    local itemSet = { weaponSet = 1 }
+    local slots = { ["Weapon 1"] = { weaponSet = 1 }, ["Weapon 1 Swap"] = { weaponSet = 2 }, ["Jewel 7"] = {} }
+    local jewelMode = 2
+    local function calculate(override)
+      local skillSet = ${lockedSkillSet ?? "nil"} or itemSet.weaponSet
+      local envSet = override.weaponSet or skillSet
+      local slot = override.repSlotName and slots[override.repSlotName]
+      local slotSet = slot and (slot.weaponSet or jewelMode)
+      local output = {
+        CombinedDPS = 100 * skillSet + (slotSet == skillSet and 50 or 0),
+        TotalEHP = 1000 * envSet + (slotSet == envSet and 20 or 0)
+      }
+      for _, stat in ipairs({ "FireResist", "ColdResist", "LightningResist", "ChaosResist", "Str", "Dex", "Int", "Spirit" }) do
+        output[stat] = 0
+      end
+      return output
+    end
+    build = {
+      targetVersion = "0_1",
+      spec = { allocNodes = { [7] = { allocMode = jewelMode } } },
+      itemsTab = { activeItemSet = itemSet, slots = slots, sockets = { [7] = { slotName = "Jewel 7" } },
+        IsItemValidForSlot = function() return true end },
+      calcsTab = { GetMiscCalculator = function() return calculate, calculate({}) end }
+    }
+    __mainObject__ = { main = { mode = "BUILD", modes = { BUILD = build } } }
+    function loadBuildFromXML() end
+    function new() return { Item = function() return { base = {} } end } end
+  `;
+}
+
+it.skipIf(!hasLuaJit).each([
+  ["a swap weapon while set 1 is active", "gear:Weapon 1 Swap", null, 50],
+  ["a set 1 weapon while the main skill uses set 2", "gear:Weapon 1", 2, 0],
+  ["a swap weapon the main skill cannot use", "gear:Weapon 1 Swap", 1, 0],
+  ["a jewel in a set 2 passive socket", "jewel:7", null, 50]
+])("measures %s in the slot's own weapon set", async (_label, upgradeKey, lockedSkillSet, dps) => {
+  const cwd = await mkdtemp(path.join(tmpdir(), "planner-pob2-stub-"));
+  try {
+    await writeFile(path.join(cwd, "HeadlessWrapper.lua"), weaponSetStub(lockedSkillSet));
+    await expect(runPob2Process({ ...runtime, executable: luaJit, cwd }, { ...input, upgradeKey, items: ["item"] }))
+      .resolves.toMatchObject([{ dps, ehp: 20 }]);
   } finally {
     await rm(cwd, { recursive: true, force: true });
   }
