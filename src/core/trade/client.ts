@@ -51,10 +51,12 @@ export function normalizeCurrencyKey(currency: string): string {
 export function normalizePriceToExalted(
   amount: number | null,
   currency: string,
-  rates: EconomyRatesSnapshot | null
+  rates: EconomyRatesSnapshot | null,
+  allowExaltedWithoutRates = false
 ): number | null {
-  if (!rates || amount === null || !Number.isFinite(amount) || amount <= 0) return null;
+  if (amount === null || !Number.isFinite(amount) || amount <= 0) return null;
   const key = normalizeCurrencyKey(currency);
+  if (!rates) return allowExaltedWithoutRates && key === "exalted" ? roundNumber(amount) : null;
   const direct = rates.ratesInExalted[key] ?? rates.ratesInExalted[currency.trim().toLowerCase()];
   if (typeof direct !== "number" || !Number.isFinite(direct) || direct <= 0) {
     return null;
@@ -197,10 +199,7 @@ function parseRawOffer(
     mods.physical = roundNumber(pdps);
   }
 
-  const encodedLeague = encodeURIComponent(league);
-  const tradeUrl = searchId
-    ? `${TRADE2_ORIGIN}/trade2/search/poe2/${encodedLeague}/${encodeURIComponent(searchId)}`
-    : `${TRADE2_ORIGIN}/trade2/search/poe2/${encodedLeague}`;
+  const tradeUrl = buildTradeUrl(league, searchId);
 
   return {
     id,
@@ -222,6 +221,11 @@ function parseRawOffer(
     whisper,
     tradeUrl
   };
+}
+
+function buildTradeUrl(league: string, searchId: string | null): string {
+  const root = `${TRADE2_ORIGIN}/trade2/search/poe2/${encodeURIComponent(league)}`;
+  return searchId ? `${root}/${encodeURIComponent(searchId)}` : root;
 }
 
 export class Trade2Client {
@@ -468,51 +472,49 @@ export class Trade2Client {
     };
   }
 
-  async searchSlot(
-    league: string,
-    payload: TradeSearchQueryPayload,
-    rates: EconomyRatesSnapshot | null
-  ): Promise<RawSlotSearchResponse> {
-    const encodedLeague = encodeURIComponent(league);
-    const searchUrl = `${TRADE2_ORIGIN}/api/trade2/search/poe2/${encodedLeague}`;
-    const searchRes = await this.rateLimiter.schedule("search", () =>
-      this.fetchFn(searchUrl, {
+  private async requestSearch(league: string, payload: TradeSearchQueryPayload, signal?: AbortSignal) {
+    const searchUrl = `${TRADE2_ORIGIN}/api/trade2/search/poe2/${encodeURIComponent(league)}`;
+    const response = await this.rateLimiter.schedule("search", () => {
+      signal?.throwIfAborted();
+      return this.fetchFn(searchUrl, {
         method: "POST",
-        headers: {
-          ...this.defaultHeaders(),
-          "Content-Type": "application/json"
-        },
-        body: JSON.stringify(payload)
-      })
-    );
-
-    if (!searchRes.ok) {
-      throw new Error(`Trade2 search failed (HTTP ${searchRes.status}).`);
+        headers: { ...this.defaultHeaders(), "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+        signal
+      });
+    });
+    if (!response.ok) {
+      await response.body?.cancel();
+      throw new Error(`Trade2 search failed (HTTP ${response.status}).`);
     }
+    return asRecord(await response.json());
+  }
 
-    const searchJson = asRecord(await searchRes.json());
-    const searchId = typeof searchJson?.id === "string" ? searchJson.id : null;
-    const resultIds = asArray(searchJson?.result)
-      .filter((entry): entry is string => typeof entry === "string" && entry.trim().length > 0)
-      .slice(0, MAX_FETCH_IDS);
+  async createLiveSearch(league: string, payload: TradeSearchQueryPayload, signal: AbortSignal): Promise<string> {
+    const result = await this.requestSearch(league, payload, signal);
+    if (typeof result?.id !== "string" || !result.id) throw new Error("Trade2 returned no Live Search ID.");
+    return result.id;
+  }
 
-    const tradeUrl = searchId
-      ? `${TRADE2_ORIGIN}/trade2/search/poe2/${encodedLeague}/${encodeURIComponent(searchId)}`
-      : `${TRADE2_ORIGIN}/trade2/search/poe2/${encodedLeague}`;
-
+  async fetchListings(
+    league: string, searchId: string | null, ids: string[], rates: EconomyRatesSnapshot | null,
+    signal?: AbortSignal
+  ): Promise<{ offers: TradeListingOffer[]; warnings: string[] }> {
     const offers: TradeListingOffer[] = [];
     const warnings: string[] = [];
 
-    for (let i = 0; i < resultIds.length; i += FETCH_BATCH_SIZE) {
-      const batch = resultIds.slice(i, i + FETCH_BATCH_SIZE);
+    for (let i = 0; i < ids.length; i += FETCH_BATCH_SIZE) {
+      const batch = ids.slice(i, i + FETCH_BATCH_SIZE);
       const querySuffix = searchId ? `?query=${encodeURIComponent(searchId)}&realm=poe2` : "?realm=poe2";
       const fetchUrl = `${TRADE2_ORIGIN}/api/trade2/fetch/${batch.map(encodeURIComponent).join(",")}${querySuffix}`;
 
-      const fetchRes = await this.rateLimiter.schedule("fetch", () =>
-        this.fetchFn(fetchUrl, { headers: this.defaultHeaders() })
-      );
+      const fetchRes = await this.rateLimiter.schedule("fetch", () => {
+        signal?.throwIfAborted();
+        return this.fetchFn(fetchUrl, { headers: this.defaultHeaders(), signal });
+      });
 
       if (!fetchRes.ok) {
+        await fetchRes.body?.cancel();
         warnings.push(`Fetch batch failed (HTTP ${fetchRes.status}).`);
         continue;
       }
@@ -524,12 +526,22 @@ export class Trade2Client {
       }
     }
 
-    return {
-      searchId,
-      tradeUrl,
-      fetchedAt: this.clock().toISOString(),
-      offers,
-      warnings
-    };
+    return { offers, warnings };
+  }
+
+  async searchSlot(
+    league: string,
+    payload: TradeSearchQueryPayload,
+    rates: EconomyRatesSnapshot | null
+  ): Promise<RawSlotSearchResponse> {
+    const searchJson = await this.requestSearch(league, payload);
+    const searchId = typeof searchJson?.id === "string" ? searchJson.id : null;
+    const resultIds = asArray(searchJson?.result)
+      .filter((entry): entry is string => typeof entry === "string" && entry.trim().length > 0)
+      .slice(0, MAX_FETCH_IDS);
+
+    const tradeUrl = buildTradeUrl(league, searchId);
+    const { offers, warnings } = await this.fetchListings(league, searchId, resultIds, rates);
+    return { searchId, tradeUrl, fetchedAt: this.clock().toISOString(), offers, warnings };
   }
 }

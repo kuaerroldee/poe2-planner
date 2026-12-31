@@ -1,0 +1,204 @@
+import { EventEmitter } from "node:events";
+import { afterEach, expect, it, vi } from "vitest";
+import { Trade2Client } from "../../src/core/trade";
+import { createLiveWatcher } from "../../src/core/watcher/watcher";
+import { connectTradeLiveSocket } from "../../src/main/live-alerts/socket";
+import { createDiscordAlertDispatcher, sendDiscordAlert } from "../../src/main/live-alerts/discord";
+import { registerLiveAlertsIpcHandlers } from "../../src/main/ipc";
+import { LIVE_ALERTS_CHANNELS, type LiveAlert, type LiveAlertsApi } from "../../src/shared/live-alerts-api";
+
+const transport = vi.hoisted(() => ({ create: vi.fn() }));
+vi.mock("ws", () => ({
+  default: class extends EventEmitter {
+    constructor(url: string, options: unknown) {
+      super();
+      transport.create(url, options, this);
+    }
+    terminate = vi.fn();
+    ping = vi.fn();
+  }
+}));
+
+afterEach(() => vi.useRealTimers());
+
+type FakeSocket = EventEmitter & { terminate: () => void; ping: () => void };
+const lastSocket = () => transport.create.mock.lastCall![2] as FakeSocket;
+
+it.each([401, 403])("handles Trade2 HTTP %i with a fixed TLS host and no cookie forwarding", (status) => {
+  const end = vi.fn();
+  const items = vi.fn();
+  const open = vi.fn();
+  const stop = connectTradeLiveSocket(
+    { key: "gear:Ring 1", revision: "v1", league: "Standard / HC" },
+    "search+id", "fixture-session", { end, items, open }
+  );
+
+  expect(transport.create).toHaveBeenLastCalledWith(
+    "wss://www.pathofexile.com/api/trade2/live/poe2/Standard%20%2F%20HC/search%2Bid",
+    expect.objectContaining({
+      followRedirects: false,
+      origin: "https://www.pathofexile.com",
+      headers: expect.objectContaining({ Cookie: "POESESSID=fixture-session" })
+    }),
+    expect.any(EventEmitter)
+  );
+  const socket = transport.create.mock.lastCall![2] as EventEmitter & { terminate: () => void };
+  socket.emit("open");
+  socket.emit("message", Buffer.from('{"new":["good-id","/bad-id",123]}'), false);
+  expect(open).toHaveBeenCalledOnce();
+  expect(items).toHaveBeenCalledWith(["good-id"]);
+  socket.emit("unexpected-response", {}, { statusCode: status, headers: {}, destroy: vi.fn() });
+  expect(end).toHaveBeenCalledWith(status, undefined);
+  stop();
+  expect(socket.terminate).toHaveBeenCalledOnce();
+});
+
+it("dispatches the alert embed only to a valid Discord webhook", async () => {
+  const alert = {
+    slot: "Ring 1",
+    offer: { name: "Ruby Ring", baseType: "Ruby Ring", normalizedPriceEx: 10, score: 25, inPerson: false,
+      tradeUrl: "https://www.pathofexile.com/trade2/search/poe2/Standard/abc", modLines: ["+50 to maximum Life"],
+      dpsDelta: null, ehpDelta: null }
+  } as LiveAlert;
+  const request = vi.fn<typeof fetch>(async () => new Response(null, { status: 204 }));
+  const signal = new AbortController().signal;
+  await sendDiscordAlert("https://discord.com.example/api/webhooks/1234/fixture-token", alert, signal, request);
+  expect(request).not.toHaveBeenCalled();
+  const webhook = "https://discord.com/api/webhooks/1234/fixture-token";
+  await sendDiscordAlert(webhook, alert, signal, request);
+  expect(request).toHaveBeenCalledWith(webhook, expect.objectContaining({
+    method: "POST", redirect: "error"
+  }));
+  const json = JSON.parse(String(request.mock.lastCall?.[1]?.body));
+  expect(json.embeds[0]).toMatchObject({ title: "Ring 1 · Ruby Ring", description: "+50 to maximum Life" });
+});
+
+it("enforces the Live Search cap and app document boundary in IPC", () => {
+  const handlers = new Map<string, (event: unknown, ...args: unknown[]) => unknown>();
+  const ipc = { handle: (channel: string, listener: (event: unknown, ...args: unknown[]) => unknown) => handlers.set(channel, listener) };
+  const api = { saveLiveAlertSettings: vi.fn() } as unknown as Omit<LiveAlertsApi, "subscribeLiveAlerts">;
+  const appDocument = {};
+  registerLiveAlertsIpcHandlers(ipc as never, api, (event) => event === appDocument);
+  const save = handlers.get(LIVE_ALERTS_CHANNELS.saveSettings)!;
+  expect(() => save(null, { maxWatches: 6, chime: false })).toThrow("planner window");
+  expect(() => save(appDocument, { maxWatches: 13, chime: true })).toThrow("12");
+  expect(() => save(appDocument, { maxWatches: 2.5, chime: true })).toThrow("whole number");
+  save(appDocument, { maxWatches: 12, chime: true });
+  expect(api.saveLiveAlertSettings).toHaveBeenCalledWith({ maxWatches: 12, chime: true });
+});
+
+it("serializes Discord alerts and retries a definitive 429 before sending the next embed", async () => {
+  const base = {
+    slot: "Ring 1",
+    statChanges: ["+35 Life"],
+    offer: { name: "First ring", baseType: "Ruby Ring", normalizedPriceEx: 10, score: 25, inPerson: false,
+      tradeUrl: "https://www.pathofexile.com/trade2/search/poe2/Standard/abc", modLines: ["+50 to maximum Life"],
+      dpsDelta: null, ehpDelta: null }
+  } as LiveAlert;
+  const request = vi.fn<typeof fetch>()
+    .mockResolvedValueOnce(new Response(null, { status: 429, headers: { "Retry-After": "0" } }))
+    .mockImplementation(async () => new Response(null, { status: 204 }));
+  const controller = new AbortController();
+  const dispatch = createDiscordAlertDispatcher(
+    () => "https://discord.com/api/webhooks/1234/fixture-token", controller.signal, request
+  );
+  dispatch(base);
+  dispatch({ ...base, offer: { ...base.offer, name: "Second ring" } });
+  await vi.waitFor(() => expect(request).toHaveBeenCalledTimes(3));
+  const embeds = request.mock.calls.map(([, options]) => JSON.parse(String(options?.body)).embeds[0]);
+  expect(embeds.map((embed) => embed.title)).toEqual(["Ring 1 · First ring", "Ring 1 · First ring", "Ring 1 · Second ring"]);
+  expect(embeds[0].fields).toContainEqual({ name: "Item stat changes (estimated)", value: "+35 Life", inline: false });
+  controller.abort();
+});
+
+const token = "eyJhbGciOiJIUzI1NiJ9." + "a".repeat(600) + ".sig+/=";
+
+it.each([
+  ["an ID array", { new: ["first", "second"] }, ["first,second"]],
+  ["a single result token", { result: token, count: 2 }, [encodeURIComponent(token)]],
+  ["a result list", { result: ["first", "second"], count: 2 }, ["first,second"]]
+])("fetches the listings announced by %s frame", async (_name, frame, paths) => {
+  vi.useFakeTimers();
+  const request = vi.fn<typeof fetch>(async () => Response.json({ result: [] }));
+  const trade = new Trade2Client({ fetchFn: request });
+  const watcher = createLiveWatcher({
+    search: async () => "search-id",
+    connect: connectTradeLiveSocket,
+    onItems: async (target, searchId, ids, signal) => {
+      await trade.fetchListings(target.league, searchId, ids, null, signal);
+    },
+    onStatus: vi.fn()
+  });
+  watcher.reconcile([{ key: "gear:Ring 1", revision: "v1", league: "Standard" }], 6, "fixture-session");
+  await vi.advanceTimersByTimeAsync(750);
+  lastSocket().emit("open");
+  lastSocket().emit("message", Buffer.from(JSON.stringify(frame)), false);
+  await vi.advanceTimersByTimeAsync(150);
+  expect(request.mock.calls.map(([url]) => url)).toEqual(paths.map((path) =>
+    `https://www.pathofexile.com/api/trade2/fetch/${path}?query=search-id&realm=poe2`
+  ));
+  watcher.stop();
+});
+
+it("fetches each burst result token on its own", async () => {
+  vi.useFakeTimers();
+  const onItems = vi.fn();
+  const watcher = createLiveWatcher({
+    search: async () => "search-id", connect: connectTradeLiveSocket, onItems, onStatus: vi.fn()
+  });
+  watcher.reconcile([{ key: "gear:Ring 1", revision: "v1", league: "Standard" }], 6, "fixture-session");
+  await vi.advanceTimersByTimeAsync(750);
+  lastSocket().emit("open");
+  for (const frame of [{ result: "token-one" }, { new: ["plain-id"] }, { result: "token-two" }]) {
+    lastSocket().emit("message", Buffer.from(JSON.stringify(frame)), false);
+  }
+  await vi.advanceTimersByTimeAsync(1000);
+  expect(onItems.mock.calls.map(([, , ids]) => ids)).toEqual([["token-one"], ["plain-id"], ["token-two"]]);
+  watcher.stop();
+});
+
+it("terminates a half-open socket that stops answering pings and clears the heartbeat on close", async () => {
+  vi.useFakeTimers();
+  const events = { open: vi.fn(), items: vi.fn(), end: vi.fn() };
+  connectTradeLiveSocket(
+    { key: "gear:Ring 1", revision: "v1", league: "Standard" }, "search-id", "fixture-session", events
+  );
+  const socket = lastSocket();
+  socket.emit("open");
+  await vi.advanceTimersByTimeAsync(30_000);
+  socket.emit("pong");
+  await vi.advanceTimersByTimeAsync(30_000);
+  expect(socket.ping).toHaveBeenCalledTimes(2);
+  expect(socket.terminate).not.toHaveBeenCalled();
+  await vi.advanceTimersByTimeAsync(30_000);
+  expect(socket.terminate).toHaveBeenCalledOnce();
+  socket.emit("close");
+  expect(events.end).toHaveBeenCalledOnce();
+  expect(vi.getTimerCount()).toBe(0);
+});
+
+it("sends the queued 429 retry even when its timer wakes before the Retry-After deadline", async () => {
+  const realNow = Date.now.bind(Date);
+  let clockLag = 0;
+  const clock = vi.spyOn(Date, "now").mockImplementation(() => realNow() - clockLag);
+  try {
+    const sentAt: number[] = [];
+    const request = vi.fn<typeof fetch>(async () => {
+      sentAt.push(Date.now());
+      if (sentAt.length > 1) return new Response(null, { status: 204 });
+      setTimeout(() => { clockLag = 20; }, 10);
+      return new Response(null, { status: 429, headers: { "Retry-After": "0.1" } });
+    });
+    const dispatch = createDiscordAlertDispatcher(
+      () => "https://discord.com/api/webhooks/1234/fixture-token", new AbortController().signal, request
+    );
+    dispatch({
+      slot: "Ring 1", statChanges: [],
+      offer: { name: "Ruby Ring", baseType: "Ruby Ring", modLines: [], dpsDelta: null, ehpDelta: null }
+    } as unknown as LiveAlert);
+    await vi.waitFor(() => expect(request).toHaveBeenCalledTimes(2));
+    expect(sentAt[1]! - sentAt[0]!).toBeGreaterThanOrEqual(100);
+  } finally {
+    clock.mockRestore();
+  }
+});

@@ -8,6 +8,7 @@ export interface ModalDialogProps {
   children: ReactNode;
   footer?: ReactNode;
   lockClose?: boolean;
+  drawer?: boolean;
 }
 
 function isOutsideDialog(event: PointerEvent, dialog: HTMLDialogElement): boolean {
@@ -27,6 +28,7 @@ export function ModalDialog({
   onClose,
   children,
   footer,
+  drawer = false,
   lockClose = false
 }: ModalDialogProps) {
   const dialogRef = useRef<HTMLDialogElement>(null);
@@ -85,7 +87,7 @@ export function ModalDialog({
   return (
     <dialog
       ref={dialogRef}
-      className="planner-dialog"
+      className={drawer ? "planner-dialog alerts-dialog" : "planner-dialog"}
       aria-labelledby={titleId}
       {...({ closedby: lockClose ? "none" : "any" } as Record<string, string>)}
       onCancel={(event) => { if (lockClose) event.preventDefault(); }}

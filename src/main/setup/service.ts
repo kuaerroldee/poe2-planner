@@ -63,8 +63,9 @@ export function createSetupService(
   overrides: Partial<Record<CredentialKind, string>>,
   tradeRateLimiter: TradeRateLimiter,
   request: typeof fetch = fetch
-): SetupApi {
+): SetupApi & { readCredential(kind: CredentialKind): string | undefined } {
   const store = createCredentialStore(encryption, overrides);
+  const readCredential = (kind: CredentialKind) => store.get(workspace.readSetup().settings?.credentials ?? {}, kind);
   const checks = createConnectionChecks(request, tradeRateLimiter);
 
   async function check(
@@ -74,7 +75,7 @@ export function createSetupService(
   ): Promise<SetupCheckResult> {
     let value: string | undefined;
     try {
-      value = draft === undefined ? store.get(workspace.readSetup().settings?.credentials ?? {}, kind) : draft.trim();
+      value = draft === undefined ? readCredential(kind) : draft.trim();
     } catch {
       return { status: "unavailable", message: "Could not unlock the saved credential. Enter a replacement to test it." };
     }
@@ -83,6 +84,7 @@ export function createSetupService(
   }
 
   return {
+    readCredential,
     async getSetupState(refreshLeagues = false) {
       const liveLeagues = refreshLeagues ? await workspace.refreshSetupLeagues().catch(() => []) : [];
       const { settings, leagues } = workspace.readSetup();

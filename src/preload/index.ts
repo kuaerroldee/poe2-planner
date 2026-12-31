@@ -1,3 +1,5 @@
+import { LIVE_ALERTS_CHANNELS, type LiveAlertsApi, type LiveAlertsUpdate } from "../shared/live-alerts-api";
+import type { IpcRendererEvent } from "electron";
 import { SETUP_CHANNELS, type SetupApi } from "../shared/setup-api";
 import { contextBridge, ipcRenderer } from "electron";
 import type { SlotFilterConfig } from "../core/trade";
@@ -59,3 +61,19 @@ const setupApi: SetupApi = {
 };
 
 contextBridge.exposeInMainWorld("setupApi", setupApi);
+
+
+const liveAlertsApi: LiveAlertsApi = {
+  getLiveAlerts: () => ipcRenderer.invoke(LIVE_ALERTS_CHANNELS.get),
+  subscribeLiveAlerts: (listener) => {
+    const receive = (_event: IpcRendererEvent, update: LiveAlertsUpdate) => listener(update);
+    ipcRenderer.on(LIVE_ALERTS_CHANNELS.update, receive);
+    return () => ipcRenderer.removeListener(LIVE_ALERTS_CHANNELS.update, receive);
+  },
+  saveLiveAlertSettings: (settings) => ipcRenderer.invoke(LIVE_ALERTS_CHANNELS.saveSettings, settings),
+  markLiveAlertsRead: () => ipcRenderer.invoke(LIVE_ALERTS_CHANNELS.read),
+  dismissLiveAlert: (id) => ipcRenderer.invoke(LIVE_ALERTS_CHANNELS.dismiss, id),
+  markLiveAlertBought: (id) => ipcRenderer.invoke(LIVE_ALERTS_CHANNELS.bought, id),
+  resumeLiveWatch: (key) => ipcRenderer.invoke(LIVE_ALERTS_CHANNELS.resume, key)
+};
+contextBridge.exposeInMainWorld("liveAlertsApi", liveAlertsApi);

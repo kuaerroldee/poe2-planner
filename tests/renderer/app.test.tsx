@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import type { LiveAlertsApi, LiveAlertsState, LiveAlertsUpdate } from "../../src/shared/live-alerts-api";
 import type { SetupApi } from "../../src/shared/setup-api";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -1286,4 +1287,100 @@ describe("Setup Wizard", () => {
     await user.click(step.getByRole("button", { name: "Skip Discord" }));
     expect(saveSetup.mock.lastCall?.[0]).toMatchObject({ poeSession: null, discordWebhook: null });
   });
+});
+
+it("shows arriving Live Alerts and records a purchased alert through the existing workspace flow", async () => {
+  const user = userEvent.setup();
+  const { ws } = createTestWorkspace(() => new Date());
+  const profileId = (await ws.getWorkspaceState()).activeProfileId;
+  await ws.importSnapshot(profileId, createDiffSnapshotPob2Xml());
+  await ws.saveTargetBuild(profileId, { rawInput: createTargetBuildPob2Xml(), guideUrl: "", guideNotes: "" });
+  const workspace = await ws.getWorkspaceState();
+  const offer = createMockTradeClient(() => new Date());
+  const result = await offer.client.searchSlot("Standard", { query: {} }, null);
+  let state: LiveAlertsState = {
+    profileId: workspace.activeProfileId, session: "expired", activeCount: 0,
+    unreadCount: 0, settings: { maxWatches: 6, chime: false }, pausedKeys: [], alerts: []
+  };
+  let receive: ((update: LiveAlertsUpdate) => void) | undefined;
+  const alerts: LiveAlertsApi = {
+    getLiveAlerts: async () => state,
+    subscribeLiveAlerts: (callback) => { receive = callback; return () => { receive = undefined; }; },
+    saveLiveAlertSettings: vi.fn(async (settings) => (state = { ...state, settings })),
+    markLiveAlertsRead: vi.fn(async () => (state = { ...state, unreadCount: 0 })),
+    dismissLiveAlert: vi.fn(async () => (state = { ...state, alerts: [] })),
+    markLiveAlertBought: vi.fn(async () => workspace),
+    resumeLiveWatch: vi.fn(async () => state)
+  };
+  render(<App api={ws} liveAlertsApi={alerts} />);
+  const bell = await screen.findByRole("button", { name: "Live Alerts" });
+  act(() => {
+    state = {
+      ...state, unreadCount: 1,
+      alerts: [{ id: "live-1", upgradeKey: "gear:Ring 1", slot: "Ring 1",
+        createdAt: new Date().toISOString(), unread: true, statChanges: [], offer: result.offers[0]! }]
+    };
+    receive?.({ state, deliveredAlertId: "live-1" });
+  });
+  expect(bell).toHaveAccessibleName("Live Alerts, 1 unread");
+  await user.click(bell);
+  const drawer = within(await screen.findByRole("dialog", { name: "Live Alerts" }));
+  expect(drawer.getByText(/Session expired/)).toBeVisible();
+  expect(drawer.getByRole("link", { name: "Open on Trade2" })).toBeVisible();
+  await user.selectOptions(drawer.getByLabelText("Watch limit"), "12");
+  expect(alerts.saveLiveAlertSettings).toHaveBeenCalledWith({ maxWatches: 12, chime: false });
+  await user.click(drawer.getByRole("button", { name: "Mark Bought" }));
+  expect(alerts.markLiveAlertBought).toHaveBeenCalledWith("live-1");
+});
+
+it("surfaces an expired Trade2 session outside the drawer and opens the Setup Wizard", async () => {
+  const user = userEvent.setup();
+  const { ws } = createTestWorkspace(() => new Date());
+  const workspace = await ws.getWorkspaceState();
+  const state: LiveAlertsState = {
+    profileId: workspace.activeProfileId, session: "expired", activeCount: 0,
+    unreadCount: 0, settings: { maxWatches: 6, chime: false }, pausedKeys: [], alerts: []
+  };
+  const alerts = {
+    getLiveAlerts: async () => state,
+    subscribeLiveAlerts: () => () => {}
+  } as unknown as LiveAlertsApi;
+  const setup = {
+    getSetupState: async () => ({
+      complete: true, secureStorage: true, leagues: [], pob2Directory: "", luaJitPath: "",
+      credentials: { poeSession: "saved", discordWebhook: "missing" }
+    })
+  } as unknown as SetupApi;
+  render(<App api={ws} setupApi={setup} liveAlertsApi={alerts} />);
+  const notice = await screen.findByText(/Trade2 session expired/);
+  expect(notice).toBeVisible();
+  await user.click(screen.getByRole("button", { name: "Open Setup Wizard" }));
+  expect(await screen.findByRole("dialog", { name: "Setup Wizard" })).toBeVisible();
+});
+
+it("keeps an alert for a manually completed slot but withdraws Mark Bought", async () => {
+  const user = userEvent.setup();
+  const { ws } = createTestWorkspace(() => new Date());
+  const profileId = (await ws.getWorkspaceState()).activeProfileId;
+  await ws.importSnapshot(profileId, createDiffSnapshotPob2Xml());
+  await ws.saveTargetBuild(profileId, { rawInput: createTargetBuildPob2Xml(), guideUrl: "", guideNotes: "" });
+  await ws.completeUpgradeStep(profileId, "gear:Ring 1");
+  const offer = (await createMockTradeClient(() => new Date()).client.searchSlot("Standard", { query: {} }, null)).offers[0]!;
+  const state: LiveAlertsState = {
+    profileId, session: "ready", activeCount: 0, unreadCount: 0,
+    settings: { maxWatches: 6, chime: false }, pausedKeys: [],
+    alerts: [{ id: "live-1", upgradeKey: "gear:Ring 1", slot: "Ring 1",
+      createdAt: new Date().toISOString(), unread: false, statChanges: [], offer }]
+  };
+  const alerts = {
+    getLiveAlerts: async () => state,
+    subscribeLiveAlerts: () => () => {},
+    markLiveAlertsRead: async () => state
+  } as unknown as LiveAlertsApi;
+  render(<App api={ws} liveAlertsApi={alerts} />);
+  await user.click(await screen.findByRole("button", { name: "Live Alerts" }));
+  const drawer = within(await screen.findByRole("dialog", { name: "Live Alerts" }));
+  expect(await drawer.findByRole("link", { name: "Open on Trade2" })).toBeVisible();
+  expect(drawer.getByText(/not waiting for an upgrade/)).toBeVisible();
+  expect(drawer.queryByRole("button", { name: "Mark Bought" })).not.toBeInTheDocument();
 });

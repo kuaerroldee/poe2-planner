@@ -1,10 +1,13 @@
 import os from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
+import type { IpcMainInvokeEvent } from "electron";
 import { app, BrowserWindow, ipcMain, safeStorage, session, shell } from "electron";
 import { Trade2Client, TradeRateLimiter } from "../core/trade";
 import { isSafeHttpUrl } from "../shared/constants";
-import { registerPlannerIpcHandlers, registerSetupIpcHandlers } from "./ipc";
+import { registerLiveAlertsIpcHandlers, registerPlannerIpcHandlers, registerSetupIpcHandlers } from "./ipc";
+import { LIVE_ALERTS_CHANNELS } from "../shared/live-alerts-api";
+import { createLiveAlertsService } from "./live-alerts/service";
 import { createSetupService, readDeveloperOverrides } from "./setup/service";
 import {
   openPlannerWorkspace,
@@ -15,6 +18,7 @@ import {
 const PRODUCTION_CSP =
   "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: https://web.poecdn.com; font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'self'";
 
+let liveAlerts: ReturnType<typeof createLiveAlertsService> | null = null;
 let workspace: PlannerWorkspace | null = null;
 let mainWindow: BrowserWindow | null = null;
 
@@ -43,7 +47,8 @@ function createMainWindow(): BrowserWindow {
       preload: path.join(__dirname, "../preload/index.cjs"),
       contextIsolation: true,
       nodeIntegration: false,
-      sandbox: true
+      sandbox: true,
+      autoplayPolicy: "no-user-gesture-required"
     }
   });
 
@@ -85,6 +90,8 @@ const userDataDir = resolveUserDataDir({
 app.setPath("userData", userDataDir);
 
 app.on("before-quit", () => {
+  liveAlerts?.stop();
+  liveAlerts = null;
   workspace?.close();
   workspace = null;
 });
@@ -108,11 +115,8 @@ void app.whenReady().then(() => {
   }
 
   const tradeRateLimiter = new TradeRateLimiter();
-  workspace = openPlannerWorkspace({
-    userDataDir,
-    tradeClient: new Trade2Client({ rateLimiter: tradeRateLimiter })
-  });
-  registerPlannerIpcHandlers(ipcMain, workspace);
+  const tradeClient = new Trade2Client({ rateLimiter: tradeRateLimiter });
+  workspace = openPlannerWorkspace({ userDataDir, tradeClient });
   const setup = createSetupService(
     workspace,
     {
@@ -125,12 +129,23 @@ void app.whenReady().then(() => {
     readDeveloperOverrides(path.join(app.getAppPath(), ".env.local"), app.isPackaged),
     tradeRateLimiter
   );
-  registerSetupIpcHandlers(ipcMain, setup, (event) => {
+  const isPlannerDocument = (event: IpcMainInvokeEvent) => {
     const frame = event.senderFrame;
     return event.sender === mainWindow?.webContents &&
       frame !== null && frame === event.sender.mainFrame && isPlannerUrl(frame.url);
+  };
+  liveAlerts = createLiveAlertsService(workspace, tradeClient, tradeRateLimiter, setup.readCredential, (update) => {
+    const contents = mainWindow?.webContents;
+    if (contents && !contents.isDestroyed() && isPlannerUrl(contents.getURL())) {
+      contents.send(LIVE_ALERTS_CHANNELS.update, update);
+    }
   });
+  const reconcileWatches = () => liveAlerts?.reconcile();
+  registerPlannerIpcHandlers(ipcMain, workspace, reconcileWatches);
+  registerSetupIpcHandlers(ipcMain, setup, isPlannerDocument, reconcileWatches);
+  registerLiveAlertsIpcHandlers(ipcMain, liveAlerts.api, isPlannerDocument);
   mainWindow = createMainWindow();
+  reconcileWatches();
 
   app.on("activate", () => {
     if (BrowserWindow.getAllWindows().length === 0) {

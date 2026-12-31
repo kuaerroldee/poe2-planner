@@ -1,4 +1,5 @@
 import type { DatabaseSync } from "node:sqlite";
+import { LIVE_ALERT_SCHEMA_SQL } from "./live-store";
 
 export const WORKSPACE_SCHEMA_SQL = `
 CREATE TABLE IF NOT EXISTS profiles (
@@ -126,7 +127,8 @@ const MIGRATIONS: Migration[] = [
   { version: 1, sql: WORKSPACE_SCHEMA_SQL },
   { version: 2, sql: TARGET_AND_MILESTONE_SCHEMA_SQL },
   { version: 3, sql: TRADE_AND_ECONOMY_SCHEMA_SQL },
-  { version: 4, sql: LOCAL_OVERLAY_SCHEMA_SQL }
+  { version: 4, sql: LOCAL_OVERLAY_SCHEMA_SQL },
+  { version: 5, sql: LIVE_ALERT_SCHEMA_SQL }
 ];
 
 export const CURRENT_SCHEMA_VERSION = MIGRATIONS[MIGRATIONS.length - 1]!.version;

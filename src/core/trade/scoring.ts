@@ -229,7 +229,8 @@ export function buildTrade2SearchPayload(
   item: UpgradeQueueItem,
   defaults: SlotTradeDefaults,
   filter: SlotFilterConfig,
-  catalog: TradeCatalogSnapshot | null
+  catalog: TradeCatalogSnapshot | null,
+  equivalentPrice = false
 ): { payload: TradeSearchQueryPayload; warnings: string[] } {
   const effective = clampFilterToRequiredFloors(filter, defaults);
   const warnings: string[] = [];
@@ -311,7 +312,7 @@ export function buildTrade2SearchPayload(
     filters.trade_filters = {
       filters: {
         price: {
-          option: "exalted",
+          ...(equivalentPrice ? {} : { option: "exalted" }),
           max: effective.maxPriceEx
         }
       }

@@ -1,6 +1,7 @@
 import type { ReactElement } from "react";
 
 const ICON_PATHS = {
+  bell: "M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9m-8 12a2 2 0 0 0 4 0",
   arrow: "M4 12h16m-6-6 6 6-6 6",
   next: "m9 5 7 7-7 7",
   back: "m11 5-7 7 7 7M4 12h16",

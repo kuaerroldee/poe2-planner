@@ -9,6 +9,8 @@ import type {
   SaveTargetBuildInput,
   WorkspaceState
 } from "../shared/planner-api";
+import type { LiveAlertsApi, LiveAlertsState } from "../shared/live-alerts-api";
+import { LiveAlertsDrawer, playAlertChime } from "./views/LiveAlertsDrawer";
 import type { SetupApi, SetupState } from "../shared/setup-api";
 import { SetupWizard } from "./SetupWizard";
 import { formatSnapshotAge } from "./format";
@@ -26,6 +28,7 @@ import { UpgradePlanView } from "./views/UpgradePlanView";
 export interface AppProps {
   api: PlannerApi;
   setupApi?: SetupApi;
+  liveAlertsApi?: LiveAlertsApi;
   now?: () => Date;
 }
 
@@ -33,12 +36,16 @@ type ActiveView = "plan" | "trade" | "character" | "guide";
 
 const AGE_REFRESH_INTERVAL_MS = 30_000;
 
-export function App({ api, setupApi, now = () => new Date() }: AppProps) {
+export function App({ api, setupApi, liveAlertsApi, now = () => new Date() }: AppProps) {
   const [state, setState] = useState<WorkspaceState | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [setupState, setSetupState] = useState<SetupState | null>(null);
   const [setupOpen, setSetupOpen] = useState(false);
+  const [liveAlertsOpen, setLiveAlertsOpen] = useState(false);
+  const [liveAlertsState, setLiveAlertsState] = useState<LiveAlertsState | null>(null);
+  const liveAlerts = liveAlertsState?.profileId === state?.activeProfileId ? liveAlertsState : null;
+  const closeLiveAlerts = useCallback(() => setLiveAlertsOpen(false), []);
   const setupSeenRef = useRef(false);
   const [tick, setTick] = useState(0);
   const [view, setView] = useState<ActiveView>("plan");
@@ -184,6 +191,25 @@ export function App({ api, setupApi, now = () => new Date() }: AppProps) {
       setActionError("Could not open Setup. Try again.");
     }
   }
+
+  useEffect(() => {
+    if (!liveAlertsApi) return;
+    let active = true;
+    let received = false;
+    const unsubscribe = liveAlertsApi.subscribeLiveAlerts((update) => {
+      if (!active) return;
+      received = true;
+      setLiveAlertsState(update.state);
+      if (update.deliveredAlertId && update.state.settings.chime) playAlertChime();
+    });
+    void liveAlertsApi.getLiveAlerts().then((initial) => {
+      if (active && !received) setLiveAlertsState(initial);
+    }).catch(() => undefined);
+    return () => {
+      active = false;
+      unsubscribe();
+    };
+  }, [liveAlertsApi]);
 
   const [syncOpen, setSyncOpen] = useState(false);
   const [syncTab, setSyncTab] = useState<SyncModalTab>("snapshot");
@@ -522,7 +548,8 @@ export function App({ api, setupApi, now = () => new Date() }: AppProps) {
   const runOverlayAction = async (
     action: (profileId: string) => Promise<WorkspaceState>,
     errorFallback: string,
-    onSuccess?: (nextState: WorkspaceState) => void
+    onSuccess?: (nextState: WorkspaceState) => void,
+    reportErrorInDrawer = false
   ) => {
     if (!state) return;
     const seq = selectSeqRef.current;
@@ -536,6 +563,7 @@ export function App({ api, setupApi, now = () => new Date() }: AppProps) {
         onSuccess?.(nextState);
       }
     } catch (err: unknown) {
+      if (reportErrorInDrawer) throw err;
       if (seq === selectSeqRef.current) {
         setActionError(err instanceof Error ? err.message : errorFallback);
       }
@@ -699,6 +727,18 @@ export function App({ api, setupApi, now = () => new Date() }: AppProps) {
             >
               <Icon name="sync" />
             </button>
+            {liveAlertsApi ? (
+              <button type="button" className="icon-btn live-alert-bell"
+                aria-label={liveAlerts?.unreadCount ? `Live Alerts, ${liveAlerts.unreadCount} unread` : "Live Alerts"}
+                aria-haspopup="dialog"
+                onClick={() => {
+                  setLiveAlertsOpen(true);
+                  void liveAlertsApi.markLiveAlertsRead().catch(() => setActionError("Could not mark alerts as read."));
+                }}>
+                <Icon name="bell" />
+                {liveAlerts?.unreadCount ? <span aria-hidden="true">{Math.min(99, liveAlerts.unreadCount)}{liveAlerts.unreadCount > 99 ? "+" : ""}</span> : null}
+              </button>
+            ) : null}
             {setupApi ? <button type="button" className="quiet" disabled={loading || !state}
               onClick={() => void openSetup()}>Setup</button> : null}
             <span className="header-profile">
@@ -745,6 +785,19 @@ export function App({ api, setupApi, now = () => new Date() }: AppProps) {
         {loadError ? (
           <div className="error-banner" role="alert">
             {loadError}
+          </div>
+        ) : null}
+
+        {liveAlerts?.session === "expired" ? (
+          <div className="notice" role="alert">
+            <span>Trade2 session expired. Live Search watches are paused.</span>
+            {setupApi ? (
+              <span className="notice-actions">
+                <button type="button" className="text" onClick={() => void openSetup()}>
+                  Open Setup Wizard
+                </button>
+              </span>
+            ) : null}
           </div>
         ) : null}
 
@@ -810,6 +863,10 @@ export function App({ api, setupApi, now = () => new Date() }: AppProps) {
           <TradeEditorView
             upgradePlan={upgradePlan}
             snapshot={snapshot}
+            livePausedKeys={liveAlerts?.pausedKeys}
+            onResumeWatch={liveAlertsApi ? (key) => {
+              void liveAlertsApi.resumeLiveWatch(key).catch(() => setActionError("Could not resume the watch."));
+            } : undefined}
             localOverlay={localOverlay}
             selectedKey={tradeKey}
             slotFilters={state?.slotFilters ?? {}}
@@ -962,6 +1019,21 @@ export function App({ api, setupApi, now = () => new Date() }: AppProps) {
         onCompleteStep={(key) => void handleCompleteStep(key)}
         onApplyBundle={(bundleId) => void handleApplyBundle(bundleId)}
       />
+
+      {liveAlertsApi ? (
+        <LiveAlertsDrawer
+          api={liveAlertsApi}
+          open={liveAlertsOpen}
+          state={liveAlerts}
+          waitingKeys={upgradePlan?.queue.filter((item) => !item.collected).map((item) => item.key) ?? []}
+          onClose={closeLiveAlerts}
+          onSetup={() => {
+            closeLiveAlerts();
+            void openSetup();
+          }}
+          onBought={(id) => runOverlayAction(() => liveAlertsApi.markLiveAlertBought(id), "Failed to record purchase.", undefined, true)}
+        />
+      ) : null}
 
       {setupApi && setupOpen && setupState && activeProfile ? (
         <SetupWizard
