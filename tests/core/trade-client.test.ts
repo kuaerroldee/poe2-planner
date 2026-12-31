@@ -417,3 +417,16 @@ describe("Trade2Client", () => {
     expect(fourth.inPerson).toBe(false);
   });
 });
+
+it("loads current PoE 2 leagues even when the rest of the Trade2 catalog is unavailable", async () => {
+  const fetchFn = vi.fn<typeof fetch>(async (input) =>
+    String(input).endsWith("/api/trade2/data/leagues")
+      ? jsonResponse({ result: [{ id: "Current Trade League", realm: "poe2" }, { id: "PoE 1", realm: "pc" }] })
+      : jsonResponse({}, 503)
+  );
+  const client = new Trade2Client({ fetchFn });
+  const catalog = client.syncCatalog();
+  await expect(client.syncLeagues()).resolves.toEqual(["Current Trade League"]);
+  await expect(catalog).rejects.toThrow("Failed to fetch Trade2 stats");
+  expect(fetchFn.mock.calls.filter(([input]) => String(input).endsWith("/api/trade2/data/leagues"))).toHaveLength(1);
+});

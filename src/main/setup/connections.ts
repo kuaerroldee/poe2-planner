@@ -1,14 +1,15 @@
-import type { SetupCheckResult } from "../../shared/setup-api";
-
-const TRADE_ORIGIN = "https://www.pathofexile.com";
+import { DEFAULT_TRADE_USER_AGENT, TRADE2_ORIGIN } from "../../core/trade/client";
+import {
+  MAX_DISCORD_WEBHOOK_LENGTH, MAX_POE_SESSION_LENGTH, type SetupCheckResult
+} from "../../shared/setup-api";
 const TIMEOUT_MS = 8000;
 
 export function validPoeSession(value: string): boolean {
-  return /^[a-zA-Z0-9_-]{1,256}$/.test(value);
+  return value.length <= MAX_POE_SESSION_LENGTH && value.trim() === value && /^[a-zA-Z0-9_-]+$/.test(value);
 }
 
 export function validDiscordWebhook(value: string): boolean {
-  return value.length <= 512 &&
+  return value.length <= MAX_DISCORD_WEBHOOK_LENGTH && value.trim() === value &&
     /^https:\/\/discord\.com\/api\/(?:v10\/)?webhooks\/\d+\/[\w-]+$/.test(value);
 }
 
@@ -20,12 +21,19 @@ export function createConnectionChecks(request: typeof fetch) {
       }
 
       try {
-        const response = await request(`${TRADE_ORIGIN}/api/trade2/settings`, {
+        const response = await request(`${TRADE2_ORIGIN}/api/trade2/settings`, {
           redirect: "error",
           signal: AbortSignal.timeout(TIMEOUT_MS),
-          headers: { Accept: "application/json", Cookie: `POESESSID=${value}` }
+          headers: {
+            Accept: "application/json",
+            Cookie: `POESESSID=${value}`,
+            "User-Agent": DEFAULT_TRADE_USER_AGENT
+          }
         });
         await response.body?.cancel();
+        if (response.status === 429) {
+          return { status: "unavailable", message: "Trade2 is rate-limiting requests (HTTP 429). Wait before testing again." };
+        }
         if (response.status === 401 || response.status === 403) {
           return {
             status: "rejected",

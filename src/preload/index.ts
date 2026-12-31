@@ -51,7 +51,7 @@ contextBridge.exposeInMainWorld("plannerApi", plannerApi);
 
 
 const setupApi: SetupApi = {
-  getSetupState: () => ipcRenderer.invoke(SETUP_CHANNELS.getSetupState),
+  getSetupState: (refreshLeagues) => ipcRenderer.invoke(SETUP_CHANNELS.getSetupState, refreshLeagues),
   saveSetup: (input) => ipcRenderer.invoke(SETUP_CHANNELS.saveSetup, input),
   verifyPob2Installation: (input) => ipcRenderer.invoke(SETUP_CHANNELS.verifyPob2Installation, input),
   testTradeConnection: (value) => ipcRenderer.invoke(SETUP_CHANNELS.testTradeConnection, value),

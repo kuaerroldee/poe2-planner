@@ -57,7 +57,7 @@ async function verifyPob2Installation(input: Pob2Installation): Promise<SetupChe
 }
 
 export function createSetupService(
-  workspace: Pick<PlannerWorkspace, "readSetup" | "writeSetup">,
+  workspace: Pick<PlannerWorkspace, "readSetup" | "writeSetup" | "refreshSetupLeagues">,
   encryption: EncryptionAdapter,
   overrides: Partial<Record<CredentialKind, string>>,
   request: typeof fetch = fetch
@@ -81,12 +81,13 @@ export function createSetupService(
   }
 
   return {
-    async getSetupState() {
+    async getSetupState(refreshLeagues = false) {
+      const liveLeagues = refreshLeagues ? await workspace.refreshSetupLeagues().catch(() => []) : [];
       const { settings, leagues } = workspace.readSetup();
       const credentials = settings?.credentials ?? {};
       return {
         complete: settings !== null,
-        leagues,
+        leagues: liveLeagues.length ? liveLeagues : leagues,
         pob2Directory: settings?.pob2Directory ?? "",
         luaJitPath: settings?.luaJitPath ?? "",
         secureStorage: store.available(),

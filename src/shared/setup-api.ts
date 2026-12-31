@@ -8,6 +8,10 @@ export const SETUP_CHANNELS = {
   sendDiscordTest: "planner:send-discord-test"
 } as const;
 
+export const MAX_POE_SESSION_LENGTH = 256;
+export const MAX_DISCORD_WEBHOOK_LENGTH = 512;
+export const MAX_INSTALLATION_PATH_LENGTH = 4096;
+
 export type CredentialKind = "poeSession" | "discordWebhook";
 export type CredentialSource = "missing" | "stored" | "developer";
 
@@ -37,7 +41,7 @@ export interface SetupCheckResult {
 }
 
 export interface SetupApi {
-  getSetupState(): Promise<SetupState>;
+  getSetupState(refreshLeagues?: boolean): Promise<SetupState>;
   saveSetup(input: SaveSetupInput): Promise<WorkspaceState>;
   verifyPob2Installation(input: Pob2Installation): Promise<SetupCheckResult>;
   testTradeConnection(value?: string): Promise<SetupCheckResult>;

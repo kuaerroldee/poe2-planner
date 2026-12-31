@@ -147,7 +147,6 @@ export function App({ api, setupApi, now = () => new Date() }: AppProps) {
     [api]
   );
 
-  const catalogFetchedAt = state?.catalogStatus?.fetchedAt;
   useEffect(() => {
     if (!setupApi) return;
     let active = true;
@@ -160,7 +159,18 @@ export function App({ api, setupApi, now = () => new Date() }: AppProps) {
       // The Setup button can retry if the first request fails.
     });
     return () => { active = false; };
-  }, [catalogFetchedAt, setupApi]);
+  }, [setupApi]);
+
+  useEffect(() => {
+    if (!setupApi || !setupOpen) return;
+    let active = true;
+    void setupApi.getSetupState(true).then((settings) => {
+      if (active) setSetupState(settings);
+    }).catch(() => {
+      // The league field accepts manual entry when the catalog is unavailable.
+    });
+    return () => { active = false; };
+  }, [setupApi, setupOpen]);
 
   const closeSetup = useCallback(() => setSetupOpen(false), []);
 
@@ -955,6 +965,7 @@ export function App({ api, setupApi, now = () => new Date() }: AppProps) {
 
       {setupApi && setupOpen && setupState && activeProfile ? (
         <SetupWizard
+          key={activeProfile.id}
           api={setupApi}
           initial={setupState}
           profileId={activeProfile.id}

@@ -1156,10 +1156,10 @@ describe("Setup Wizard", () => {
     const user = userEvent.setup();
     const { ws } = createTestWorkspace(() => new Date());
     const setup: SetupApi = {
-      getSetupState: vi.fn<SetupApi["getSetupState"]>(async () => ({
+      getSetupState: vi.fn<SetupApi["getSetupState"]>(async (refreshLeagues) => ({
         complete: false,
         secureStorage: true,
-        leagues: ["Standard"],
+        leagues: refreshLeagues ? ["Current League", "Standard"] : [],
         pob2Directory: "",
         luaJitPath: "",
         credentials: { poeSession: "missing", discordWebhook: "missing" }
@@ -1174,6 +1174,9 @@ describe("Setup Wizard", () => {
     const wizard = await screen.findByRole("dialog", { name: "Setup Wizard" });
     const step = within(wizard);
     const league = step.getByLabelText("Active PoE 2 Trade league");
+    await user.type(league, "Dawn of the Hunt");
+    expect(step.getByRole("button", { name: "Next" })).toBeDisabled();
+    expect(setup.getSetupState).toHaveBeenCalledWith(true);
     await user.clear(league);
     await user.type(league, "Standard");
     await user.click(step.getByRole("button", { name: "Next" }));

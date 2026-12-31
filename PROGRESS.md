@@ -132,7 +132,8 @@ Implemented on `feat/3-setup-wizard` from `main` at `06e0b40` after approval of 
 
 - The three-step Setup Wizard opens on first run and from the top bar. It sets the active profile's Trade league, checks the optional local PoB2 and LuaJIT paths, and provides illustrated walkthroughs and on-demand tests for optional Live Search and Discord credentials.
 - The main process saves encrypted credentials using Electron `safeStorage` in OS AppData. It rejects Linux's `basic_text` backend. An unpackaged build can read `POESESSID` and `DISCORD_WEBHOOK_URL` from the gitignored `.env.local`, which takes precedence over saved credentials. The renderer receives credential status and only handles new drafts in the masked form inputs.
-- The focused Setup Wizard, IPC, and renderer suites passed (24 tests), along with typechecking. Standards and spec review and final verification follow.
+- Standards and spec review led to independent Trade2 league loading, native dialog focus restoration, a draft keyed to its profile, shared validation limits, and clearer path and unavailable-storage checks. The PoB2 check verifies the wrapper and executable paths. Running PoB2 to evaluate builds is Issue #7.
+- `npm run typecheck`, `npm test` (11 suites, 111 tests), and `npm run build` passed. An isolated Electron 39 smoke test at 960 × 620 covered first-run setup, Linux `basic_text` refusal, completion after skipping credentials, persistence across restart, reopening, and focus restoration. Connection checks use mocked responses in tests. The live Trade2 settings endpoint returned HTTP 401 without a session.
 
 ## App decisions to preserve
 

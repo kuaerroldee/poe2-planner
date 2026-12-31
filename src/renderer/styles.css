@@ -720,3 +720,10 @@ footer button:hover { color: var(--gold) }
 .setup-input-row { display: flex; gap: 8px }
 .setup-input-row .input { min-width: 0; flex: 1 }
 .setup-remove { display: flex; gap: 8px; margin-bottom: 12px; align-items: center }
+
+@media (max-width: 1050px) {
+  .tools { min-width: 0 }
+  .tools > button { flex: none; white-space: nowrap }
+  .header-profile { min-width: 0 }
+  .profile-select { min-width: 0 }
+}

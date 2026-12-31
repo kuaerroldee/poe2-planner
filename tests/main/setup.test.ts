@@ -112,3 +112,45 @@ describe("Setup Wizard persistence", () => {
     }
   });
 });
+
+it("refuses to persist a draft without OS encryption while allowing credential-free setup", async () => {
+  const dir = mkdtempSync(path.join(tmpdir(), "planner-setup-"));
+  const workspace = openPlannerWorkspace({ userDataDir: dir });
+  try {
+    const encryptString = vi.fn();
+    const setup = createSetupService(workspace, { ...encryption, isEncryptionAvailable: () => false, encryptString }, {});
+    const { activeProfileId } = await workspace.getWorkspaceState();
+    const input = { profileId: activeProfileId, league: "Standard", pob2Directory: "", luaJitPath: "" };
+    await expect(setup.saveSetup({ ...input, poeSession: "fixture-session" })).rejects.toThrow("OS credential storage is unavailable");
+    expect(encryptString).not.toHaveBeenCalled();
+    expect(await setup.getSetupState()).toMatchObject({ complete: false, secureStorage: false });
+    expect((await workspace.getWorkspaceState()).profiles[0]?.league).not.toBe("Standard");
+    await setup.saveSetup(input);
+    expect(await setup.getSetupState()).toMatchObject({ complete: true, credentials: { poeSession: "missing" } });
+  } finally {
+    workspace.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+it("checks the PoB2 wrapper and the LuaJIT executable paths without launching a process", async () => {
+  const dir = mkdtempSync(path.join(tmpdir(), "planner-setup-"));
+  const workspace = openPlannerWorkspace({ userDataDir: dir });
+  try {
+    const setup = createSetupService(workspace, encryption, {});
+    const luaJitPath = path.join(dir, process.platform === "win32" ? "luajit.exe" : "luajit");
+    const paths = { pob2Directory: dir, luaJitPath };
+    await expect(setup.verifyPob2Installation(paths)).resolves.toMatchObject({
+      status: "invalid", message: expect.stringContaining("HeadlessWrapper.lua")
+    });
+    writeFileSync(path.join(dir, "HeadlessWrapper.lua"), "");
+    await expect(setup.verifyPob2Installation(paths)).resolves.toMatchObject({
+      status: "invalid", message: expect.stringContaining("executable LuaJIT")
+    });
+    writeFileSync(luaJitPath, "", { mode: 0o700 });
+    await expect(setup.verifyPob2Installation(paths)).resolves.toMatchObject({ status: "ok" });
+  } finally {
+    workspace.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

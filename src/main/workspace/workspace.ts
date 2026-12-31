@@ -67,6 +67,7 @@ export interface OpenPlannerWorkspaceOptions {
 }
 
 export interface PlannerWorkspace extends PlannerApi {
+  refreshSetupLeagues(): Promise<string[]>;
   readSetup(): { settings: StoredSetup | null; leagues: string[] };
   writeSetup(profileId: string, league: string, settings: StoredSetup): WorkspaceState;
   close(): void;
@@ -752,6 +753,13 @@ export function openPlannerWorkspace(options: OpenPlannerWorkspaceOptions): Plan
   };
 
   return {
+    refreshSetupLeagues() {
+      const catalog = readCatalog();
+      return catalog && isFresh(catalog.fetchedAt, TRADE_CATALOG_TTL_MS) && catalog.leagues.length
+        ? Promise.resolve(catalog.leagues)
+        : tradeClient.syncLeagues();
+    },
+
     readSetup() {
       const stored = getAppState("setup_settings");
       return {
