@@ -1,9 +1,8 @@
-import { constants, readFileSync } from "node:fs";
-import { access, stat } from "node:fs/promises";
-import path from "node:path";
+import { readFileSync } from "node:fs";
 import { parseEnv } from "node:util";
 import type { TradeRateLimiter } from "../../core/trade/rate-limiter";
 import type { CredentialKind, Pob2Installation, SetupApi, SetupCheckResult } from "../../shared/setup-api";
+import { verifyPob2Installation } from "../pob2/installation";
 import type { PlannerWorkspace } from "../workspace";
 import { createConnectionChecks, validDiscordWebhook, validPoeSession } from "./connections";
 import { createCredentialStore, type EncryptedCredentials, type EncryptionAdapter } from "./credentials";
@@ -23,38 +22,6 @@ export function readDeveloperOverrides(envFile: string, isPackaged: boolean) {
   } catch {
     return {};
   }
-}
-
-async function isFile(file: string, mode: number): Promise<boolean> {
-  try {
-    if (!(await stat(file)).isFile()) return false;
-    await access(file, mode);
-    return true;
-  } catch {
-    return false;
-  }
-}
-
-async function verifyPob2Installation(input: Pob2Installation): Promise<SetupCheckResult> {
-  if (!path.isAbsolute(input.pob2Directory) || !path.isAbsolute(input.luaJitPath)) {
-    return { status: "invalid", message: "Enter absolute paths to the PoB2 folder and LuaJIT executable." };
-  }
-
-  const wrapperPaths = [
-    path.join(input.pob2Directory, "HeadlessWrapper.lua"),
-    path.join(input.pob2Directory, "src", "HeadlessWrapper.lua")
-  ];
-  const wrappers = await Promise.all(wrapperPaths.map((file) => isFile(file, constants.R_OK)));
-  if (!wrappers.some(Boolean)) {
-    return { status: "invalid", message: "Could not read HeadlessWrapper.lua in the PoB2 folder or its src folder." };
-  }
-  if (
-    !/^luajit(?:[-.]\d[\w.-]*)?(?:\.exe)?$/i.test(path.basename(input.luaJitPath)) ||
-    !(await isFile(input.luaJitPath, constants.X_OK))
-  ) {
-    return { status: "invalid", message: "Could not find an executable LuaJIT file at that path." };
-  }
-  return { status: "ok", message: "PoB2 wrapper and executable LuaJIT file found." };
 }
 
 export function createSetupService(

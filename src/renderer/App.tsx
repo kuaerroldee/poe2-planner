@@ -1,3 +1,4 @@
+import type { Pob2VerifierApi } from "../shared/pob2-verifier-api";
 import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from "react";
 import type { MilestoneBundleDefinition, MilestoneBundleStatus, UpgradeQueueItem } from "../core/pob";
 import type { SlotFilterConfig } from "../core/trade";
@@ -29,6 +30,7 @@ export interface AppProps {
   api: PlannerApi;
   setupApi?: SetupApi;
   liveAlertsApi?: LiveAlertsApi;
+  pob2VerifierApi?: Pob2VerifierApi;
   now?: () => Date;
 }
 
@@ -36,7 +38,7 @@ type ActiveView = "plan" | "trade" | "character" | "guide";
 
 const AGE_REFRESH_INTERVAL_MS = 30_000;
 
-export function App({ api, setupApi, liveAlertsApi, now = () => new Date() }: AppProps) {
+export function App({ api, setupApi, liveAlertsApi, pob2VerifierApi, now = () => new Date() }: AppProps) {
   const [state, setState] = useState<WorkspaceState | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
@@ -654,6 +656,11 @@ export function App({ api, setupApi, liveAlertsApi, now = () => new Date() }: Ap
   void tick;
   const currentTime = now();
   const loading = state === null && !loadError;
+  const onVerifyFinalists = pob2VerifierApi && state
+    ? (snapshotId: string, upgradeKey: string) =>
+      pob2VerifierApi.verifyFinalists({ profileId: state.activeProfileId, snapshotId, upgradeKey })
+    : undefined;
+
   const activeProfile = state?.profiles.find((p) => p.id === state.activeProfileId) ?? null;
   const snapshot = state?.activeSnapshot ?? null;
   const targetBuild = state?.activeTargetBuild ?? null;
@@ -861,6 +868,7 @@ export function App({ api, setupApi, liveAlertsApi, now = () => new Date() }: Ap
           </section>
         ) : view === "trade" ? (
           <TradeEditorView
+            onVerifyFinalists={onVerifyFinalists}
             upgradePlan={upgradePlan}
             snapshot={snapshot}
             livePausedKeys={liveAlerts?.pausedKeys}
@@ -986,6 +994,7 @@ export function App({ api, setupApi, liveAlertsApi, now = () => new Date() }: Ap
       </main>
 
       <ListingDrawer
+        onVerifyFinalists={onVerifyFinalists}
         open={(drawerMode === "bundle" && drawerBundle !== null) || drawerItem !== null}
         mode={drawerMode}
         item={drawerItem}
@@ -1039,6 +1048,7 @@ export function App({ api, setupApi, liveAlertsApi, now = () => new Date() }: Ap
         <SetupWizard
           key={activeProfile.id}
           api={setupApi}
+          onChoosePob2Installation={pob2VerifierApi?.chooseInstallation}
           initial={setupState}
           profileId={activeProfile.id}
           initialLeague={activeProfile.league}

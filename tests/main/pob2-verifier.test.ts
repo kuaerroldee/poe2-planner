@@ -1,0 +1,59 @@
+import { tmpdir } from "node:os";
+import { expect, it, vi } from "vitest";
+import { runPob2Process } from "../../src/main/pob2/process";
+import { createFinalistVerifier } from "../../src/main/pob2/verifier";
+
+const runtime = { executable: process.execPath, cwd: tmpdir(), luaPath: "", fingerprint: "fixture" };
+const input = { xml: "<PathOfBuilding2/>", upgradeKey: "gear:Ring 2", items: ["Rarity: RARE\nRóse Ring", "invalid"] };
+
+it("uses byte-framed input and maps exact child output plus an unsupported item", async () => {
+  const script = `
+    const data = require("node:fs").readFileSync(0);
+    const expected = Buffer.from("POE2PLANNER/1\\n18\\n<PathOfBuilding2/>11\\ngear:Ring 22\\n23\\nRarity: RARE\\nRóse Ring7\\ninvalid");
+    if (!data.equals(expected)) process.exit(2);
+    console.log("PoB2 startup diagnostic");
+    console.log("POE2PLANNER/1 1 120 -15 3 0 -1 0 4 0 0 5");
+    console.log("POE2PLANNER/1 2 skip");
+    console.log("POE2PLANNER/1 done");
+  `.replace("18\\n<Path", "18\\n<Path");
+  await expect(runPob2Process(runtime, input, { script })).resolves.toEqual([
+    { dps: 120, ehp: -15, fire: 3, cold: 0, lightning: -1, chaos: 0, str: 4, dex: 0, int: 0, spirit: 5 },
+    null
+  ]);
+});
+
+it("returns typed errors for timeout, a crash, and incomplete protocol output", async () => {
+  await expect(runPob2Process(runtime, input, { script: "setInterval(() => {}, 1000)", timeoutMs: 100 })).rejects.toMatchObject({ kind: "timeout" });
+  await expect(runPob2Process(runtime, input, { script: "process.exit(7)" })).rejects.toMatchObject({ kind: "failed" });
+  await expect(runPob2Process(runtime, input, { script: 'console.log("POE2PLANNER/1 done")' })).rejects.toMatchObject({ kind: "failed" });
+});
+
+it("reuses successful deltas only for an identical Snapshot, item, slot and runtime", async () => {
+  const run = vi.fn<typeof runPob2Process>(async (_runtime, request) => request.items.map(() => ({
+    dps: 120, ehp: -15, fire: 3, cold: 0, lightning: -1, chaos: 0, str: 4, dex: 0, int: 0, spirit: 5
+  })));
+  let xml = "<PathOfBuilding2/>";
+  let item = "first";
+  let fingerprint = "one";
+  let current = true;
+  const verifier = createFinalistVerifier({
+    readInput: () => ({ xml, offers: [{ offerId: "offer-1", itemText: item }] }),
+    resolveRuntime: async () => ({ ...runtime, fingerprint }),
+    isCurrent: () => current,
+    run
+  });
+  const request = { profileId: "profile", snapshotId: "old", upgradeKey: "gear:Ring 1" };
+  await expect(verifier.verify(request)).resolves.toMatchObject({ status: "ok", listings: [{ deltas: { dps: 120 } }] });
+  await verifier.verify(request);
+  expect(run).toHaveBeenCalledTimes(1);
+  await verifier.verify({ ...request, upgradeKey: "gear:Ring 2" });
+  xml = "<PathOfBuilding2><Build/></PathOfBuilding2>";
+  await verifier.verify({ ...request, snapshotId: "new" });
+  item = "second";
+  await verifier.verify({ ...request, snapshotId: "new" });
+  fingerprint = "two";
+  await verifier.verify({ ...request, snapshotId: "new" });
+  expect(run).toHaveBeenCalledTimes(5);
+  current = false;
+  await expect(verifier.verify(request)).resolves.toMatchObject({ status: "stale" });
+});

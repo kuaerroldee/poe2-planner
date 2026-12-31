@@ -1,3 +1,4 @@
+import type { Pob2Installation } from "../shared/setup-api";
 import { useEffect, useId, useRef, useState, type RefObject } from "react";
 import { MAX_TITLE_LENGTH } from "../shared/constants";
 import type { WorkspaceState } from "../shared/planner-api";
@@ -111,6 +112,7 @@ function CredentialField({
 
 interface SetupWizardProps {
   api: SetupApi;
+  onChoosePob2Installation?: () => Promise<Pob2Installation | null>;
   initial: SetupState;
   profileId: string;
   initialLeague: string;
@@ -118,7 +120,7 @@ interface SetupWizardProps {
   onSaved: (state: WorkspaceState) => void;
 }
 
-export function SetupWizard({ api, initial, profileId, initialLeague, onClose, onSaved }: SetupWizardProps) {
+export function SetupWizard({ api, onChoosePob2Installation, initial, profileId, initialLeague, onClose, onSaved }: SetupWizardProps) {
   const titleId = useId();
   const leagueId = useId();
   const [step, setStep] = useState(0);
@@ -140,6 +142,23 @@ export function SetupWizard({ api, initial, profileId, initialLeague, onClose, o
   useEffect(() => {
     stepHeading.current?.focus();
   }, [step]);
+
+  async function chooseInstallation() {
+    if (!onChoosePob2Installation) return;
+    setVerifying(true);
+    try {
+      const selected = await onChoosePob2Installation();
+      if (selected) {
+        setPob2Directory(selected.pob2Directory);
+        setLuaJitPath(selected.luaJitPath);
+        setVerification({ status: "ok", message: "PoB2 and LuaJIT selected. Finish Setup to use them for verification." });
+      }
+    } catch {
+      setVerification({ status: "invalid", message: "Choose a PoB2 source folder with HeadlessWrapper.lua and an executable LuaJIT file." });
+    } finally {
+      setVerifying(false);
+    }
+  }
 
   async function verify() {
     setVerifying(true);
@@ -233,14 +252,19 @@ export function SetupWizard({ api, initial, profileId, initialLeague, onClose, o
           <p>Import your character in PoB2 using its Path of Exile sign-in, then export a Snapshot. Planning and on-demand Trade2 searches need no credentials in this app.</p>
           <details className="setup-guide">
             <summary>Local PoB2 and LuaJIT (optional)</summary>
+            {onChoosePob2Installation ? (
+              <button type="button" className="quiet" disabled={verifying} onClick={() => void chooseInstallation()}>
+                Choose PoB2 and LuaJIT
+              </button>
+            ) : null}
             <div className="field">
               <label htmlFor={`${titleId}-pob`}>PoB2 folder</label>
-              <input className="input" id={`${titleId}-pob`} value={pob2Directory} maxLength={MAX_INSTALLATION_PATH_LENGTH} disabled={verifying}
+              <input className="input" id={`${titleId}-pob`} value={pob2Directory} maxLength={MAX_INSTALLATION_PATH_LENGTH} disabled={verifying} readOnly={Boolean(onChoosePob2Installation)}
                 onChange={(event) => { setPob2Directory(event.currentTarget.value); setVerification(null); }} />
             </div>
             <div className="field">
               <label htmlFor={`${titleId}-lua`}>LuaJIT executable path</label>
-              <input className="input" id={`${titleId}-lua`} value={luaJitPath} maxLength={MAX_INSTALLATION_PATH_LENGTH} disabled={verifying}
+              <input className="input" id={`${titleId}-lua`} value={luaJitPath} maxLength={MAX_INSTALLATION_PATH_LENGTH} disabled={verifying} readOnly={Boolean(onChoosePob2Installation)}
                 onChange={(event) => { setLuaJitPath(event.currentTarget.value); setVerification(null); }} />
             </div>
             <button type="button" className="quiet" disabled={verifying || !pob2Directory.trim() || !luaJitPath.trim()}

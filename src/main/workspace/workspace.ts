@@ -41,6 +41,9 @@ import {
   SLOT_SEARCH_TTL_MS,
   TRADE_CATALOG_TTL_MS
 } from "../../shared/constants";
+import type { Pob2Installation } from "../../shared/setup-api";
+import type { VerifyFinalistsInput } from "../../shared/pob2-verifier-api";
+import type { FinalistSource } from "../pob2/verifier";
 import type { StoredSetup } from "../setup/service";
 import type {
   CreateProfileInput,
@@ -72,6 +75,10 @@ export interface OpenPlannerWorkspaceOptions {
 }
 
 export interface PlannerWorkspace extends PlannerApi {
+  readChosenPob2Installation(): Pob2Installation | null;
+  choosePob2Installation(paths: Pob2Installation): void;
+  isCurrentVerification(input: VerifyFinalistsInput): boolean;
+  readFinalistSource(input: VerifyFinalistsInput): FinalistSource | null;
   getLiveWatchPlan(): { targets: SlotWatch[]; settings: LiveAlertSettings };
   recordLiveOffers(watch: SlotWatch, offers: TradeListingOffer[]): LiveAlert[];
   readLiveAlerts(): Omit<LiveAlertsState, "session" | "activeCount">;
@@ -876,7 +883,36 @@ export function openPlannerWorkspace(options: OpenPlannerWorkspaceOptions): Plan
     return readWorkspaceState();
   }
 
+  function isCurrentVerification(input: VerifyFinalistsInput): boolean {
+    const profiles = listProfilesInternal();
+    return readActiveProfileId(profiles) === input.profileId &&
+      readLatestSnapshotRow(input.profileId)?.id === input.snapshotId;
+  }
+
   return {
+    readChosenPob2Installation() {
+      const stored = getAppState("native_pob2_installation");
+      return stored ? JSON.parse(stored) as Pob2Installation : null;
+    },
+
+    choosePob2Installation(paths) {
+      setAppState("native_pob2_installation", JSON.stringify(paths));
+    },
+
+    isCurrentVerification,
+
+    readFinalistSource(input) {
+      if (!isCurrentVerification(input)) return null;
+      const snapshot = db.prepare("SELECT raw_xml FROM snapshots WHERE id = ? AND profile_id = ?")
+        .get(input.snapshotId, input.profileId) as { raw_xml: string } | undefined;
+      const results = readProfilePlanState(input.profileId).evaluatedResults[input.upgradeKey];
+      if (!snapshot || !results?.rankedOffers.length) return null;
+      return {
+        xml: snapshot.raw_xml,
+        offers: results.rankedOffers.map((offer) => ({ offerId: offer.id, itemText: offer.pob2Text ?? null }))
+      };
+    },
+
     getLiveWatchPlan() {
       const scope = currentLiveScope();
       const settings = readLiveSettings();

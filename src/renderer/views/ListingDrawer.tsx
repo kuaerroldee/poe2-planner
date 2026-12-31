@@ -1,3 +1,5 @@
+import type { Pob2Deltas, VerifyFinalistsResult } from "../../shared/pob2-verifier-api";
+import { CopyPob2ItemButton, VerifiedListingChanges, formatVerifiedChange, type VerifyListingSlot } from "./Pob2ListingControls";
 import { useEffect, useId, useRef, useState } from "react";
 // Direct module imports avoid pulling node:zlib from src/core/pob/codec.ts into Vite's browser bundle.
 import { buildOfferRawText } from "../../core/pob/overlay";
@@ -33,6 +35,7 @@ export interface ListingDrawerProps {
   onEditFilters: (upgradeKey: string) => void;
   onOpenMemberListings: (upgradeKey: string) => void;
   onMarkBought: (upgradeKey: string, offerId: string) => void;
+  onVerifyFinalists?: VerifyListingSlot;
   onCompleteStep: (upgradeKey: string) => void;
   onApplyBundle: (bundleId: string) => void;
 }
@@ -85,13 +88,15 @@ export function ListingOfferCard({
   filter,
   selectionName,
   selected,
-  onSelect
+  onSelect,
+  verified
 }: {
   offer: TradeListingOffer;
   filter: SlotFilterConfig | null;
   selectionName?: string;
   selected?: boolean;
   onSelect?: (offerId: string) => void;
+  verified?: Pob2Deltas;
 }) {
   const [copied, setCopied] = useState(false);
   const [liveImgFailed, setLiveImgFailed] = useState(false);
@@ -165,6 +170,11 @@ export function ListingOfferCard({
             ? ` · ${offer.openSockets} open socket${offer.openSockets === 1 ? "" : "s"}`
             : ""}
         </small>
+        {verified ? (
+          <span className="socket-badge">
+            Verified by PoB2 · {formatVerifiedChange(verified.dps, " DPS")} · {formatVerifiedChange(verified.ehp, " EHP")}
+          </span>
+        ) : null}
         {offer.runeCredit && offer.runeCredit.creditedDeficits.length > 0 ? (
           <span className="socket-badge">
             Socket credit:{" "}
@@ -206,6 +216,7 @@ export function ListingOfferCard({
           Open on Trade2 <Icon name="external" />
         </a>
       ) : null}
+      <CopyPob2ItemButton offer={offer} />
       {offer.whisper ? (
         <button type="button" className="btn btn-sm" onClick={() => void handleCopyWhisper()}>
           <Icon name={copied ? "check" : "copy"} />
@@ -252,6 +263,7 @@ export function OfferSelectionPanel({
   isBundleMember,
   busy,
   onMarkBought,
+  onVerifyFinalists,
   showDisclaimer = false
 }: {
   offers: TradeListingOffer[];
@@ -264,15 +276,51 @@ export function OfferSelectionPanel({
   isBundleMember: boolean;
   busy: boolean;
   onMarkBought: (upgradeKey: string, offerId: string) => void;
+  onVerifyFinalists?: VerifyListingSlot;
   showDisclaimer?: boolean;
 }) {
+  const context = JSON.stringify([snapshot?.id, upgradeKey]);
+  const [running, setRunning] = useState(false);
+  const [verification, setVerification] = useState<{ context: string; result: VerifyFinalistsResult } | null>(null);
+  const result = verification?.context === context ? verification.result : null;
+
+  async function verify() {
+    if (!snapshot || !onVerifyFinalists || running) return;
+    setRunning(true);
+    try {
+      setVerification({ context, result: await onVerifyFinalists(snapshot.id, upgradeKey) });
+    } catch {
+      setVerification({ context, result: { status: "failed", message: "PoB2 could not evaluate these listings." } });
+    } finally {
+      setRunning(false);
+    }
+  }
+
+  const deltasFor = (offer: TradeListingOffer | null) =>
+    offer && result?.status === "ok"
+      ? result.listings.find((listing) => listing.offerId === offer.id && listing.itemText === offer.pob2Text)?.deltas
+      : undefined;
+
   const activeOffer = offers.find((o) => o.id === selectedOfferId) ?? offers[0] ?? null;
+  const activeDeltas = deltasFor(activeOffer);
   const previewLines = activeOffer
     ? buildOfferPreviewLines(activeOffer, upgradeKey, snapshot)
     : [];
 
   return (
     <>
+      {onVerifyFinalists && snapshot && offers.length ? (
+        <div className="pob2-verification">
+          <button type="button" className="quiet" onClick={() => void verify()} disabled={running}>
+            {running ? "Verifying finalists…" : "Verify finalists"}
+          </button>
+          {result?.status === "ok" && result.skipped ? (
+            <p role="status" className="muted">{result.skipped} {result.skipped === 1 ? "listing needs" : "listings need"} an estimate or manual check in PoB2. Refresh listings if item data is missing.</p>
+          ) : result && result.status !== "ok" ? (
+            <p role="status" className="muted">{result.message} You can still compare estimates and copy items into PoB2.</p>
+          ) : null}
+        </div>
+      ) : null}
       {offers.map((offer) => (
         <ListingOfferCard
           key={offer.id}
@@ -281,20 +329,26 @@ export function OfferSelectionPanel({
           selectionName={selectionName}
           selected={activeOffer?.id === offer.id}
           onSelect={onSelectOffer}
+          verified={deltasFor(offer)}
         />
       ))}
       {activeOffer ? (
         <>
           <h3>
-            With {activeOffer.name} <span className="muted">(local estimate)</span>
+            With {activeOffer.name} <span className="muted">({activeDeltas ? "PoB2 verification" : "local estimate"})</span>
           </h3>
           {isBundleMember ? (
             <p className="muted">
-              These gains apply when you equip the full set. Marking bought adds it to your
-              collected pieces without changing stats yet.
+              {activeDeltas ? "PoB2 compared this item swap with the imported Snapshot. " : ""}
+              Marking bought collects this piece for the Milestone Bundle. Apply the set together to equip it.
             </p>
           ) : null}
-          {previewLines.length > 0 ? (
+          {activeDeltas ? (
+            <>
+              <p className="muted">Compared with the imported Snapshot.</p>
+              <VerifiedListingChanges deltas={activeDeltas} />
+            </>
+          ) : previewLines.length > 0 ? (
             <dl className="fields">
               {previewLines.map((line) => (
                 <div key={line.label}>
@@ -343,6 +397,7 @@ export function ListingDrawer({
   onEditFilters,
   onOpenMemberListings,
   onMarkBought,
+  onVerifyFinalists,
   onCompleteStep,
   onApplyBundle
 }: ListingDrawerProps) {
@@ -546,6 +601,7 @@ export function ListingDrawer({
                   isBundleMember={Boolean(item.bundleId)}
                   busy={busy}
                   onMarkBought={onMarkBought}
+                  onVerifyFinalists={onVerifyFinalists}
                   showDisclaimer
                 />
               )}

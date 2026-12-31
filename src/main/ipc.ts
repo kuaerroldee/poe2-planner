@@ -1,3 +1,4 @@
+import { POB2_VERIFIER_CHANNELS, type Pob2VerifierApi } from "../shared/pob2-verifier-api";
 import type { IpcMain, IpcMainInvokeEvent } from "electron";
 import {
   MAX_DISCORD_WEBHOOK_LENGTH,
@@ -473,4 +474,25 @@ export function registerLiveAlertsIpcHandlers(
   handle(LIVE_ALERTS_CHANNELS.dismiss, (id) => api.dismissLiveAlert(assertNonEmptyString(id, "Alert ID")));
   handle(LIVE_ALERTS_CHANNELS.bought, (id) => api.markLiveAlertBought(assertNonEmptyString(id, "Alert ID")));
   handle(LIVE_ALERTS_CHANNELS.resume, (key) => api.resumeLiveWatch(assertNonEmptyString(key, "Upgrade key")));
+}
+
+
+export function registerPob2VerifierIpcHandlers(
+  ipcMain: Pick<IpcMain, "handle">,
+  api: Pob2VerifierApi,
+  isPlannerDocument: (event: IpcMainInvokeEvent) => boolean
+): void {
+  ipcMain.handle(POB2_VERIFIER_CHANNELS.chooseInstallation, (event) => {
+    if (!isPlannerDocument(event)) throw new Error("PoB2 setup is available from the planner window.");
+    return api.chooseInstallation();
+  });
+  ipcMain.handle(POB2_VERIFIER_CHANNELS.verifyFinalists, (event, value: unknown) => {
+    if (!isPlannerDocument(event)) throw new Error("PoB2 verification is available from the planner window.");
+    const input = assertObject(value, "PoB2 verification input");
+    return api.verifyFinalists({
+      profileId: assertNonEmptyString(input.profileId, "Profile ID"),
+      snapshotId: assertNonEmptyString(input.snapshotId, "Snapshot ID"),
+      upgradeKey: assertNonEmptyString(input.upgradeKey, "Upgrade key")
+    });
+  });
 }

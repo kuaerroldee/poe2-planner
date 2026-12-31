@@ -1,3 +1,4 @@
+import { formatTradeItemForPob2 } from "./pob2-item-text";
 import { isSafePoeCdnUrl } from "../../shared/constants";
 import { extractStatContribution } from "../pob/diff/stats";
 import { TradeRateLimiter } from "./rate-limiter";
@@ -216,6 +217,7 @@ function parseRawOffer(
     iconUrl,
     mods,
     modLines,
+    pob2Text: formatTradeItemForPob2(item) ?? undefined,
     dpsDelta: null,
     ehpDelta: null,
     whisper,

@@ -10,6 +10,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Trade2Client, TradeListingOffer } from "../../src/core/trade";
 import { openPlannerWorkspace, type PlannerWorkspace } from "../../src/main/workspace";
 import { App } from "../../src/renderer/App";
+import { OfferSelectionPanel } from "../../src/renderer/views/ListingDrawer";
 import {
   createAltProfilePob2Xml,
   createDiffSnapshotPob2Xml,
@@ -1383,4 +1384,42 @@ it("keeps an alert for a manually completed slot but withdraws Mark Bought", asy
   expect(await drawer.findByRole("link", { name: "Open on Trade2" })).toBeVisible();
   expect(drawer.getByText(/not waiting for an upgrade/)).toBeVisible();
   expect(drawer.queryByRole("button", { name: "Mark Bought" })).not.toBeInTheDocument();
+});
+
+it("shows verified finalist deltas and copies PoB2 text independently of verification availability", async () => {
+  const user = userEvent.setup();
+  const { ws } = createTestWorkspace(() => new Date());
+  const { activeProfileId } = await ws.getWorkspaceState();
+  const imported = await ws.importSnapshot(activeProfileId, createDiffSnapshotPob2Xml());
+  if (!imported.ok) throw new Error(imported.error.message);
+  const { client } = createMockTradeClient(() => new Date());
+  const offers = (await client.searchSlot("Standard", { query: {} }, null)).offers.slice(0, 1);
+  const itemText = "Rarity: RARE\nViper Band\nRuby Ring\nImplicits: 1\n+15% to Fire Resistance";
+  offers[0]!.pob2Text = itemText;
+  const verify = vi.fn(async () => ({
+    status: "ok" as const, skipped: 0,
+    listings: [{
+      offerId: offers[0]!.id, itemText,
+      deltas: { dps: 1234, ehp: 5, fire: 6, cold: 0, lightning: 0, chaos: 0, str: 2, dex: 0, int: 0, spirit: -3 }
+    }]
+  }));
+  const writeText = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue();
+  try {
+    const panel = (key: string, snapshot = imported.snapshot) => <OfferSelectionPanel
+      offers={offers} snapshot={snapshot} filter={null} upgradeKey={key} selectionName="verify-test"
+      selectedOfferId={offers[0]!.id} onSelectOffer={vi.fn()} isBundleMember={false} busy={false}
+      onMarkBought={vi.fn()} onVerifyFinalists={verify}
+    />;
+    const rendered = render(panel("gear:Ring 2"));
+    await user.click(screen.getByRole("button", { name: "Copy Item for PoB2" }));
+    expect(writeText).toHaveBeenCalledWith(itemText);
+    await user.click(screen.getByRole("button", { name: "Verify finalists" }));
+    expect(await screen.findByText(/^Verified by PoB2/)).toBeVisible();
+    expect(screen.getByText("+1,234 DPS")).toBeVisible();
+    expect(verify).toHaveBeenCalledWith(imported.snapshot.id, "gear:Ring 2");
+    rendered.rerender(panel("gear:Ring 1"));
+    expect(screen.queryByText(/^Verified by PoB2/)).not.toBeInTheDocument();
+  } finally {
+    writeText.mockRestore();
+  }
 });

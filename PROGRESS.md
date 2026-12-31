@@ -6,11 +6,11 @@ POE2Planner is a local-first desktop planner for Path of Exile 2. It aims to hel
 
 ## Current status
 
-**Issue #3 merged in PR #17.** Issue #6 is implemented on `feat/6-live-search-alerts`. Route its PR creation through `/no-mistakes` with `--closes 6` after implementation and review.
+**Issue #6 merged in [PR #18](https://github.com/kuaerroldee/poe2-planner/pull/18) at `c1ffab6`.** Issue #7 is next on `feat/7-headless-pob2-verifier`, pending agreement on interfaces and test seams. Route its PR creation through `/no-mistakes` with `--closes 7` after implementation and review.
 
 **[PR #16](https://github.com/kuaerroldee/poe2-planner/pull/16) merged into `main` at `06e0b40`, closing Issue #5.** **[PR #15](https://github.com/kuaerroldee/poe2-planner/pull/15) merged at `570b919`, closing Issue #4.** **[PR #13](https://github.com/kuaerroldee/poe2-planner/pull/13) merged at `bdad083` and [PR #14](https://github.com/kuaerroldee/poe2-planner/pull/14) aligned Issues #4/#5 and `AGENTS.md` at `f49bbfd`.**
 
-**The Electron app** now implements PoB2 Snapshot/Target Build import, Milestone Bundles, `poe.ninja` economy pricing, Trade2 catalog/search/fetch with shared rate limiting, the redesigned **Upgrade plan**, listing drawer, **Trade** editor, **Character** view, **Guide** view, and optimistic local equip (**Mark Bought**, `Ctrl+C` **Paste Item**, collect-then-apply **Milestone Bundles**, **Undo last** / **Revert**, and **Sync PoB2** reconciliation), the **Setup Wizard**, and, on the #6 branch, Live Search alerts with optional Discord delivery, backed by SQLite `v5`. Issues #1–#5 are closed. Open issues remaining: #6–#9.
+**The Electron app** now implements PoB2 Snapshot and Target Build import, Milestone Bundles, `poe.ninja` economy pricing, rate-limited Trade2 search, the redesigned workspace, optimistic local equip and Snapshot reconciliation, the Setup Wizard, and Live Search with optional Discord delivery, backed by SQLite `v5`. Issues #1–#6 are closed. Open issues remaining: #7–#9.
 
 The [product scope](docs/poe2-build-planner-design.md) and [original prototype](docs/poe2-build-planner-visual.html) remain intact. The [redesign plan](docs/poe2-build-planner-redesign.md), [product principles](PRODUCT.md), [visual guide](DESIGN.md) and [asset sources](docs/redesign/README.md) describe the approved redesign.
 
@@ -18,7 +18,7 @@ The [product scope](docs/poe2-build-planner-design.md) and [original prototype](
 
 ## Where to resume
 
-**Recommended next step — finish the `/no-mistakes` run for `feat/6-live-search-alerts` and review its PR** for [#6, Live Search and Discord](https://github.com/kuaerroldee/poe2-planner/issues/6).
+**Next step.** Complete Standards and Spec review and final verification for [Issue #7](https://github.com/kuaerroldee/poe2-planner/issues/7).
 
 1. **Aligned #4 and #5 with the redesign.** Issues [#4](https://github.com/kuaerroldee/poe2-planner/issues/4) (closed via PR #15) and [#5](https://github.com/kuaerroldee/poe2-planner/issues/5) (closed via PR #16) match [PR #13](https://github.com/kuaerroldee/poe2-planner/pull/13). [AGENTS.md](AGENTS.md) points implementation and review sessions to [the redesign plan](docs/poe2-build-planner-redesign.md) and [interactive prototype](docs/poe2-build-planner-redesign.html).
 2. **Keep upgrade order and listing order separate.** Start with `buildUpgradePlan` in [plan.ts](src/core/pob/diff/plan.ts) and [UpgradePlanView.tsx](src/renderer/views/UpgradePlanView.tsx). Preserve requirement fixes and milestone locks when adding damage and effective HP gains per unit of currency. Within a slot, apply hard requirements before ranking offers. Use the cheapest eligible offer for plan and alert prices. Omit unavailable prices and flag unknown requirements.
@@ -26,10 +26,9 @@ The [product scope](docs/poe2-build-planner-design.md) and [original prototype](
 
 | Remaining issue | Open blockers |
 | --- | --- |
-| [#6, Live Search, alerts and Discord](https://github.com/kuaerroldee/poe2-planner/issues/6) | none |
 | [#7, optional headless PoB2 verification and copy fallback](https://github.com/kuaerroldee/poe2-planner/issues/7) | none |
 | [#8, secret-free Guide Preset export and import](https://github.com/kuaerroldee/poe2-planner/issues/8) | none |
-| [#9, packaging, system tray and friend installation](https://github.com/kuaerroldee/poe2-planner/issues/9) | #6, #7, #8 |
+| [#9, packaging, system tray and friend installation](https://github.com/kuaerroldee/poe2-planner/issues/9) | #7, #8 |
 
 ## Redesign decisions and fixes · PR #13
 
@@ -145,6 +144,10 @@ Implemented on `feat/6-live-search-alerts` from `main` at `7587c54`, after appro
 - The bell opens a right-hand Live Alerts drawer with unread count, watch limit, optional chime, and purchase and dismissal actions. An expired session also shows an app-level notice that opens the Setup Wizard. The cheapest alert for each slot appears first, with other matches available underneath. Discord embeds include normalized price, trade method, estimated equipment stat changes, and the Trade2 link.
 - Standards and Spec review led to respecting WebSocket retry headers and Discord 429 delays, exposing estimated stat changes, accepting Exalted listings without economy rates, and improving drawer focus and purchase feedback. Watches follow the active profile. A superseding Snapshot pauses repaired slots while unaffected watches reconcile normally.
 - `npm run typecheck`, `npm test` (14 suites, 126 tests), and `npm run build` passed. An isolated Electron smoke test at 960 × 620 covered drawer launch, setup guidance when credentials are unavailable, changing the cap, and focus restoration. Authenticated WebSocket and Discord delivery behavior was verified with mocked transports.
+
+### Issue #7 · Headless PoB2 finalist verification
+
+Implemented on `feat/7-headless-pob2-verifier` from `c1ffab6` after approval of the subprocess, state and listing seams. The explicit Verify finalists action checks up to 12 ranked listings against the imported Snapshot. Setup uses native pickers for the trusted PoB2 source folder and LuaJIT executable. The main process runs a bounded Lua bridge and caches successful results for the current app session by Snapshot, slot, item text and runtime. Trade and the listing drawer show verified deltas separately from estimates. Each listing also offers Copy Item for PoB2. Typechecking and focused tests passed before review.
 
 ## App decisions to preserve
 
