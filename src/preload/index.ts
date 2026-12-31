@@ -1,3 +1,4 @@
+import { POB2_VERIFIER_CHANNELS, type Pob2VerifierApi } from "../shared/pob2-verifier-api";
 import { LIVE_ALERTS_CHANNELS, type LiveAlertsApi, type LiveAlertsUpdate } from "../shared/live-alerts-api";
 import type { IpcRendererEvent } from "electron";
 import { SETUP_CHANNELS, type SetupApi } from "../shared/setup-api";
@@ -77,3 +78,10 @@ const liveAlertsApi: LiveAlertsApi = {
   resumeLiveWatch: (key) => ipcRenderer.invoke(LIVE_ALERTS_CHANNELS.resume, key)
 };
 contextBridge.exposeInMainWorld("liveAlertsApi", liveAlertsApi);
+
+
+const pob2VerifierApi: Pob2VerifierApi = {
+  chooseInstallation: () => ipcRenderer.invoke(POB2_VERIFIER_CHANNELS.chooseInstallation),
+  verifyFinalists: (input) => ipcRenderer.invoke(POB2_VERIFIER_CHANNELS.verifyFinalists, input)
+};
+contextBridge.exposeInMainWorld("pob2VerifierApi", pob2VerifierApi);

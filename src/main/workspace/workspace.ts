@@ -41,6 +41,10 @@ import {
   SLOT_SEARCH_TTL_MS,
   TRADE_CATALOG_TTL_MS
 } from "../../shared/constants";
+import type { Pob2Installation } from "../../shared/setup-api";
+import type { VerifyFinalistsInput } from "../../shared/pob2-verifier-api";
+import type { FinalistSource } from "../pob2/verifier";
+import { canonicalInstallation } from "../pob2/installation";
 import type { StoredSetup } from "../setup/service";
 import type {
   CreateProfileInput,
@@ -72,6 +76,12 @@ export interface OpenPlannerWorkspaceOptions {
 }
 
 export interface PlannerWorkspace extends PlannerApi {
+  readChosenPob2Installation(): Pob2Installation | null;
+  choosePob2Installation(paths: Pob2Installation): void;
+  adoptSavedPob2Installation(): Promise<void>;
+  isCurrentVerification(input: VerifyFinalistsInput): boolean;
+  verificationRevision(): number;
+  readFinalistSource(input: VerifyFinalistsInput): FinalistSource | null;
   getLiveWatchPlan(): { targets: SlotWatch[]; settings: LiveAlertSettings };
   recordLiveOffers(watch: SlotWatch, offers: TradeListingOffer[]): LiveAlert[];
   readLiveAlerts(): Omit<LiveAlertsState, "session" | "activeCount">;
@@ -284,7 +294,9 @@ export function openPlannerWorkspace(options: OpenPlannerWorkspaceOptions): Plan
     return row?.value ?? null;
   };
 
+  let verificationRevision = 0;
   const setAppState = (key: string, value: string): void => {
+    if (key === ACTIVE_PROFILE_KEY && getAppState(key) !== value) verificationRevision++;
     db.prepare(
       `INSERT INTO app_state (key, value) VALUES (?, ?)
        ON CONFLICT(key) DO UPDATE SET value = excluded.value`
@@ -876,7 +888,52 @@ export function openPlannerWorkspace(options: OpenPlannerWorkspaceOptions): Plan
     return readWorkspaceState();
   }
 
+  let pendingPob2Installation: Pob2Installation | null = null;
+
+  function isCurrentVerification(input: VerifyFinalistsInput): boolean {
+    const profiles = listProfilesInternal();
+    return readActiveProfileId(profiles) === input.profileId &&
+      readLatestSnapshotRow(input.profileId)?.id === input.snapshotId;
+  }
+
   return {
+    readChosenPob2Installation() {
+      const stored = getAppState("native_pob2_installation");
+      return stored ? JSON.parse(stored) as Pob2Installation : null;
+    },
+
+    choosePob2Installation(paths) {
+      pendingPob2Installation = paths;
+    },
+
+    async adoptSavedPob2Installation() {
+      if (getAppState("native_pob2_installation") !== null) return;
+      const stored = getAppState("setup_settings");
+      const settings = stored === null ? null : JSON.parse(stored) as StoredSetup;
+      const paths = settings && await canonicalInstallation(settings).catch(() => null);
+      if (getAppState("native_pob2_installation") !== null || getAppState("setup_settings") !== stored) return;
+      if (!paths && settings?.pob2Directory && settings.luaJitPath) return;
+      runInTransaction(db, () => {
+        if (paths) setAppState("setup_settings", JSON.stringify({ ...settings, ...paths }));
+        setAppState("native_pob2_installation", JSON.stringify(paths));
+      });
+    },
+
+    isCurrentVerification,
+    verificationRevision: () => verificationRevision,
+
+    readFinalistSource(input) {
+      if (!isCurrentVerification(input)) return null;
+      const snapshot = db.prepare("SELECT raw_xml FROM snapshots WHERE id = ? AND profile_id = ?")
+        .get(input.snapshotId, input.profileId) as { raw_xml: string } | undefined;
+      const results = readProfilePlanState(input.profileId).evaluatedResults[input.upgradeKey];
+      if (!snapshot || !results?.rankedOffers.length) return null;
+      return {
+        xml: snapshot.raw_xml,
+        offers: results.rankedOffers.map((offer) => ({ offerId: offer.id, itemText: offer.pob2Text ?? null }))
+      };
+    },
+
     getLiveWatchPlan() {
       const scope = currentLiveScope();
       const settings = readLiveSettings();
@@ -974,8 +1031,19 @@ export function openPlannerWorkspace(options: OpenPlannerWorkspaceOptions): Plan
             .run(league, clock().toISOString(), profileId);
           db.prepare("DELETE FROM slot_trade_results_cache WHERE profile_id = ?").run(profileId);
         }
+        const previous = getAppState("setup_settings");
+        const previousSettings = previous === null ? null : JSON.parse(previous) as StoredSetup;
+        if (getAppState("native_pob2_installation") === null &&
+            (previousSettings?.pob2Directory !== settings.pob2Directory || previousSettings?.luaJitPath !== settings.luaJitPath)) {
+          setAppState("native_pob2_installation", "null");
+        }
         setAppState("setup_settings", JSON.stringify(settings));
+        if (pendingPob2Installation?.pob2Directory === settings.pob2Directory &&
+            pendingPob2Installation.luaJitPath === settings.luaJitPath) {
+          setAppState("native_pob2_installation", JSON.stringify(pendingPob2Installation));
+        }
       });
+      pendingPob2Installation = null;
       return readWorkspaceState();
     },
 
@@ -1045,6 +1113,7 @@ export function openPlannerWorkspace(options: OpenPlannerWorkspaceOptions): Plan
         setAppState(ACTIVE_PROFILE_KEY, profileId);
       });
 
+      verificationRevision++;
       const state = readWorkspaceState();
       const snapshot = buildSnapshotSummary(id, profileId, importedAt, parsedWithoutRaw);
       return { ok: true, state, snapshot };

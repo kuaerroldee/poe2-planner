@@ -1,3 +1,4 @@
+import { CopyPob2ItemButton } from "./Pob2ListingControls";
 import { useId, useRef, useState } from "react";
 import { MAX_WATCH_CAP } from "../../core/watcher/watcher";
 import type { LiveAlert, LiveAlertsApi, LiveAlertsState } from "../../shared/live-alerts-api";
@@ -89,6 +90,7 @@ export function LiveAlertsDrawer({
           <a className="quiet" href={offer.tradeUrl} target="_blank" rel="noreferrer">
             <Icon name="external" /> Open on Trade2
           </a>
+          <CopyPob2ItemButton offer={offer} />
           {offer.whisper ? <button className="quiet" type="button" disabled={busy}
             onClick={() => void run(async () => navigator.clipboard.writeText(offer.whisper), "Whisper copied.")}>
             Copy Whisper

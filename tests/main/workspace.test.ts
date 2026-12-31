@@ -1,9 +1,11 @@
-import { existsSync, mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Trade2Client } from "../../src/core/trade";
+import { resolvePob2Runtime, resolveWorkspacePob2Runtime } from "../../src/main/pob2/installation";
+import { createFinalistVerifier } from "../../src/main/pob2/verifier";
 import { openPlannerWorkspace, resolveUserDataDir } from "../../src/main/workspace";
 import { WORKSPACE_SCHEMA_SQL } from "../../src/main/workspace/schema";
 import {
@@ -1463,4 +1465,120 @@ it("applies a weapon's Physical DPS minimum locally instead of in the Live Searc
   } finally {
     ws.close();
   }
+});
+
+it("keeps the approved PoB2 installation until Setup saves the newly picked paths", async () => {
+  const ws = openPlannerWorkspace({ userDataDir: createTempUserDataDir() });
+  try {
+    const profileId = (await ws.getWorkspaceState()).activeProfileId;
+    const initial = { pob2Directory: "/first/pob2", luaJitPath: "/first/luajit" };
+    const other = { pob2Directory: "/second/pob2", luaJitPath: "/second/luajit" };
+    ws.writeSetup(profileId, "Standard", { ...initial, credentials: {} });
+    expect(ws.readChosenPob2Installation()).toBeNull();
+    ws.choosePob2Installation(initial);
+    ws.writeSetup(profileId, "Standard", { ...initial, credentials: {} });
+    ws.choosePob2Installation(other);
+    expect(ws.readChosenPob2Installation()).toEqual(initial);
+    ws.writeSetup(profileId, "Standard", { ...other, credentials: {} });
+    expect(ws.readChosenPob2Installation()).toEqual(other);
+  } finally {
+    ws.close();
+  }
+});
+
+it("approves PoB2 paths saved before native selection once, after validating them", async () => {
+  const folder = createTempUserDataDir();
+  writeFileSync(path.join(folder, "HeadlessWrapper.lua"), "");
+  writeFileSync(path.join(folder, "luajit"), "", { mode: 0o755 });
+  const saved = { pob2Directory: folder + path.sep, luaJitPath: path.join(folder, "luajit") };
+  const canonical = { pob2Directory: realpathSync(folder), luaJitPath: realpathSync(saved.luaJitPath) };
+
+  const userDataDir = createTempUserDataDir();
+  const ws = openPlannerWorkspace({ userDataDir });
+  try {
+    const profileId = (await ws.getWorkspaceState()).activeProfileId;
+    ws.writeSetup(profileId, "Standard", { ...saved, credentials: {} });
+    const legacy = new DatabaseSync(path.join(userDataDir, "poe2planner.sqlite"));
+    legacy.prepare("DELETE FROM app_state WHERE key = ?").run("native_pob2_installation");
+    legacy.close();
+    await ws.adoptSavedPob2Installation();
+    expect(ws.readChosenPob2Installation()).toEqual(canonical);
+    await expect(resolvePob2Runtime(ws.readSetup().settings, ws.readChosenPob2Installation()))
+      .resolves.toMatchObject({ executable: canonical.luaJitPath });
+  } finally {
+    ws.close();
+  }
+
+  const fresh = openPlannerWorkspace({ userDataDir: createTempUserDataDir() });
+  try {
+    const profileId = (await fresh.getWorkspaceState()).activeProfileId;
+    await fresh.adoptSavedPob2Installation();
+    fresh.writeSetup(profileId, "Standard", { ...saved, credentials: {} });
+    await fresh.adoptSavedPob2Installation();
+    expect(fresh.readChosenPob2Installation()).toBeNull();
+  } finally {
+    fresh.close();
+  }
+});
+
+it("invalidates an in-flight verification when profiles switch away and back", async () => {
+  const ws = openPlannerWorkspace({ userDataDir: createTempUserDataDir() });
+  try {
+    const first = (await ws.getWorkspaceState()).activeProfileId;
+    const imported = await ws.importSnapshot(first, createSamplePob2Xml());
+    if (!imported.ok) throw new Error(imported.error.message);
+    const second = (await ws.createProfile({ name: "Other", league: "Standard" })).activeProfileId;
+    await ws.selectProfile(first);
+    const { createFinalistVerifier } = await import("../../src/main/pob2/verifier");
+    let finish!: () => void;
+    let started!: () => void;
+    const running = new Promise<void>((resolve) => { started = resolve; });
+    const verifier = createFinalistVerifier({
+      readInput: () => ({ xml: "snapshot", offers: [{ offerId: "one", itemText: "ring" }] }),
+      isCurrent: ws.isCurrentVerification,
+      verificationRevision: ws.verificationRevision,
+      resolveRuntime: async () => ({ executable: "test", cwd: ".", luaPath: "", fingerprint: "test" }),
+      run: async () => {
+        started();
+        await new Promise<void>((resolve) => { finish = resolve; });
+        return [{ dps: 1, ehp: 0, fire: 0, cold: 0, lightning: 0, chaos: 0, str: 0, dex: 0, int: 0, spirit: 0 }];
+      }
+    });
+    const result = verifier.verify({ profileId: first, snapshotId: imported.snapshot.id, upgradeKey: "gear:Ring 1" });
+    await running;
+    await ws.selectProfile(second);
+    await ws.selectProfile(first);
+    finish();
+    await expect(result).resolves.toMatchObject({ status: "stale" });
+  } finally {
+    ws.close();
+  }
+});
+
+it("retries unavailable legacy paths but does not adopt newly typed paths", async () => {
+  const folder = createTempUserDataDir();
+  const dir = createTempUserDataDir();
+  const ws = openPlannerWorkspace({ userDataDir: dir });
+  try {
+    const profile = (await ws.getWorkspaceState()).activeProfileId;
+    const saved = { pob2Directory: folder, luaJitPath: path.join(folder, "luajit"), credentials: {} };
+    ws.writeSetup(profile, "Standard", saved);
+    const legacy = new DatabaseSync(path.join(dir, "poe2planner.sqlite"));
+    legacy.prepare("DELETE FROM app_state WHERE key = ?").run("native_pob2_installation");
+    legacy.close();
+    await ws.adoptSavedPob2Installation();
+    const verifier = createFinalistVerifier({
+      readInput: () => ({ xml: "snapshot", offers: [{ offerId: "offer", itemText: "ring" }] }),
+      isCurrent: () => true,
+      verificationRevision: () => 0,
+      resolveRuntime: () => resolveWorkspacePob2Runtime(ws),
+      run: async () => [{ dps: 1, ehp: 0, fire: 0, cold: 0, lightning: 0, chaos: 0, str: 0, dex: 0, int: 0, spirit: 0 }]
+    });
+    const input = { profileId: profile, snapshotId: "snapshot", upgradeKey: "gear:Ring 1" };
+    await expect(verifier.verify(input)).resolves.toMatchObject({ status: "unavailable" });
+    writeFileSync(path.join(folder, "HeadlessWrapper.lua"), "");
+    writeFileSync(saved.luaJitPath, "", { mode: 0o755 });
+    await expect(verifier.verify(input)).resolves.toMatchObject({ status: "ok", listings: [{ offerId: "offer", deltas: { dps: 1 } }] });
+    expect(ws.readChosenPob2Installation()).toEqual({ pob2Directory: realpathSync(folder), luaJitPath: realpathSync(saved.luaJitPath) });
+  } finally { ws.close(); }
 });

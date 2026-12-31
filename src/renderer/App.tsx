@@ -1,3 +1,4 @@
+import type { Pob2VerifierApi } from "../shared/pob2-verifier-api";
 import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from "react";
 import type { MilestoneBundleDefinition, MilestoneBundleStatus, UpgradeQueueItem } from "../core/pob";
 import type { SlotFilterConfig } from "../core/trade";
@@ -29,6 +30,7 @@ export interface AppProps {
   api: PlannerApi;
   setupApi?: SetupApi;
   liveAlertsApi?: LiveAlertsApi;
+  pob2VerifierApi?: Pob2VerifierApi;
   now?: () => Date;
 }
 
@@ -36,12 +38,13 @@ type ActiveView = "plan" | "trade" | "character" | "guide";
 
 const AGE_REFRESH_INTERVAL_MS = 30_000;
 
-export function App({ api, setupApi, liveAlertsApi, now = () => new Date() }: AppProps) {
+export function App({ api, setupApi, liveAlertsApi, pob2VerifierApi, now = () => new Date() }: AppProps) {
   const [state, setState] = useState<WorkspaceState | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [setupState, setSetupState] = useState<SetupState | null>(null);
   const [setupOpen, setSetupOpen] = useState(false);
+  const [verificationRevision, setVerificationRevision] = useState(0);
   const [liveAlertsOpen, setLiveAlertsOpen] = useState(false);
   const [liveAlertsState, setLiveAlertsState] = useState<LiveAlertsState | null>(null);
   const liveAlerts = liveAlertsState?.profileId === state?.activeProfileId ? liveAlertsState : null;
@@ -654,6 +657,11 @@ export function App({ api, setupApi, liveAlertsApi, now = () => new Date() }: Ap
   void tick;
   const currentTime = now();
   const loading = state === null && !loadError;
+  const onVerifyFinalists = pob2VerifierApi && state
+    ? (snapshotId: string, upgradeKey: string) =>
+      pob2VerifierApi.verifyFinalists({ profileId: state.activeProfileId, snapshotId, upgradeKey })
+    : undefined;
+
   const activeProfile = state?.profiles.find((p) => p.id === state.activeProfileId) ?? null;
   const snapshot = state?.activeSnapshot ?? null;
   const targetBuild = state?.activeTargetBuild ?? null;
@@ -861,6 +869,8 @@ export function App({ api, setupApi, liveAlertsApi, now = () => new Date() }: Ap
           </section>
         ) : view === "trade" ? (
           <TradeEditorView
+            onVerifyFinalists={onVerifyFinalists}
+            verificationRevision={verificationRevision}
             upgradePlan={upgradePlan}
             snapshot={snapshot}
             livePausedKeys={liveAlerts?.pausedKeys}
@@ -986,6 +996,8 @@ export function App({ api, setupApi, liveAlertsApi, now = () => new Date() }: Ap
       </main>
 
       <ListingDrawer
+        onVerifyFinalists={onVerifyFinalists}
+        verificationRevision={verificationRevision}
         open={(drawerMode === "bundle" && drawerBundle !== null) || drawerItem !== null}
         mode={drawerMode}
         item={drawerItem}
@@ -1039,11 +1051,15 @@ export function App({ api, setupApi, liveAlertsApi, now = () => new Date() }: Ap
         <SetupWizard
           key={activeProfile.id}
           api={setupApi}
+          onChoosePob2Installation={pob2VerifierApi?.chooseInstallation}
           initial={setupState}
           profileId={activeProfile.id}
           initialLeague={activeProfile.league}
           onClose={closeSetup}
-          onSaved={(nextState) => {
+          onSaved={(nextState, installation) => {
+            if (installation.pob2Directory !== setupState.pob2Directory || installation.luaJitPath !== setupState.luaJitPath) {
+              setVerificationRevision((previous) => previous + 1);
+            }
             closeSetup();
             if (nextState.profiles.find((profile) => profile.id === activeProfile.id)?.league === activeProfile.league) {
               applyNonFilterState(nextState, filterSeqRef.current);

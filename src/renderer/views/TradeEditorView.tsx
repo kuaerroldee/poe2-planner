@@ -1,3 +1,4 @@
+import type { VerifyListingSlot } from "./Pob2ListingControls";
 import { useEffect, useRef, useState } from "react";
 import type { LocalOverlaySummary, UpgradePlan } from "../../core/pob";
 import {
@@ -44,6 +45,8 @@ export interface TradeEditorViewProps {
   onResetFilter: (upgradeKey: string, defaultFilter: SlotFilterConfig) => void;
   onSearchSlot: (upgradeKey: string, force: boolean) => void;
   onMarkBought: (upgradeKey: string, offerId: string) => void;
+  onVerifyFinalists?: VerifyListingSlot;
+  verificationRevision?: number;
   onBackToPlan: () => void;
 }
 
@@ -64,6 +67,8 @@ export function TradeEditorView({
   onResetFilter,
   onSearchSlot,
   onMarkBought,
+  onVerifyFinalists,
+  verificationRevision,
   onBackToPlan
 }: TradeEditorViewProps) {
   const [draggingIndex, setDraggingIndex] = useState<number | null>(null);
@@ -803,6 +808,8 @@ export function TradeEditorView({
               isBundleMember={Boolean(activeItem.bundleId)}
               busy={busy}
               onMarkBought={onMarkBought}
+              onVerifyFinalists={onVerifyFinalists}
+              verificationRevision={verificationRevision}
             />
           )}
         </section>

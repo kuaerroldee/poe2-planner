@@ -67,6 +67,7 @@ export interface TradeListingOffer {
   iconUrl: string | null;
   mods: Partial<Record<TradeStatKey, number>>;
   modLines: string[];
+  pob2Text?: string;
   dpsDelta: number | null;
   ehpDelta: number | null;
   whisper: string;
