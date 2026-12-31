@@ -135,9 +135,7 @@ export function SetupWizard({ api, initial, profileId, initialLeague, onClose, o
   const [removeDiscord, setRemoveDiscord] = useState(false);
   const stepHeading = useRef<HTMLHeadingElement>(null);
   const leagueOptions = initial.leagues.length > 0 ? [...new Set(initial.leagues)] : ["Standard"];
-  const leagueAvailable = initial.leagues.length === 0 ||
-    initial.leagues.some((name) => name === league.trim());
-  const canAdvance = Boolean(league.trim()) && leagueAvailable;
+  const canAdvance = Boolean(league.trim());
 
   useEffect(() => {
     stepHeading.current?.focus();
@@ -159,12 +157,12 @@ export function SetupWizard({ api, initial, profileId, initialLeague, onClose, o
     setSaving(true);
     setSaveError(null);
     const poe = removePoe ? null : poeSession.current?.value.trim() || undefined;
-    const discord = removeDiscord ? null : discordWebhook.current?.value.trim() || undefined;
+    const discord = removeDiscord ? null : skipDiscord ? undefined : discordWebhook.current?.value.trim() || undefined;
     try {
       const state = await api.saveSetup({
         profileId, league, pob2Directory, luaJitPath,
         ...(poe !== undefined ? { poeSession: poe } : {}),
-        ...(!skipDiscord && discord !== undefined ? { discordWebhook: discord } : {})
+        ...(discord !== undefined ? { discordWebhook: discord } : {})
       });
       stepHeading.current?.closest("dialog")?.close();
       onSaved(state);
@@ -187,7 +185,6 @@ export function SetupWizard({ api, initial, profileId, initialLeague, onClose, o
         {step === 1 ? (
           <button type="button" className="quiet" onClick={() => {
             if (poeSession.current) poeSession.current.value = "";
-            setRemovePoe(false);
             setStep(2);
           }}>Skip for now</button>
         ) : null}
@@ -205,9 +202,6 @@ export function SetupWizard({ api, initial, profileId, initialLeague, onClose, o
         ))}
       </ol>
       <h3 className="setup-heading" ref={stepHeading} tabIndex={-1}>{STEPS[step]}</h3>
-      {!leagueAvailable && league.trim() ? (
-        <p className="notice" role="status">Choose a league from the current Trade2 list{step > 0 ? " on the first step" : ""}.</p>
-      ) : null}
       {saveError && <p className="error-banner" role="alert">{saveError}</p>}
       <fieldset className="setup-fields" disabled={saving}>
         <section hidden={step !== 0}>
