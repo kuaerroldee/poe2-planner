@@ -4,7 +4,7 @@
 
 **Lead with the next safe upgrade, why it matters, and what it costs.** In the sample, replacing Ring 2 starts at **28 ex**. The cheapest match brings fire resistance from 64% to the 75% cap and Strength from 112 to 128, above the required 114. A player can decide whether to shop before opening a listing.
 
-Open the HTML file locally with the adjacent `redesign/` folder in place. It runs offline using one sample character and illustrative prices, gains and alerts. **Reset** restores the initial plan. This is the approved UI and product spec for upcoming implementation work. The current app and original prototype remain unchanged until those issues land.
+Open the HTML file locally with the adjacent `redesign/` folder in place. It runs offline using one sample character and illustrative prices, gains and alerts. **Reset** restores the initial plan. The desktop app now implements these views and Trade2/`poe.ninja` search filters (see [PROGRESS.md](../PROGRESS.md) for current delivery status); the original prototype remains intact for comparison.
 
 Use the [in-game and trade icons](redesign/README.md) throughout the plan. Match gear by base type, so Viper Band shows the Ruby Ring and Dusk Loop shows the Prismatic Ring. For a live listing, prefer its supplied icon to preserve unique and alternate artwork. If the icon is unknown, keep the item name visible and omit the image.
 
