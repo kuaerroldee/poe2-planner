@@ -167,6 +167,9 @@ export function applyOverlayItemToSnapshot(
 
   if (isGear) {
     const slot = upgradeKey.slice(upgradeKey.indexOf(":") + 1);
+    if (!slot.trim()) {
+      return;
+    }
     const idx = snapshot.items.findIndex((item) => item.slot === slot);
     if (idx >= 0) {
       oldRawText = snapshot.items[idx]!.rawText;
@@ -213,6 +216,8 @@ export function applyOverlayItemToSnapshot(
         rawText: payload.rawText
       });
     }
+  } else {
+    return;
   }
 
   const oldStats = extractOverlayItemStats(oldRawText);
@@ -291,6 +296,7 @@ export function applyLocalOverlay(
     if (change.kind === "equip-standalone") {
       if (change.upgradeKey && change.payload) {
         applyOverlayItemToSnapshot(projectedSnapshot, change.upgradeKey, change.payload);
+        delete collectedByKey[change.upgradeKey];
         completedKeys.add(change.upgradeKey);
         equippedKeys.add(change.upgradeKey);
       }
@@ -325,9 +331,9 @@ export function applyLocalOverlay(
 
       for (const [key, piece] of Object.entries(collectedByKey)) {
         if (piece.bundleId !== change.bundleId) continue;
+        delete collectedByKey[key];
         if (memberKeySet && !memberKeySet.has(key)) continue;
         applyOverlayItemToSnapshot(projectedSnapshot, key, piece);
-        delete collectedByKey[key];
         completedKeys.add(key);
         equippedKeys.add(key);
       }
@@ -346,6 +352,7 @@ export function applyLocalOverlay(
     }
 
     if (change.kind === "complete-step" && change.upgradeKey) {
+      delete collectedByKey[change.upgradeKey];
       completedKeys.add(change.upgradeKey);
       equippedKeys.add(change.upgradeKey);
       if (change.upgradeKey === "passives:tree" && targetBuild) {

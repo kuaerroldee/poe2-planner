@@ -1306,13 +1306,32 @@ export function openPlannerWorkspace(options: OpenPlannerWorkspaceOptions): Plan
       const mode: "equip-standalone" | "collect-bundle-piece" = activeBundle
         ? "collect-bundle-piece"
         : "equip-standalone";
+      const bundleId = activeBundle?.id ?? null;
+
+      const lastForTarget = [...planState.localOverlay.changes]
+        .reverse()
+        .find(
+          (c) =>
+            c.kind === mode &&
+            c.upgradeKey === upgradeKey &&
+            c.bundleId === bundleId
+        );
+      if (lastForTarget?.payload?.rawText === parsed.item.rawText) {
+        return {
+          ok: true,
+          state: readWorkspaceState(),
+          mode,
+          upgradeKey,
+          bundleId
+        };
+      }
 
       appendLocalOverlayChange({
         profileId,
         snapshotId: latestRow.id,
         kind: mode,
         upgradeKey,
-        bundleId: activeBundle?.id ?? null,
+        bundleId,
         label: activeBundle ? `${parsed.item.name} collected` : `${parsed.item.name} equipped`,
         payload: {
           name: parsed.item.name,
@@ -1330,7 +1349,7 @@ export function openPlannerWorkspace(options: OpenPlannerWorkspaceOptions): Plan
         state,
         mode,
         upgradeKey,
-        bundleId: activeBundle?.id ?? null
+        bundleId
       };
     },
 
@@ -1380,6 +1399,9 @@ export function openPlannerWorkspace(options: OpenPlannerWorkspaceOptions): Plan
       const bundle = planState.upgradePlan?.milestoneBundles.find((b) => b.id === bundleId);
       if (!bundle) {
         throw new Error(`Unknown Milestone Bundle: ${bundleId}`);
+      }
+      if (bundle.status === "complete") {
+        return readWorkspaceState();
       }
       if (!bundle.canApplyTogether) {
         throw new Error(

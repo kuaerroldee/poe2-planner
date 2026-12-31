@@ -20,7 +20,7 @@ import {
 } from "../../shared/constants";
 import type { SnapshotSummary } from "../../shared/planner-api";
 import { Icon } from "../icons";
-import { formatUpgradeSlotLabel } from "../ui-helpers";
+import { findActiveCollectedPiece, formatUpgradeSlotLabel } from "../ui-helpers";
 import { OfferSelectionPanel } from "./ListingDrawer";
 
 export interface TradeEditorViewProps {
@@ -81,7 +81,11 @@ export function TradeEditorView({
     setSelectedOfferId("");
   }, [activeKey]);
 
-  const collectedSelected = selectedKey ? localOverlay?.collectedByKey[selectedKey] : undefined;
+  const collectedSelected = findActiveCollectedPiece(
+    localOverlay?.collectedByKey,
+    upgradePlan,
+    selectedKey
+  );
   const equippedSelected = Boolean(
     selectedKey && localOverlay?.equippedKeys.includes(selectedKey)
   );

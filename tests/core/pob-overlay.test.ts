@@ -450,19 +450,80 @@ describe("applyLocalOverlay", () => {
     );
 
     expect(result.projectedSnapshot.vitals.spirit.total).toBe(130);
+    expect(result.collectedByKey["gear:Body Armour"]).toBeUndefined();
     expect(result.completedKeys.has("gear:Body Armour")).toBe(false);
     expect(result.summary.equippedKeys).not.toContain("gear:Body Armour");
     expect(result.completedKeys.has("jewel:26725")).toBe(true);
     expect(result.summary.equippedKeys).toContain("jewel:26725");
   });
 
-  it("ignores malformed jewel upgrade keys without inserting nodeId 0 or mutating vitals", () => {
+  it("clears a stale collectedByKey entry when equip-standalone equips the slot", () => {
     const snapshot = parseBuild(
       createDiffSnapshotPob2Xml({ spirit: 130, fireResist: 64, chaosResist: 50, str: 112, reqStr: 114 })
     );
+    const result = applyLocalOverlay(
+      snapshot,
+      [
+        {
+          id: "c1",
+          seq: 1,
+          kind: "collect-bundle-piece",
+          upgradeKey: "gear:Body Armour",
+          bundleId: "old-bundle",
+          label: "Mirage Shroud collected",
+          payload: {
+            name: "Mirage Shroud",
+            baseType: "Sleek Jacket",
+            rarity: "Rare",
+            rawText: "Rarity: RARE\nMirage Shroud\nSleek Jacket\nSpirit: 52\nImplicits: 0\n+52 to Spirit",
+            costEx: 245,
+            source: "trade-listing"
+          },
+          createdAt: "2026-12-31T00:00:00.000Z"
+        },
+        {
+          id: "c2",
+          seq: 2,
+          kind: "equip-standalone",
+          upgradeKey: "gear:Body Armour",
+          bundleId: null,
+          label: "Solo Jacket equipped",
+          payload: {
+            name: "Solo Jacket",
+            baseType: "Sleek Jacket",
+            rarity: "Rare",
+            rawText: "Rarity: RARE\nSolo Jacket\nSleek Jacket\nSpirit: 20\nImplicits: 0\n+20 to Spirit",
+            costEx: 40,
+            source: "trade-listing"
+          },
+          createdAt: "2026-12-31T00:00:01.000Z"
+        }
+      ],
+      null,
+      []
+    );
+
+    expect(result.collectedByKey["gear:Body Armour"]).toBeUndefined();
+    expect(result.projectedSnapshot.vitals.spirit.total).toBe(150);
+    expect(result.completedKeys.has("gear:Body Armour")).toBe(true);
+  });
+
+  it("ignores malformed jewel, empty-slot gear/flask, and unknown upgrade keys without mutating items, jewels, or vitals", () => {
+    const snapshot = parseBuild(
+      createDiffSnapshotPob2Xml({ spirit: 130, fireResist: 64, chaosResist: 50, str: 112, reqStr: 114 })
+    );
+    const initialItems = snapshot.items.length;
     const initialJewels = snapshot.jewels.length;
     const initialFire = snapshot.vitals.resistances.fire;
 
+    const payload = {
+      name: "Bad Item",
+      baseType: "Emerald",
+      rarity: "Rare",
+      rawText: "Rarity: RARE\nBad Item\nEmerald\nImplicits: 0\n+20% to Fire Resistance",
+      costEx: 10,
+      source: "pasted-item" as const
+    };
     const result = applyLocalOverlay(
       snapshot,
       [
@@ -473,21 +534,45 @@ describe("applyLocalOverlay", () => {
           upgradeKey: "jewel:",
           bundleId: null,
           label: "Bad jewel",
-          payload: {
-            name: "Bad Jewel",
-            baseType: "Emerald",
-            rarity: "Rare",
-            rawText: "Rarity: RARE\nBad Jewel\nEmerald\nImplicits: 0\n+20% to Fire Resistance",
-            costEx: 10,
-            source: "pasted-item"
-          },
+          payload,
           createdAt: "2026-12-31T00:00:00.000Z"
+        },
+        {
+          id: "c2",
+          seq: 2,
+          kind: "equip-standalone",
+          upgradeKey: "gear:",
+          bundleId: null,
+          label: "Empty gear",
+          payload,
+          createdAt: "2026-12-31T00:00:01.000Z"
+        },
+        {
+          id: "c3",
+          seq: 3,
+          kind: "equip-standalone",
+          upgradeKey: "flask-charm:   ",
+          bundleId: null,
+          label: "Blank flask",
+          payload,
+          createdAt: "2026-12-31T00:00:02.000Z"
+        },
+        {
+          id: "c4",
+          seq: 4,
+          kind: "equip-standalone",
+          upgradeKey: "unknown:foo",
+          bundleId: null,
+          label: "Unknown prefix",
+          payload,
+          createdAt: "2026-12-31T00:00:03.000Z"
         }
       ],
       null,
       []
     );
 
+    expect(result.projectedSnapshot.items).toHaveLength(initialItems);
     expect(result.projectedSnapshot.jewels).toHaveLength(initialJewels);
     expect(result.projectedSnapshot.jewels.some((j) => j.nodeId === 0)).toBe(false);
     expect(result.projectedSnapshot.vitals.resistances.fire).toBe(initialFire);

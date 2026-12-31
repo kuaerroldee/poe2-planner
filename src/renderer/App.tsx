@@ -14,6 +14,7 @@ import { BrandMark, Icon } from "./icons";
 import { MilestoneBundleModal } from "./MilestoneBundleModal";
 import { ModalDialog } from "./ModalDialog";
 import { SyncModal, type SyncModalTab } from "./SyncModal";
+import { findActiveCollectedPiece } from "./ui-helpers";
 import { CharacterView } from "./views/CharacterView";
 import { GuideView } from "./views/GuideView";
 import { ListingDrawer } from "./views/ListingDrawer";
@@ -504,7 +505,11 @@ export function App({ api, now = () => new Date() }: AppProps) {
       (profileId) => api.markListingBought(profileId, { upgradeKey, offerId }),
       "Failed to record purchase.",
       (nextState) => {
-        const collectedPiece = nextState.localOverlay.collectedByKey[upgradeKey];
+        const collectedPiece = findActiveCollectedPiece(
+          nextState.localOverlay.collectedByKey,
+          nextState.upgradePlan,
+          upgradeKey
+        );
         if (collectedPiece) {
           setDrawerMode("bundle");
           setDrawerBundleId(collectedPiece.bundleId);

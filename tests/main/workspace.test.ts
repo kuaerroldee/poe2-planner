@@ -1230,13 +1230,39 @@ describe("openPlannerWorkspace", () => {
       memberKeys: ["gear:Amulet"]
     });
     const dexBundleId = dexBundleState.milestoneBundles[0]!.id;
-    await ws.pasteItem(profileId, {
-      rawText: "Item Class: Amulets\nRarity: Rare\nPlain Bead\nJade Amulet\n--------\nItem Level: 80\n--------\n+50 to maximum Life",
+    const amuletRaw =
+      "Item Class: Amulets\nRarity: Rare\nPlain Bead\nJade Amulet\n--------\nItem Level: 80\n--------\n+50 to maximum Life";
+    const firstPaste = await ws.pasteItem(profileId, {
+      rawText: amuletRaw,
       targetUpgradeKey: "gear:Amulet"
     });
+    const dupPaste = await ws.pasteItem(profileId, {
+      rawText: amuletRaw,
+      targetUpgradeKey: "gear:Amulet"
+    });
+    expect(firstPaste.ok).toBe(true);
+    expect(dupPaste.ok).toBe(true);
+    if (firstPaste.ok && dupPaste.ok) {
+      expect(firstPaste.state.localOverlay.changeCount).toBe(5);
+      expect(dupPaste.state.localOverlay.changeCount).toBe(5);
+    }
     await expect(ws.applyMilestoneBundle(profileId, dexBundleId)).rejects.toThrow(
       /still locked: Dex 170\/185/
     );
+
+    const readyBundleState = await ws.saveMilestoneBundle(profileId, {
+      id: dexBundleId,
+      name: "Amulet swap",
+      notes: "",
+      prerequisites: {},
+      memberKeys: ["gear:Amulet"]
+    });
+    expect(readyBundleState.upgradePlan?.milestoneBundles[0]?.canApplyTogether).toBe(true);
+    const appliedOnce = await ws.applyMilestoneBundle(profileId, dexBundleId);
+    const appliedTwice = await ws.applyMilestoneBundle(profileId, dexBundleId);
+    expect(appliedOnce.localOverlay.changeCount).toBe(6);
+    expect(appliedTwice.localOverlay.changeCount).toBe(6);
+    expect(appliedOnce.localOverlay.collectedByKey["gear:Body Armour"]).toBeUndefined();
     ws.close();
   });
 });
