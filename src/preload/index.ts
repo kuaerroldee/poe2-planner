@@ -3,6 +3,8 @@ import type { SlotFilterConfig } from "../core/trade";
 import { IPC_CHANNELS } from "../shared/ipc-channels";
 import type {
   CreateProfileInput,
+  MarkListingBoughtInput,
+  PasteItemInput,
   PlannerApi,
   SaveMilestoneBundleInput,
   SaveTargetBuildInput
@@ -29,7 +31,19 @@ const plannerApi: PlannerApi = {
   saveSlotFilter: (profileId: string, filter: SlotFilterConfig) =>
     ipcRenderer.invoke(IPC_CHANNELS.saveSlotFilter, profileId, filter),
   resetSlotFilter: (profileId: string, upgradeKey: string) =>
-    ipcRenderer.invoke(IPC_CHANNELS.resetSlotFilter, profileId, upgradeKey)
+    ipcRenderer.invoke(IPC_CHANNELS.resetSlotFilter, profileId, upgradeKey),
+  markListingBought: (profileId: string, input: MarkListingBoughtInput) =>
+    ipcRenderer.invoke(IPC_CHANNELS.markListingBought, profileId, input),
+  pasteItem: (profileId: string, input: PasteItemInput) =>
+    ipcRenderer.invoke(IPC_CHANNELS.pasteItem, profileId, input),
+  completeUpgradeStep: (profileId: string, upgradeKey: string) =>
+    ipcRenderer.invoke(IPC_CHANNELS.completeUpgradeStep, profileId, upgradeKey),
+  applyMilestoneBundle: (profileId: string, bundleId: string) =>
+    ipcRenderer.invoke(IPC_CHANNELS.applyMilestoneBundle, profileId, bundleId),
+  undoLastLocalChange: (profileId: string) =>
+    ipcRenderer.invoke(IPC_CHANNELS.undoLastLocalChange, profileId),
+  revertLocalChanges: (profileId: string) =>
+    ipcRenderer.invoke(IPC_CHANNELS.revertLocalChanges, profileId)
 };
 
 contextBridge.exposeInMainWorld("plannerApi", plannerApi);

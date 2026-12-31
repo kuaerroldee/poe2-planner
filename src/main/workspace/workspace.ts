@@ -3,11 +3,18 @@ import { mkdirSync } from "node:fs";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import {
+  applyLocalOverlay,
+  buildOfferRawText,
   buildUpgradePlan,
   decodePob2Input,
+  parsePastedItem,
   type BuildStateData,
+  type LocalOverlayChange,
+  type LocalOverlayChangeKind,
+  type LocalOverlaySummary,
   type MilestoneBundleDefinition,
   type MilestoneBundlePrerequisites,
+  type OverlayItemPayload,
   type ParsedPob2Build,
   type UpgradePlan
 } from "../../core/pob";
@@ -37,6 +44,9 @@ import {
 import type {
   CreateProfileInput,
   ImportSnapshotResult,
+  MarkListingBoughtInput,
+  PasteItemInput,
+  PasteItemResult,
   PlannerApi,
   ProfileSummary,
   SaveMilestoneBundleInput,
@@ -133,6 +143,29 @@ interface SlotResultRow {
   warnings_json: string;
   fetched_at: string;
 }
+
+interface LocalOverlayRow {
+  id: string;
+  profile_id: string;
+  snapshot_id: string;
+  seq: number;
+  kind: string;
+  upgrade_key: string | null;
+  bundle_id: string | null;
+  label: string;
+  payload_json: string | null;
+  created_at: string;
+}
+
+const EMPTY_LOCAL_OVERLAY: LocalOverlaySummary = {
+  hasChanges: false,
+  changeCount: 0,
+  changes: [],
+  collectedByKey: {},
+  equippedKeys: [],
+  appliedBundleIds: [],
+  unverified: false
+};
 
 const DEFAULT_PROFILE_NAME = "Main Character";
 const ACTIVE_PROFILE_KEY = "active_profile_id";
@@ -374,6 +407,92 @@ export function openPlannerWorkspace(options: OpenPlannerWorkspaceOptions): Plan
       .all(profileId) as unknown as SlotResultRow[];
   };
 
+  const readLatestSnapshotRow = (profileId: string): SnapshotRow | undefined => {
+    return db
+      .prepare(
+        `SELECT id, profile_id, imported_at, parsed_json
+         FROM snapshots
+         WHERE profile_id = ?
+         ORDER BY imported_at DESC, rowid DESC
+         LIMIT 1`
+      )
+      .get(profileId) as SnapshotRow | undefined;
+  };
+
+  const readLocalOverlayChanges = (
+    profileId: string,
+    snapshotId: string
+  ): LocalOverlayChange[] => {
+    const rows = db
+      .prepare(
+        `SELECT id, profile_id, snapshot_id, seq, kind, upgrade_key, bundle_id, label, payload_json, created_at
+         FROM local_overlay_changes
+         WHERE profile_id = ? AND snapshot_id = ?
+         ORDER BY seq ASC`
+      )
+      .all(profileId, snapshotId) as unknown as LocalOverlayRow[];
+    const changes: LocalOverlayChange[] = [];
+    for (const row of rows) {
+      let payload: OverlayItemPayload | null = null;
+      if (row.payload_json) {
+        try {
+          payload = JSON.parse(row.payload_json) as OverlayItemPayload;
+        } catch {
+          payload = null;
+        }
+      }
+      changes.push({
+        id: row.id,
+        seq: row.seq,
+        kind: row.kind as LocalOverlayChangeKind,
+        upgradeKey: row.upgrade_key,
+        bundleId: row.bundle_id,
+        label: row.label,
+        payload,
+        createdAt: row.created_at
+      });
+    }
+    return changes;
+  };
+
+  const appendLocalOverlayChange = (params: {
+    profileId: string;
+    snapshotId: string;
+    kind: LocalOverlayChangeKind;
+    upgradeKey: string | null;
+    bundleId: string | null;
+    label: string;
+    payload: OverlayItemPayload | null;
+  }): void => {
+    const createdAt = clock().toISOString();
+    runInTransaction(db, () => {
+      const seqRow = db
+        .prepare(
+          `SELECT COALESCE(MAX(seq), 0) AS max_seq
+           FROM local_overlay_changes
+           WHERE profile_id = ? AND snapshot_id = ?`
+        )
+        .get(params.profileId, params.snapshotId) as { max_seq: number } | undefined;
+      const nextSeq = Number(seqRow?.max_seq ?? 0) + 1;
+      db.prepare(
+        `INSERT INTO local_overlay_changes (
+           id, profile_id, snapshot_id, seq, kind, upgrade_key, bundle_id, label, payload_json, created_at
+         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      ).run(
+        randomUUID(),
+        params.profileId,
+        params.snapshotId,
+        nextSeq,
+        params.kind,
+        params.upgradeKey,
+        params.bundleId,
+        params.label,
+        params.payload ? JSON.stringify(params.payload) : null,
+        createdAt
+      );
+    });
+  };
+
   const deriveEvaluatedTradeState = (
     basePlan: UpgradePlan | null,
     storedFilters: Record<string, SlotFilterConfig>,
@@ -448,23 +567,106 @@ export function openPlannerWorkspace(options: OpenPlannerWorkspaceOptions): Plan
     return { effectiveFilters, evaluatedResults, slotPricesEx };
   };
 
+  const readProfilePlanState = (profileId: string) => {
+    const profiles = listProfilesInternal();
+    const profile = profiles.find((p) => p.id === profileId);
+    const league = profile?.league ?? DEFAULT_LEAGUE;
+    const latestRow = readLatestSnapshotRow(profileId);
+    const targetRow = db
+      .prepare(
+        `SELECT profile_id, title, guide_url, guide_notes, raw_xml, parsed_json, updated_at
+         FROM target_builds
+         WHERE profile_id = ?`
+      )
+      .get(profileId) as TargetBuildRow | undefined;
+
+    const parsedSnapshot = latestRow
+      ? (JSON.parse(latestRow.parsed_json) as Omit<ParsedPob2Build, "rawXml">)
+      : null;
+    const parsedTarget = targetRow
+      ? (JSON.parse(targetRow.parsed_json) as Omit<ParsedPob2Build, "rawXml">)
+      : null;
+
+    const milestoneBundles = readMilestoneBundles(profileId);
+    const overlayChanges =
+      latestRow && parsedSnapshot ? readLocalOverlayChanges(profileId, latestRow.id) : [];
+    const overlayResult =
+      parsedSnapshot && overlayChanges.length > 0
+        ? applyLocalOverlay(parsedSnapshot, overlayChanges, parsedTarget, milestoneBundles)
+        : null;
+    const effectiveSnapshot = overlayResult ? overlayResult.projectedSnapshot : parsedSnapshot;
+    const localOverlay: LocalOverlaySummary = overlayResult
+      ? overlayResult.summary
+      : EMPTY_LOCAL_OVERLAY;
+    const overlayInput = overlayResult
+      ? {
+          completedKeys: overlayResult.completedKeys,
+          collectedByKey: overlayResult.collectedByKey,
+          appliedBundleIds: overlayResult.appliedBundleIds
+        }
+      : undefined;
+
+    const economyRates = readEconomyRates(league);
+    const storedFilters = readSlotFilters(profileId);
+    const rawSlotResults = readRawSlotResults(profileId);
+
+    const basePlan =
+      effectiveSnapshot && parsedTarget
+        ? buildUpgradePlan({
+            snapshot: effectiveSnapshot,
+            targetBuild: parsedTarget,
+            milestoneBundles,
+            overlay: overlayInput
+          })
+        : null;
+
+    const { effectiveFilters, evaluatedResults, slotPricesEx } = deriveEvaluatedTradeState(
+      basePlan,
+      storedFilters,
+      rawSlotResults,
+      economyRates
+    );
+
+    const upgradePlan =
+      effectiveSnapshot && parsedTarget
+        ? buildUpgradePlan({
+            snapshot: effectiveSnapshot,
+            targetBuild: parsedTarget,
+            milestoneBundles,
+            pricing:
+              economyRates || Object.keys(slotPricesEx).length > 0
+                ? {
+                    slotPricesEx,
+                    itemPricesInExalted: economyRates?.itemPricesInExalted
+                  }
+                : undefined,
+            overlay: overlayInput
+          })
+        : null;
+
+    return {
+      profiles,
+      league,
+      latestRow,
+      targetRow,
+      parsedTarget,
+      effectiveSnapshot,
+      milestoneBundles,
+      localOverlay,
+      completedKeys: overlayResult ? overlayResult.completedKeys : new Set<string>(),
+      economyRates,
+      effectiveFilters,
+      evaluatedResults,
+      upgradePlan
+    };
+  };
+
   let lastCatalogError: string | null = null;
 
   const readWorkspaceState = (): WorkspaceState => {
     const profiles = listProfilesInternal();
     const activeProfileId = readActiveProfileId(profiles);
-    const activeProfile = profiles.find((p) => p.id === activeProfileId);
-    const league = activeProfile?.league ?? DEFAULT_LEAGUE;
-
-    const latestRow = db
-      .prepare(
-        `SELECT id, profile_id, imported_at, parsed_json
-         FROM snapshots
-         WHERE profile_id = ?
-         ORDER BY imported_at DESC, rowid DESC
-         LIMIT 1`
-      )
-      .get(activeProfileId) as SnapshotRow | undefined;
+    const planState = readProfilePlanState(activeProfileId);
 
     const historyRows = db
       .prepare(
@@ -475,30 +677,20 @@ export function openPlannerWorkspace(options: OpenPlannerWorkspaceOptions): Plan
       )
       .all(activeProfileId) as unknown as SnapshotHistoryRow[];
 
-    const targetRow = db
-      .prepare(
-        `SELECT profile_id, title, guide_url, guide_notes, raw_xml, parsed_json, updated_at
-         FROM target_builds
-         WHERE profile_id = ?`
-      )
-      .get(activeProfileId) as TargetBuildRow | undefined;
-
-    const parsedSnapshot = latestRow
-      ? (JSON.parse(latestRow.parsed_json) as Omit<ParsedPob2Build, "rawXml">)
-      : null;
-    const parsedTarget = targetRow
-      ? (JSON.parse(targetRow.parsed_json) as Omit<ParsedPob2Build, "rawXml">)
-      : null;
-
     const activeSnapshot =
-      latestRow && parsedSnapshot
-        ? buildSnapshotSummary(latestRow.id, latestRow.profile_id, latestRow.imported_at, parsedSnapshot)
+      planState.latestRow && planState.effectiveSnapshot
+        ? buildSnapshotSummary(
+            planState.latestRow.id,
+            planState.latestRow.profile_id,
+            planState.latestRow.imported_at,
+            planState.effectiveSnapshot
+          )
         : null;
     const activeTargetBuild =
-      targetRow && parsedTarget ? buildTargetBuildSummary(targetRow, parsedTarget) : null;
+      planState.targetRow && planState.parsedTarget
+        ? buildTargetBuildSummary(planState.targetRow, planState.parsedTarget)
+        : null;
 
-    const milestoneBundles = readMilestoneBundles(activeProfileId);
-    const economyRates = readEconomyRates(league);
     const catalog = readCatalog();
     const catalogStatus: TradeCatalogStatus | null = catalog
       ? {
@@ -520,41 +712,6 @@ export function openPlannerWorkspace(options: OpenPlannerWorkspaceOptions): Plan
           }
         : null;
 
-    const storedFilters = readSlotFilters(activeProfileId);
-    const rawSlotResults = readRawSlotResults(activeProfileId);
-
-    const basePlan =
-      parsedSnapshot && parsedTarget
-        ? buildUpgradePlan({
-            snapshot: parsedSnapshot,
-            targetBuild: parsedTarget,
-            milestoneBundles
-          })
-        : null;
-
-    const { effectiveFilters, evaluatedResults, slotPricesEx } = deriveEvaluatedTradeState(
-      basePlan,
-      storedFilters,
-      rawSlotResults,
-      economyRates
-    );
-
-    const upgradePlan =
-      parsedSnapshot && parsedTarget
-        ? buildUpgradePlan({
-            snapshot: parsedSnapshot,
-            targetBuild: parsedTarget,
-            milestoneBundles,
-            pricing:
-              economyRates || Object.keys(slotPricesEx).length > 0
-                ? {
-                    slotPricesEx,
-                    itemPricesInExalted: economyRates?.itemPricesInExalted
-                  }
-                : undefined
-          })
-        : null;
-
     const snapshotHistory: SnapshotHistoryEntry[] = historyRows.map((row) => ({
       id: row.id,
       importedAt: row.imported_at,
@@ -572,12 +729,13 @@ export function openPlannerWorkspace(options: OpenPlannerWorkspaceOptions): Plan
       activeSnapshot,
       snapshotHistory,
       activeTargetBuild,
-      milestoneBundles,
-      upgradePlan,
-      economyRates,
+      milestoneBundles: planState.milestoneBundles,
+      upgradePlan: planState.upgradePlan,
+      economyRates: planState.economyRates,
       catalogStatus,
-      slotFilters: effectiveFilters,
-      slotSearchResults: evaluatedResults
+      slotFilters: planState.effectiveFilters,
+      slotSearchResults: planState.evaluatedResults,
+      localOverlay: planState.localOverlay
     };
   };
 
@@ -643,6 +801,7 @@ export function openPlannerWorkspace(options: OpenPlannerWorkspaceOptions): Plan
           decoded.data.vitals.ehp,
           parsedJson
         );
+        db.prepare("DELETE FROM local_overlay_changes WHERE profile_id = ?").run(profileId);
         db.prepare("UPDATE profiles SET updated_at = ? WHERE id = ?").run(importedAt, profileId);
         setAppState(ACTIVE_PROFILE_KEY, profileId);
       });
@@ -964,6 +1123,335 @@ export function openPlannerWorkspace(options: OpenPlannerWorkspaceOptions): Plan
         ).run(profileId, upgradeKey);
       }
 
+      return readWorkspaceState();
+    },
+
+    async markListingBought(
+      profileId: string,
+      input: MarkListingBoughtInput
+    ): Promise<WorkspaceState> {
+      assertProfileExists(profileId);
+      const latestRow = readLatestSnapshotRow(profileId);
+      if (!latestRow) {
+        throw new Error("Import a PoB2 Snapshot before recording a purchased item.");
+      }
+
+      const cachedRow = db
+        .prepare(
+          `SELECT raw_offers_json FROM slot_trade_results_cache
+           WHERE profile_id = ? AND upgrade_key = ?`
+        )
+        .get(profileId, input.upgradeKey) as { raw_offers_json: string } | undefined;
+      if (!cachedRow) {
+        throw new Error(`No cached Trade2 listings found for ${input.upgradeKey}.`);
+      }
+
+      const offers = JSON.parse(cachedRow.raw_offers_json) as TradeListingOffer[];
+      const offer = offers.find((entry) => entry.id === input.offerId);
+      if (!offer) {
+        throw new Error(`Listing ${input.offerId} was not found in cached results for ${input.upgradeKey}.`);
+      }
+
+      const planState = readProfilePlanState(profileId);
+      const normalizedCostEx = normalizePriceToExalted(
+        offer.priceAmount,
+        offer.priceCurrency,
+        planState.economyRates
+      );
+      const activeBundle =
+        planState.upgradePlan?.milestoneBundles.find(
+          (b) => b.status !== "complete" && b.members.some((m) => m.upgradeKey === input.upgradeKey)
+        ) ?? null;
+
+      if (activeBundle) {
+        const lastCollected = [...planState.localOverlay.changes]
+          .reverse()
+          .find(
+            (c) =>
+              c.kind === "collect-bundle-piece" &&
+              c.upgradeKey === input.upgradeKey &&
+              c.bundleId === activeBundle.id
+          );
+        if (lastCollected?.payload?.listingId === input.offerId) {
+          return readWorkspaceState();
+        }
+      } else if (planState.completedKeys.has(input.upgradeKey)) {
+        const lastForKey = [...planState.localOverlay.changes]
+          .reverse()
+          .find((c) => c.upgradeKey === input.upgradeKey);
+        if (
+          !lastForKey ||
+          lastForKey.kind !== "equip-standalone" ||
+          lastForKey.payload?.listingId === input.offerId
+        ) {
+          return readWorkspaceState();
+        }
+      }
+
+      const kind: LocalOverlayChangeKind = activeBundle
+        ? "collect-bundle-piece"
+        : "equip-standalone";
+      appendLocalOverlayChange({
+        profileId,
+        snapshotId: latestRow.id,
+        kind,
+        upgradeKey: input.upgradeKey,
+        bundleId: activeBundle?.id ?? null,
+        label: activeBundle ? `${offer.name} collected` : `${offer.name} bought`,
+        payload: {
+          name: offer.name,
+          baseType: offer.baseType,
+          rarity: "",
+          rawText: buildOfferRawText(offer),
+          costEx: normalizedCostEx,
+          source: "trade-listing",
+          listingId: offer.id,
+          dpsDelta: offer.dpsDelta,
+          ehpDelta: offer.ehpDelta
+        }
+      });
+
+      return readWorkspaceState();
+    },
+
+    async pasteItem(profileId: string, input: PasteItemInput): Promise<PasteItemResult> {
+      assertProfileExists(profileId);
+      const latestRow = readLatestSnapshotRow(profileId);
+      if (!latestRow) {
+        return {
+          ok: false,
+          error: {
+            code: "NO_SNAPSHOT",
+            message: "Import a PoB2 Snapshot before pasting an item."
+          }
+        };
+      }
+
+      const parsed = parsePastedItem(input.rawText);
+      if (!parsed.ok) {
+        return { ok: false, error: parsed.error };
+      }
+
+      const planState = readProfilePlanState(profileId);
+      let upgradeKey = input.targetUpgradeKey?.trim() ?? "";
+
+      if (upgradeKey) {
+        const isGearKey = upgradeKey.startsWith("gear:") && upgradeKey.length > "gear:".length;
+        const isFlaskKey =
+          upgradeKey.startsWith("flask-charm:") && upgradeKey.length > "flask-charm:".length;
+        const jewelRaw = upgradeKey.startsWith("jewel:")
+          ? upgradeKey.slice("jewel:".length)
+          : "";
+        const isJewelKey =
+          jewelRaw.length > 0 && /^\d+$/.test(jewelRaw) && Number.isSafeInteger(Number(jewelRaw));
+        if (!isGearKey && !isFlaskKey && !isJewelKey) {
+          return {
+            ok: false,
+            error: {
+              code: "UNSUPPORTED_SLOT",
+              message: `Invalid target slot "${upgradeKey}" for pasted item.`
+            }
+          };
+        }
+      } else {
+        let candidateKeys: string[] = [];
+        if (parsed.item.isJewel) {
+          const queueJewels =
+            planState.upgradePlan?.queue
+              .filter((item) => item.subKind === "jewel")
+              .map((item) => item.key) ?? [];
+          candidateKeys =
+            queueJewels.length > 0
+              ? queueJewels
+              : (planState.effectiveSnapshot?.jewels.map((j) => `jewel:${j.nodeId}`) ?? []);
+        } else {
+          const allSlotKeys = parsed.item.inferredSlots.map((slot) =>
+            slot.startsWith("Flask ") || slot.startsWith("Charm ")
+              ? `flask-charm:${slot}`
+              : `gear:${slot}`
+          );
+          const matchingQueueKeys =
+            planState.upgradePlan?.queue
+              .filter((item) => allSlotKeys.includes(item.key))
+              .map((item) => item.key) ?? [];
+          candidateKeys = matchingQueueKeys.length > 0 ? matchingQueueKeys : allSlotKeys;
+        }
+
+        if (candidateKeys.length === 0) {
+          return {
+            ok: false,
+            error: {
+              code: "UNSUPPORTED_SLOT",
+              message: `Could not map ${parsed.item.itemClass || parsed.item.baseType} to an equipped slot.`
+            }
+          };
+        }
+        if (candidateKeys.length > 1) {
+          return {
+            ok: false,
+            error: {
+              code: "AMBIGUOUS_SLOT",
+              message: "Select which slot should receive this pasted item.",
+              candidateKeys
+            }
+          };
+        }
+        upgradeKey = candidateKeys[0]!;
+      }
+
+      const activeBundle =
+        planState.upgradePlan?.milestoneBundles.find(
+          (b) => b.status !== "complete" && b.members.some((m) => m.upgradeKey === upgradeKey)
+        ) ?? null;
+      const mode: "equip-standalone" | "collect-bundle-piece" = activeBundle
+        ? "collect-bundle-piece"
+        : "equip-standalone";
+      const bundleId = activeBundle?.id ?? null;
+
+      const lastForTarget = [...planState.localOverlay.changes]
+        .reverse()
+        .find(
+          (c) =>
+            c.kind === mode &&
+            c.upgradeKey === upgradeKey &&
+            c.bundleId === bundleId
+        );
+      if (lastForTarget?.payload?.rawText === parsed.item.rawText) {
+        return {
+          ok: true,
+          state: readWorkspaceState(),
+          mode,
+          upgradeKey,
+          bundleId
+        };
+      }
+
+      appendLocalOverlayChange({
+        profileId,
+        snapshotId: latestRow.id,
+        kind: mode,
+        upgradeKey,
+        bundleId,
+        label: activeBundle ? `${parsed.item.name} collected` : `${parsed.item.name} equipped`,
+        payload: {
+          name: parsed.item.name,
+          baseType: parsed.item.baseType,
+          rarity: parsed.item.rarity,
+          rawText: parsed.item.rawText,
+          costEx: null,
+          source: "pasted-item"
+        }
+      });
+
+      const state = readWorkspaceState();
+      return {
+        ok: true,
+        state,
+        mode,
+        upgradeKey,
+        bundleId
+      };
+    },
+
+    async completeUpgradeStep(profileId: string, upgradeKey: string): Promise<WorkspaceState> {
+      assertProfileExists(profileId);
+      const latestRow = readLatestSnapshotRow(profileId);
+      if (!latestRow) {
+        throw new Error("Import a PoB2 Snapshot before marking a step complete.");
+      }
+
+      const planState = readProfilePlanState(profileId);
+      if (planState.completedKeys.has(upgradeKey)) {
+        return readWorkspaceState();
+      }
+      const blockingBundle = planState.upgradePlan?.milestoneBundles.find(
+        (b) => b.status !== "complete" && b.members.some((m) => m.upgradeKey === upgradeKey)
+      );
+      if (blockingBundle) {
+        throw new Error(
+          `Apply ${blockingBundle.name} together rather than marking ${upgradeKey} complete individually.`
+        );
+      }
+      const item = planState.upgradePlan?.queue.find((entry) => entry.key === upgradeKey);
+      const label = item ? `${item.title} complete` : `${upgradeKey} complete`;
+
+      appendLocalOverlayChange({
+        profileId,
+        snapshotId: latestRow.id,
+        kind: "complete-step",
+        upgradeKey,
+        bundleId: null,
+        label,
+        payload: null
+      });
+
+      return readWorkspaceState();
+    },
+
+    async applyMilestoneBundle(profileId: string, bundleId: string): Promise<WorkspaceState> {
+      assertProfileExists(profileId);
+      const latestRow = readLatestSnapshotRow(profileId);
+      if (!latestRow) {
+        throw new Error("Import a PoB2 Snapshot before applying a Milestone Bundle.");
+      }
+
+      const planState = readProfilePlanState(profileId);
+      const bundle = planState.upgradePlan?.milestoneBundles.find((b) => b.id === bundleId);
+      if (!bundle) {
+        throw new Error(`Unknown Milestone Bundle: ${bundleId}`);
+      }
+      if (bundle.status === "complete") {
+        return readWorkspaceState();
+      }
+      if (!bundle.canApplyTogether) {
+        throw new Error(
+          bundle.unmetPrerequisites.length > 0
+            ? `${bundle.name} is still locked: ${bundle.unmetPrerequisites.join(", ")}.`
+            : `Collect all required pieces of ${bundle.name} before applying together.`
+        );
+      }
+
+      appendLocalOverlayChange({
+        profileId,
+        snapshotId: latestRow.id,
+        kind: "apply-bundle",
+        upgradeKey: null,
+        bundleId: bundle.id,
+        label: `${bundle.name} applied`,
+        payload: null
+      });
+
+      return readWorkspaceState();
+    },
+
+    async undoLastLocalChange(profileId: string): Promise<WorkspaceState> {
+      assertProfileExists(profileId);
+      const latestRow = readLatestSnapshotRow(profileId);
+      if (!latestRow) {
+        return readWorkspaceState();
+      }
+      const last = db
+        .prepare(
+          `SELECT id FROM local_overlay_changes
+           WHERE profile_id = ? AND snapshot_id = ?
+           ORDER BY seq DESC
+           LIMIT 1`
+        )
+        .get(profileId, latestRow.id) as { id: string } | undefined;
+      if (last) {
+        db.prepare("DELETE FROM local_overlay_changes WHERE id = ?").run(last.id);
+      }
+      return readWorkspaceState();
+    },
+
+    async revertLocalChanges(profileId: string): Promise<WorkspaceState> {
+      assertProfileExists(profileId);
+      const latestRow = readLatestSnapshotRow(profileId);
+      if (latestRow) {
+        db.prepare(
+          "DELETE FROM local_overlay_changes WHERE profile_id = ? AND snapshot_id = ?"
+        ).run(profileId, latestRow.id);
+      }
       return readWorkspaceState();
     },
 

@@ -9,11 +9,17 @@ import type {
   UpgradeCategoryCounts,
   UpgradeMaterialCost,
   UpgradePlan,
+  UpgradePlanOverlayInput,
   UpgradePlanPricingInput,
   UpgradePriceSource,
   UpgradePriorityTier,
   UpgradeQueueItem
 } from "../plan-types";
+import {
+  countRemovedPassiveNodes,
+  estimatePassiveRespecGold,
+  projectSnapshotWithBundlePieces
+} from "../overlay";
 import {
   BASE_SCORES,
   detectAllUpgrades,
@@ -83,22 +89,57 @@ function fallbackLabelForKey(key: string): string {
 function evaluateBundles(
   bundles: MilestoneBundleDefinition[],
   snapshot: BuildStateData,
+  targetBuild: BuildStateData,
   candidatesByKey: Map<string, CandidateUpgrade>,
   targetKeys: Set<string>,
-  failedModules: Set<string>
+  failedModules: Set<string>,
+  pricing: UpgradePlanPricingInput | undefined,
+  overlay: UpgradePlanOverlayInput | undefined
 ): {
   statuses: MilestoneBundleStatus[];
   bundleByKey: Map<string, MilestoneBundleStatus>;
 } {
   const statuses: MilestoneBundleStatus[] = [];
   const bundleByKey = new Map<string, MilestoneBundleStatus>();
+  const completedKeys = overlay?.completedKeys ?? new Set<string>();
+  const collectedByKey = overlay?.collectedByKey ?? {};
+  const appliedBundleIds = overlay?.appliedBundleIds ?? new Set<string>();
 
   for (const bundle of bundles) {
     const unmetPrerequisites = evaluatePrerequisites(bundle.prerequisites, snapshot);
     const uniqueKeys = [...new Set(bundle.memberKeys.map((k) => k.trim()).filter(Boolean))];
     const unverifiedLabels: string[] = [];
+    const collectedPiecesForBundle = uniqueKeys
+      .map((key) => collectedByKey[key])
+      .filter((piece): piece is NonNullable<typeof piece> => Boolean(piece && piece.bundleId === bundle.id));
 
     const members: MilestoneBundleMemberStatus[] = uniqueKeys.map((upgradeKey) => {
+      if (completedKeys.has(upgradeKey) || appliedBundleIds.has(bundle.id)) {
+        const candidate = candidatesByKey.get(upgradeKey);
+        return {
+          upgradeKey,
+          label: candidate?.title ?? fallbackLabelForKey(upgradeKey),
+          category: candidate?.category ?? inferCategoryFromKey(upgradeKey),
+          satisfied: true,
+          collected: false,
+          reason: "Equipped in local plan"
+        };
+      }
+
+      const collectedPiece = collectedByKey[upgradeKey];
+      if (collectedPiece && collectedPiece.bundleId === bundle.id) {
+        const candidate = candidatesByKey.get(upgradeKey);
+        return {
+          upgradeKey,
+          label: candidate?.title ?? fallbackLabelForKey(upgradeKey),
+          category: candidate?.category ?? inferCategoryFromKey(upgradeKey),
+          satisfied: false,
+          collected: true,
+          collectedLabel: collectedPiece.name,
+          reason: `Collected (${collectedPiece.name})`
+        };
+      }
+
       const candidate = candidatesByKey.get(upgradeKey);
       if (candidate) {
         return {
@@ -106,6 +147,7 @@ function evaluateBundles(
           label: candidate.title,
           category: candidate.category,
           satisfied: false,
+          collected: false,
           reason:
             unmetPrerequisites.length > 0
               ? `Waiting for ${unmetPrerequisites.join(", ")}`
@@ -122,6 +164,7 @@ function evaluateBundles(
           label,
           category: inferCategoryFromKey(upgradeKey),
           satisfied: false,
+          collected: false,
           reason: `Unverified (${mod} diff skipped)`
         };
       }
@@ -134,6 +177,7 @@ function evaluateBundles(
           label,
           category: inferCategoryFromKey(upgradeKey),
           satisfied: false,
+          collected: false,
           reason: "Unverified (not in Target Build)"
         };
       }
@@ -143,11 +187,63 @@ function evaluateBundles(
         label: fallbackLabelForKey(upgradeKey),
         category: inferCategoryFromKey(upgradeKey),
         satisfied: true,
+        collected: false,
         reason: "Matches Target Build"
       };
     });
 
-    const allUnmet = [...unmetPrerequisites];
+    const postSwapSnapshot =
+      collectedPiecesForBundle.length > 0
+        ? projectSnapshotWithBundlePieces(snapshot, collectedPiecesForBundle)
+        : snapshot;
+    const unmetPostSwap = evaluatePrerequisites(bundle.prerequisites, postSwapSnapshot);
+    const projectedPrerequisitesMet = unmetPostSwap.length === 0;
+
+    const allCollectibleReady = members
+      .filter((m) =>
+        m.upgradeKey.startsWith("gear:") ||
+        m.upgradeKey.startsWith("jewel:") ||
+        m.upgradeKey.startsWith("flask-charm:")
+      )
+      .every((m) => m.satisfied || Boolean(m.collected));
+
+    const missingNonPassive = members.filter(
+      (m) =>
+        !m.satisfied &&
+        !m.collected &&
+        (m.upgradeKey.startsWith("gear:") ||
+          m.upgradeKey.startsWith("jewel:") ||
+          m.upgradeKey.startsWith("flask-charm:"))
+    );
+    let remainingCostEx: number | null = 0;
+    if (missingNonPassive.length > 0) {
+      let total = 0;
+      for (const member of missingNonPassive) {
+        const candidate = candidatesByKey.get(member.upgradeKey);
+        const price = candidate ? resolvePricing(candidate, pricing).estimatedCostEx : null;
+        if (price === null) {
+          remainingCostEx = null;
+          break;
+        }
+        total += price;
+      }
+      if (remainingCostEx !== null) {
+        remainingCostEx = Number(total.toFixed(2));
+      }
+    }
+
+    const includesPassives = uniqueKeys.includes("passives:tree");
+    const passiveRespecNodes = includesPassives
+      ? countRemovedPassiveNodes(snapshot.passiveTree.nodes, targetBuild.passiveTree.nodes)
+      : 0;
+    const passiveRespecGold = includesPassives
+      ? estimatePassiveRespecGold(passiveRespecNodes, snapshot.build.level)
+      : null;
+
+    const allUnmet =
+      allCollectibleReady && !projectedPrerequisitesMet
+        ? [...unmetPostSwap]
+        : [...unmetPrerequisites];
     if (uniqueKeys.length === 0) {
       allUnmet.push("No upgrade pieces configured");
     } else if (unverifiedLabels.length > 0) {
@@ -155,10 +251,22 @@ function evaluateBundles(
     }
 
     const readyCount = members.filter((m) => m.satisfied).length;
+    const collectedCount = members.filter((m) => m.satisfied || Boolean(m.collected)).length;
     const totalCount = members.length;
-    const status: MilestoneBundleStatus["status"] =
-      totalCount > 0 && readyCount === totalCount && allUnmet.length === 0
-        ? "complete"
+    const isComplete =
+      appliedBundleIds.has(bundle.id) ||
+      (totalCount > 0 && readyCount === totalCount && unverifiedLabels.length === 0);
+    const canApplyTogether =
+      !isComplete &&
+      totalCount > 0 &&
+      allCollectibleReady &&
+      projectedPrerequisitesMet &&
+      unverifiedLabels.length === 0;
+
+    const status: MilestoneBundleStatus["status"] = isComplete
+      ? "complete"
+      : canApplyTogether
+        ? "ready"
         : allUnmet.length > 0
           ? "locked"
           : "ready";
@@ -171,8 +279,14 @@ function evaluateBundles(
       status,
       readyCount,
       totalCount,
-      unmetPrerequisites: allUnmet,
-      members
+      unmetPrerequisites: canApplyTogether ? [] : allUnmet,
+      members,
+      collectedCount,
+      remainingCostEx,
+      passiveRespecNodes,
+      passiveRespecGold,
+      projectedPrerequisitesMet,
+      canApplyTogether
     };
 
     statuses.push(bundleStatus);
@@ -234,25 +348,31 @@ function resolvePricing(
 }
 
 export function buildUpgradePlan(input: BuildUpgradePlanInput): UpgradePlan {
-  const { snapshot, targetBuild, milestoneBundles = [], pricing } = input;
+  const { snapshot, targetBuild, milestoneBundles = [], pricing, overlay } = input;
+  const completedKeys = overlay?.completedKeys ?? new Set<string>();
+  const collectedByKey = overlay?.collectedByKey ?? {};
+  const appliedBundleIds = overlay?.appliedBundleIds ?? new Set<string>();
   const warnings: string[] = [];
 
   // Single detector pass: collect candidates, valid target keys, and any failed modules.
   const baseDeficits = computeHardDeficits(snapshot, targetBuild, []);
-  const { candidates, targetKeys, failedModules } = detectAllUpgrades(
+  const { candidates: rawCandidates, targetKeys, failedModules } = detectAllUpgrades(
     snapshot,
     targetBuild,
     baseDeficits,
     warnings
   );
+  const candidates = rawCandidates.filter((c) => !completedKeys.has(c.key));
   const candidatesByKey = new Map(candidates.map((c) => [c.key, c]));
 
   // Recompute hard deficits once with incomplete bundles' prerequisite floors included.
   const incompleteBundles = milestoneBundles.filter((bundle) => {
+    if (appliedBundleIds.has(bundle.id)) return false;
     const keys = bundle.memberKeys.map((k) => k.trim()).filter(Boolean);
     return (
       keys.length > 0 &&
       keys.some((key) => {
+        if (completedKeys.has(key)) return false;
         if (candidatesByKey.has(key) || !targetKeys.has(key)) return true;
         const mod = getModuleForKey(key);
         return mod !== null && failedModules.has(mod);
@@ -298,9 +418,12 @@ export function buildUpgradePlan(input: BuildUpgradePlanInput): UpgradePlan {
   const { statuses, bundleByKey } = evaluateBundles(
     milestoneBundles,
     snapshot,
+    targetBuild,
     candidatesByKey,
     targetKeys,
-    failedModules
+    failedModules,
+    pricing,
+    overlay
   );
 
   const queue: UpgradeQueueItem[] = candidates.map((candidate) => {
@@ -330,6 +453,9 @@ export function buildUpgradePlan(input: BuildUpgradePlanInput): UpgradePlan {
         : candidate.summary;
 
     const priceInfo = resolvePricing(candidate, pricing);
+    const isCollected = Boolean(
+      bundle && collectedByKey[candidate.key]?.bundleId === bundle.id
+    );
 
     return {
       key: candidate.key,
@@ -351,7 +477,8 @@ export function buildUpgradePlan(input: BuildUpgradePlanInput): UpgradePlan {
       baseType: candidate.baseType,
       estimatedCostEx: priceInfo.estimatedCostEx,
       priceSource: priceInfo.priceSource,
-      materials: priceInfo.materials
+      materials: priceInfo.materials,
+      collected: isCollected
     };
   });
 

@@ -1,5 +1,28 @@
 export { decodePob2Input } from "./codec";
 export { buildUpgradePlan } from "./diff/plan";
+export {
+  applyLocalOverlay,
+  applyOverlayItemToSnapshot,
+  buildOfferRawText,
+  countRemovedPassiveNodes,
+  estimatePassiveRespecGold,
+  projectSnapshotWithBundlePieces
+} from "./overlay";
+export type {
+  CollectedBundlePiece,
+  LocalOverlayChange,
+  LocalOverlayChangeKind,
+  LocalOverlayResult,
+  LocalOverlaySummary,
+  OverlayItemPayload
+} from "./overlay";
+export { parsePastedItem } from "./paste-item";
+export type {
+  ParsedPastedItem,
+  ParsePastedItemResult,
+  PasteItemParseError,
+  PasteItemParseErrorCode
+} from "./paste-item";
 export type {
   BuildStateData,
   BuildUpgradePlanInput,
@@ -11,6 +34,8 @@ export type {
   UpgradeCategory,
   UpgradeCategoryCounts,
   UpgradePlan,
+  UpgradePlanOverlayInput,
+  UpgradePlanOverlayPiece,
   UpgradePriorityTier,
   UpgradeQueueItem,
   UpgradeSubKind

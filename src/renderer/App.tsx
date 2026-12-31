@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from "react";
-import type { MilestoneBundleDefinition, UpgradeQueueItem } from "../core/pob";
+import type { MilestoneBundleDefinition, MilestoneBundleStatus, UpgradeQueueItem } from "../core/pob";
 import type { SlotFilterConfig } from "../core/trade";
 import { DEFAULT_LEAGUE } from "../shared/constants";
 import type {
+  PasteItemInput,
   PlannerApi,
   SaveMilestoneBundleInput,
   SaveTargetBuildInput,
@@ -13,6 +14,7 @@ import { BrandMark, Icon } from "./icons";
 import { MilestoneBundleModal } from "./MilestoneBundleModal";
 import { ModalDialog } from "./ModalDialog";
 import { SyncModal, type SyncModalTab } from "./SyncModal";
+import { findActiveCollectedPiece } from "./ui-helpers";
 import { CharacterView } from "./views/CharacterView";
 import { GuideView } from "./views/GuideView";
 import { ListingDrawer } from "./views/ListingDrawer";
@@ -37,6 +39,10 @@ export function App({ api, now = () => new Date() }: AppProps) {
   const [tradeKey, setTradeKey] = useState<string>("");
 
   const [drawerKey, setDrawerKey] = useState<string | null>(null);
+  const [drawerMode, setDrawerMode] = useState<"item" | "bundle">("item");
+  const [drawerBundleId, setDrawerBundleId] = useState<string | null>(null);
+  const [drawerParentBundleId, setDrawerParentBundleId] = useState<string | null>(null);
+  const [overlayBusy, setOverlayBusy] = useState(false);
   const [searchingKey, setSearchingKey] = useState<string | null>(null);
   const [searchError, setSearchError] = useState<string | null>(null);
   const [refreshingRates, setRefreshingRates] = useState(false);
@@ -59,6 +65,9 @@ export function App({ api, now = () => new Date() }: AppProps) {
     filterInFlightRef.current = 0;
     setState(nextState);
     setDrawerKey(null);
+    setDrawerMode("item");
+    setDrawerBundleId(null);
+    setDrawerParentBundleId(null);
     setSearchingKey(null);
     setSearchError(null);
     setTradeKey("");
@@ -431,7 +440,10 @@ export function App({ api, now = () => new Date() }: AppProps) {
     );
   };
 
-  const handleOpenListings = (item: UpgradeQueueItem) => {
+  const handleOpenListings = (item: UpgradeQueueItem, parentBundleId: string | null = null) => {
+    setDrawerMode("item");
+    setDrawerBundleId(null);
+    setDrawerParentBundleId(parentBundleId);
     setDrawerKey(item.key);
     setSearchError(null);
     if (!state?.slotSearchResults[item.key]) {
@@ -442,10 +454,129 @@ export function App({ api, now = () => new Date() }: AppProps) {
     }
   };
 
-  const handleOpenTradeForSlot = (upgradeKey: string) => {
+  const handleOpenBundle = (bundle: MilestoneBundleStatus) => {
+    setDrawerMode("bundle");
+    setDrawerBundleId(bundle.id);
+    setDrawerParentBundleId(null);
     setDrawerKey(null);
+    setSearchError(null);
+  };
+
+  const handleCloseDrawer = () => {
+    setDrawerKey(null);
+    setDrawerBundleId(null);
+    setDrawerParentBundleId(null);
+    setDrawerMode("item");
+  };
+
+  const handleOpenTradeForSlot = (upgradeKey: string) => {
+    handleCloseDrawer();
     setTradeKey(upgradeKey);
     setView("trade");
+  };
+
+  const runOverlayAction = async (
+    action: (profileId: string) => Promise<WorkspaceState>,
+    errorFallback: string,
+    onSuccess?: (nextState: WorkspaceState) => void
+  ) => {
+    if (!state) return;
+    const seq = selectSeqRef.current;
+    const startedFilterSeq = filterSeqRef.current;
+    setOverlayBusy(true);
+    setActionError(null);
+    try {
+      const nextState = await action(state.activeProfileId);
+      if (seq === selectSeqRef.current) {
+        applyNonFilterState(nextState, startedFilterSeq);
+        onSuccess?.(nextState);
+      }
+    } catch (err: unknown) {
+      if (seq === selectSeqRef.current) {
+        setActionError(err instanceof Error ? err.message : errorFallback);
+      }
+    } finally {
+      setOverlayBusy(false);
+    }
+  };
+
+  const handleMarkBought = async (upgradeKey: string, offerId: string) => {
+    await runOverlayAction(
+      (profileId) => api.markListingBought(profileId, { upgradeKey, offerId }),
+      "Failed to record purchase.",
+      (nextState) => {
+        const collectedPiece = findActiveCollectedPiece(
+          nextState.localOverlay.collectedByKey,
+          nextState.upgradePlan,
+          upgradeKey
+        );
+        if (collectedPiece) {
+          setDrawerMode("bundle");
+          setDrawerBundleId(collectedPiece.bundleId);
+          setDrawerParentBundleId(null);
+          setDrawerKey(null);
+        } else {
+          handleCloseDrawer();
+        }
+      }
+    );
+  };
+
+  const handlePasteItem = async (
+    input: PasteItemInput
+  ): Promise<{ ok: true } | { ok: false; message: string; candidateKeys?: string[] }> => {
+    if (!state) return { ok: false, message: "Workspace is still loading." };
+    const seq = selectSeqRef.current;
+    const startedFilterSeq = filterSeqRef.current;
+    const result = await api.pasteItem(state.activeProfileId, input);
+    if (!result.ok) {
+      return {
+        ok: false,
+        message: result.error.message,
+        candidateKeys: result.error.candidateKeys
+      };
+    }
+    if (seq === selectSeqRef.current) {
+      applyNonFilterState(result.state, startedFilterSeq);
+      if (result.bundleId) {
+        setDrawerMode("bundle");
+        setDrawerBundleId(result.bundleId);
+        setDrawerParentBundleId(null);
+        setDrawerKey(null);
+      }
+    }
+    return { ok: true };
+  };
+
+  const handleCompleteStep = async (upgradeKey: string) => {
+    await runOverlayAction(
+      (profileId) => api.completeUpgradeStep(profileId, upgradeKey),
+      "Failed to mark step complete.",
+      () => handleCloseDrawer()
+    );
+  };
+
+  const handleApplyBundle = async (bundleId: string) => {
+    await runOverlayAction(
+      (profileId) => api.applyMilestoneBundle(profileId, bundleId),
+      "Failed to apply Milestone Bundle.",
+      () => handleCloseDrawer()
+    );
+  };
+
+  const handleUndoLast = async () => {
+    await runOverlayAction(
+      (profileId) => api.undoLastLocalChange(profileId),
+      "Failed to undo local change."
+    );
+  };
+
+  const handleRevertLocal = async () => {
+    await runOverlayAction(
+      (profileId) => api.revertLocalChanges(profileId),
+      "Failed to revert local changes.",
+      () => handleCloseDrawer()
+    );
   };
 
   void tick;
@@ -455,16 +586,22 @@ export function App({ api, now = () => new Date() }: AppProps) {
   const snapshot = state?.activeSnapshot ?? null;
   const targetBuild = state?.activeTargetBuild ?? null;
   const upgradePlan = state?.upgradePlan ?? null;
+  const localOverlay = state?.localOverlay ?? null;
   const ageText = loading ? "Loading…" : formatSnapshotAge(snapshot?.importedAt ?? null, currentTime);
   const exaltedPerDivine = state?.economyRates?.exaltedPerDivine ?? null;
 
-  const drawerItem = drawerKey
-    ? (upgradePlan?.queue.find((entry) => entry.key === drawerKey) ?? null)
-    : null;
-  const drawerBundle =
-    drawerItem?.bundleId && upgradePlan
-      ? (upgradePlan.milestoneBundles.find((b) => b.id === drawerItem.bundleId) ?? null)
+  const drawerItem =
+    drawerMode === "item" && drawerKey
+      ? (upgradePlan?.queue.find((entry) => entry.key === drawerKey) ?? null)
       : null;
+  const drawerBundle =
+    drawerMode === "bundle" && drawerBundleId && upgradePlan
+      ? (upgradePlan.milestoneBundles.find((b) => b.id === drawerBundleId) ?? null)
+      : drawerItem?.bundleId && upgradePlan
+        ? (upgradePlan.milestoneBundles.find((b) => b.id === drawerItem.bundleId) ?? null)
+        : null;
+  const latestOverlayChange =
+    localOverlay?.changes[localOverlay.changes.length - 1] ?? null;
 
   const headingTitle =
     view === "plan"
@@ -582,6 +719,43 @@ export function App({ api, now = () => new Date() }: AppProps) {
           </div>
         ) : null}
 
+        {localOverlay?.hasChanges && (view === "plan" || view === "character") ? (
+          <div className="notice" role="status">
+            <span>
+              {latestOverlayChange ? `${latestOverlayChange.label} · ` : ""}
+              {localOverlay.changeCount}{" "}
+              {localOverlay.changeCount === 1
+                ? "unverified local change"
+                : "unverified local changes"}
+            </span>
+            <span className="notice-actions">
+              <button
+                type="button"
+                className="text"
+                disabled={overlayBusy}
+                onClick={() => void handleUndoLast()}
+              >
+                Undo last
+              </button>
+              <button
+                type="button"
+                className="text"
+                disabled={overlayBusy}
+                onClick={() => void handleRevertLocal()}
+              >
+                Revert
+              </button>
+              <button
+                type="button"
+                className="text"
+                onClick={() => openSyncModal("snapshot")}
+              >
+                Sync PoB2
+              </button>
+            </span>
+          </div>
+        ) : null}
+
         {loading ? (
           <section className="empty-state">
             <h2>Loading workspace…</h2>
@@ -589,11 +763,14 @@ export function App({ api, now = () => new Date() }: AppProps) {
         ) : view === "trade" ? (
           <TradeEditorView
             upgradePlan={upgradePlan}
+            snapshot={snapshot}
+            localOverlay={localOverlay}
             selectedKey={tradeKey}
             slotFilters={state?.slotFilters ?? {}}
             slotSearchResults={state?.slotSearchResults ?? {}}
             searching={searchingKey !== null}
             searchError={searchError}
+            busy={overlayBusy}
             onSelectSlot={(key) => {
               searchSeqRef.current += 1;
               setSearchingKey(null);
@@ -612,6 +789,7 @@ export function App({ api, now = () => new Date() }: AppProps) {
               setTradeKey(key);
               void handleSearchSlot(key, force);
             }}
+            onMarkBought={(key, offerId) => void handleMarkBought(key, offerId)}
             onBackToPlan={() => setView("plan")}
           />
         ) : view === "character" ? (
@@ -621,6 +799,7 @@ export function App({ api, now = () => new Date() }: AppProps) {
             hardDeficits={upgradePlan?.hardDeficits ?? []}
             league={activeProfile?.league ?? DEFAULT_LEAGUE}
             now={currentTime}
+            unverified={Boolean(localOverlay?.unverified)}
             onSyncPob2={() => openSyncModal("snapshot")}
             onBackToPlan={() => setView("plan")}
           />
@@ -647,7 +826,13 @@ export function App({ api, now = () => new Date() }: AppProps) {
           <UpgradePlanView
             upgradePlan={upgradePlan}
             onOpenListings={handleOpenListings}
-            onOpenSteps={(item) => setDrawerKey(item.key)}
+            onOpenSteps={(item) => {
+              setDrawerMode("item");
+              setDrawerBundleId(null);
+              setDrawerParentBundleId(null);
+              setDrawerKey(item.key);
+            }}
+            onOpenBundle={handleOpenBundle}
             onOpenTrade={handleOpenTradeForSlot}
             onOpenGuide={() => setView("guide")}
           />
@@ -698,25 +883,51 @@ export function App({ api, now = () => new Date() }: AppProps) {
       </main>
 
       <ListingDrawer
-        open={drawerItem !== null}
+        open={(drawerMode === "bundle" && drawerBundle !== null) || drawerItem !== null}
+        mode={drawerMode}
         item={drawerItem}
         bundle={drawerBundle}
+        snapshot={snapshot}
         filter={drawerItem ? (state?.slotFilters[drawerItem.key] ?? null) : null}
         searchResult={drawerItem ? (state?.slotSearchResults[drawerItem.key] ?? null) : null}
         searching={drawerItem !== null && searchingKey === drawerItem.key}
         searchError={searchError}
-        onClose={() => setDrawerKey(null)}
+        busy={overlayBusy}
+        onBack={
+          drawerMode === "item" && drawerParentBundleId
+            ? () => {
+                setDrawerMode("bundle");
+                setDrawerBundleId(drawerParentBundleId);
+                setDrawerParentBundleId(null);
+                setDrawerKey(null);
+              }
+            : undefined
+        }
+        onClose={handleCloseDrawer}
         onSearch={(key, force) => void handleSearchSlot(key, force)}
         onEditFilters={handleOpenTradeForSlot}
+        onOpenMemberListings={(memberKey) => {
+          const memberItem = upgradePlan?.queue.find((entry) => entry.key === memberKey);
+          if (memberItem) {
+            handleOpenListings(memberItem, drawerBundle?.id ?? null);
+          }
+        }}
+        onMarkBought={(key, offerId) => void handleMarkBought(key, offerId)}
+        onCompleteStep={(key) => void handleCompleteStep(key)}
+        onApplyBundle={(bundleId) => void handleApplyBundle(bundleId)}
       />
 
       <SyncModal
         open={syncOpen}
         initialTab={syncTab}
+        activeSnapshot={snapshot}
         activeTargetBuild={targetBuild}
+        upgradePlan={upgradePlan}
+        localOverlay={localOverlay}
         disabled={!state}
         onClose={closeSyncModal}
         onImportSnapshot={handleImportSnapshot}
+        onPasteItem={handlePasteItem}
         onSaveTargetBuild={handleSaveTargetBuild}
       />
 

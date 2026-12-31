@@ -14,6 +14,7 @@ import {
   MAX_FILTER_SOCKETS,
   MAX_FILTER_STAT_VALUE,
   MAX_FILTER_WEIGHT,
+  MAX_PASTE_ITEM_LENGTH,
   MAX_POB2_INPUT_BYTES,
   MAX_PREREQ_VALUE,
   MAX_TEXT_LENGTH,
@@ -25,6 +26,8 @@ import {
 import { IPC_CHANNELS } from "../shared/ipc-channels";
 import type {
   CreateProfileInput,
+  MarkListingBoughtInput,
+  PasteItemInput,
   PlannerApi,
   SaveMilestoneBundleInput,
   SaveTargetBuildInput
@@ -232,6 +235,38 @@ function assertSlotFilterConfig(value: unknown): SlotFilterConfig {
   };
 }
 
+function assertMarkListingBoughtInput(value: unknown): MarkListingBoughtInput {
+  const candidate = assertObject(value, "Mark listing bought input");
+  return {
+    upgradeKey: assertNonEmptyString(candidate.upgradeKey, "upgradeKey"),
+    offerId: assertNonEmptyString(candidate.offerId, "offerId")
+  };
+}
+
+function assertPasteItemInput(value: unknown): PasteItemInput {
+  const candidate = assertObject(value, "Paste item input");
+  if (typeof candidate.rawText !== "string") {
+    throw new TypeError("rawText must be a string.");
+  }
+  if (candidate.rawText.length > MAX_PASTE_ITEM_LENGTH) {
+    throw new RangeError(`rawText cannot exceed ${MAX_PASTE_ITEM_LENGTH} characters.`);
+  }
+  let targetUpgradeKey: string | undefined;
+  if (candidate.targetUpgradeKey !== undefined && candidate.targetUpgradeKey !== null) {
+    if (typeof candidate.targetUpgradeKey !== "string") {
+      throw new TypeError("targetUpgradeKey must be a string.");
+    }
+    const trimmed = candidate.targetUpgradeKey.trim();
+    if (trimmed.length > MAX_TITLE_LENGTH) {
+      throw new RangeError(`targetUpgradeKey cannot exceed ${MAX_TITLE_LENGTH} characters.`);
+    }
+    if (trimmed) {
+      targetUpgradeKey = trimmed;
+    }
+  }
+  return { rawText: candidate.rawText, targetUpgradeKey };
+}
+
 export function registerPlannerIpcHandlers(
   ipcMain: Pick<IpcMain, "handle">,
   workspace: PlannerApi
@@ -307,5 +342,43 @@ export function registerPlannerIpcHandlers(
         assertNonEmptyString(profileId, "Profile ID"),
         assertNonEmptyString(upgradeKey, "Upgrade key")
       )
+  );
+  ipcMain.handle(
+    IPC_CHANNELS.markListingBought,
+    (_event, profileId: unknown, input: unknown) =>
+      workspace.markListingBought(
+        assertNonEmptyString(profileId, "Profile ID"),
+        assertMarkListingBoughtInput(input)
+      )
+  );
+  ipcMain.handle(
+    IPC_CHANNELS.pasteItem,
+    (_event, profileId: unknown, input: unknown) =>
+      workspace.pasteItem(
+        assertNonEmptyString(profileId, "Profile ID"),
+        assertPasteItemInput(input)
+      )
+  );
+  ipcMain.handle(
+    IPC_CHANNELS.completeUpgradeStep,
+    (_event, profileId: unknown, upgradeKey: unknown) =>
+      workspace.completeUpgradeStep(
+        assertNonEmptyString(profileId, "Profile ID"),
+        assertNonEmptyString(upgradeKey, "Upgrade key")
+      )
+  );
+  ipcMain.handle(
+    IPC_CHANNELS.applyMilestoneBundle,
+    (_event, profileId: unknown, bundleId: unknown) =>
+      workspace.applyMilestoneBundle(
+        assertNonEmptyString(profileId, "Profile ID"),
+        assertNonEmptyString(bundleId, "Milestone Bundle ID")
+      )
+  );
+  ipcMain.handle(IPC_CHANNELS.undoLastLocalChange, (_event, profileId: unknown) =>
+    workspace.undoLastLocalChange(assertNonEmptyString(profileId, "Profile ID"))
+  );
+  ipcMain.handle(IPC_CHANNELS.revertLocalChanges, (_event, profileId: unknown) =>
+    workspace.revertLocalChanges(assertNonEmptyString(profileId, "Profile ID"))
   );
 }

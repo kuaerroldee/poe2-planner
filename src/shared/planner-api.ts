@@ -1,6 +1,8 @@
 import type {
+  LocalOverlaySummary,
   MilestoneBundleDefinition,
   MilestoneBundlePrerequisites,
+  PasteItemParseErrorCode,
   Pob2BuildMetadata,
   Pob2DecodeError,
   Pob2Item,
@@ -102,7 +104,41 @@ export interface WorkspaceState {
   catalogStatus: TradeCatalogStatus | null;
   slotFilters: Record<string, SlotFilterConfig>;
   slotSearchResults: Record<string, SlotTradeSearchResult>;
+  localOverlay: LocalOverlaySummary;
 }
+
+export interface MarkListingBoughtInput {
+  upgradeKey: string;
+  offerId: string;
+}
+
+export interface PasteItemInput {
+  rawText: string;
+  targetUpgradeKey?: string;
+}
+
+export type PasteItemErrorCode =
+  | PasteItemParseErrorCode
+  | "NO_SNAPSHOT"
+  | "AMBIGUOUS_SLOT"
+  | "UNSUPPORTED_SLOT";
+
+export type PasteItemResult =
+  | {
+      ok: true;
+      state: WorkspaceState;
+      mode: "equip-standalone" | "collect-bundle-piece";
+      upgradeKey: string;
+      bundleId: string | null;
+    }
+  | {
+      ok: false;
+      error: {
+        code: PasteItemErrorCode;
+        message: string;
+        candidateKeys?: string[];
+      };
+    };
 
 export interface CreateProfileInput {
   name: string;
@@ -129,4 +165,10 @@ export interface PlannerApi {
   ): Promise<WorkspaceState>;
   saveSlotFilter(profileId: string, filter: SlotFilterConfig): Promise<WorkspaceState>;
   resetSlotFilter(profileId: string, upgradeKey: string): Promise<WorkspaceState>;
+  markListingBought(profileId: string, input: MarkListingBoughtInput): Promise<WorkspaceState>;
+  pasteItem(profileId: string, input: PasteItemInput): Promise<PasteItemResult>;
+  completeUpgradeStep(profileId: string, upgradeKey: string): Promise<WorkspaceState>;
+  applyMilestoneBundle(profileId: string, bundleId: string): Promise<WorkspaceState>;
+  undoLastLocalChange(profileId: string): Promise<WorkspaceState>;
+  revertLocalChanges(profileId: string): Promise<WorkspaceState>;
 }

@@ -53,6 +53,8 @@ export interface MilestoneBundleMemberStatus {
   category: UpgradeCategory | null;
   satisfied: boolean;
   reason: string;
+  collected?: boolean;
+  collectedLabel?: string;
 }
 
 export interface MilestoneBundleStatus {
@@ -65,6 +67,12 @@ export interface MilestoneBundleStatus {
   totalCount: number;
   unmetPrerequisites: string[];
   members: MilestoneBundleMemberStatus[];
+  collectedCount?: number;
+  remainingCostEx?: number | null;
+  passiveRespecNodes?: number;
+  passiveRespecGold?: number | null;
+  projectedPrerequisitesMet?: boolean;
+  canApplyTogether?: boolean;
 }
 
 export interface UpgradeMaterialCost {
@@ -101,6 +109,7 @@ export interface UpgradeQueueItem {
   estimatedCostEx?: number | null;
   priceSource?: UpgradePriceSource;
   materials?: UpgradeMaterialCost[];
+  collected?: boolean;
 }
 
 export interface UpgradeCategoryCounts {
@@ -121,9 +130,28 @@ export interface UpgradePlan {
 
 export type BuildStateData = Omit<ParsedPob2Build, "rawXml">;
 
+export interface UpgradePlanOverlayPiece {
+  upgradeKey: string;
+  bundleId: string;
+  name: string;
+  baseType: string;
+  rarity: string;
+  rawText: string;
+  costEx: number | null;
+  source: "trade-listing" | "pasted-item";
+  collectedAt: string;
+}
+
+export interface UpgradePlanOverlayInput {
+  completedKeys: Set<string>;
+  collectedByKey: Record<string, UpgradePlanOverlayPiece>;
+  appliedBundleIds: Set<string>;
+}
+
 export interface BuildUpgradePlanInput {
   snapshot: BuildStateData;
   targetBuild: BuildStateData;
   milestoneBundles?: MilestoneBundleDefinition[];
   pricing?: UpgradePlanPricingInput;
+  overlay?: UpgradePlanOverlayInput;
 }

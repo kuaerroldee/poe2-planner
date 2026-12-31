@@ -9,6 +9,7 @@ export interface CharacterViewProps {
   hardDeficits: HardDeficit[];
   league: string;
   now: Date;
+  unverified?: boolean;
   onSyncPob2: () => void;
   onBackToPlan: () => void;
 }
@@ -19,6 +20,7 @@ export function CharacterView({
   hardDeficits,
   league,
   now,
+  unverified = false,
   onSyncPob2,
   onBackToPlan
 }: CharacterViewProps) {
@@ -60,7 +62,10 @@ export function CharacterView({
         Level {build.level} {build.ascendClassName || build.className || "Character"} · {league}
       </p>
 
-      <h2>Requirements</h2>
+      <h2>
+        Requirements{" "}
+        {unverified ? <span className="muted">(Unverified local projection)</span> : null}
+      </h2>
       <dl className="fields">
         {reqRow("Fire resistance", vitals.resistances.fire, 75, "%", "resist-fire")}
         {reqRow("Cold resistance", vitals.resistances.cold, 75, "%", "resist-cold")}

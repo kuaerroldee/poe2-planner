@@ -97,6 +97,26 @@ CREATE TABLE IF NOT EXISTS slot_trade_results_cache (
 );
 `;
 
+const LOCAL_OVERLAY_SCHEMA_SQL = `
+CREATE TABLE IF NOT EXISTS local_overlay_changes (
+  id TEXT PRIMARY KEY,
+  profile_id TEXT NOT NULL,
+  snapshot_id TEXT NOT NULL,
+  seq INTEGER NOT NULL,
+  kind TEXT NOT NULL,
+  upgrade_key TEXT,
+  bundle_id TEXT,
+  label TEXT NOT NULL,
+  payload_json TEXT,
+  created_at TEXT NOT NULL,
+  FOREIGN KEY (profile_id) REFERENCES profiles(id) ON DELETE CASCADE,
+  FOREIGN KEY (snapshot_id) REFERENCES snapshots(id) ON DELETE CASCADE
+);
+
+CREATE INDEX IF NOT EXISTS idx_local_overlay_profile_snapshot_seq
+  ON local_overlay_changes(profile_id, snapshot_id, seq ASC);
+`;
+
 interface Migration {
   version: number;
   sql: string;
@@ -105,7 +125,8 @@ interface Migration {
 const MIGRATIONS: Migration[] = [
   { version: 1, sql: WORKSPACE_SCHEMA_SQL },
   { version: 2, sql: TARGET_AND_MILESTONE_SCHEMA_SQL },
-  { version: 3, sql: TRADE_AND_ECONOMY_SCHEMA_SQL }
+  { version: 3, sql: TRADE_AND_ECONOMY_SCHEMA_SQL },
+  { version: 4, sql: LOCAL_OVERLAY_SCHEMA_SQL }
 ];
 
 export const CURRENT_SCHEMA_VERSION = MIGRATIONS[MIGRATIONS.length - 1]!.version;

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import type { UpgradePlan } from "../../core/pob";
+import type { LocalOverlaySummary, UpgradePlan } from "../../core/pob";
 import {
   TRADE_STAT_META,
   deriveSlotTradeDefaults,
@@ -18,16 +18,21 @@ import {
   MAX_FILTER_SOCKETS,
   MAX_FILTER_STAT_VALUE
 } from "../../shared/constants";
+import type { SnapshotSummary } from "../../shared/planner-api";
 import { Icon } from "../icons";
-import { ListingOfferCard } from "./ListingDrawer";
+import { findActiveCollectedPiece, formatUpgradeSlotLabel } from "../ui-helpers";
+import { OfferSelectionPanel } from "./ListingDrawer";
 
 export interface TradeEditorViewProps {
   upgradePlan: UpgradePlan | null;
+  snapshot: SnapshotSummary | null;
+  localOverlay: LocalOverlaySummary | null;
   selectedKey: string;
   slotFilters: Record<string, SlotFilterConfig>;
   slotSearchResults: Record<string, SlotTradeSearchResult>;
   searching: boolean;
   searchError: string | null;
+  busy?: boolean;
   onSelectSlot: (upgradeKey: string) => void;
   onSaveFilter: (
     upgradeKey: string,
@@ -36,25 +41,31 @@ export interface TradeEditorViewProps {
   ) => void;
   onResetFilter: (upgradeKey: string, defaultFilter: SlotFilterConfig) => void;
   onSearchSlot: (upgradeKey: string, force: boolean) => void;
+  onMarkBought: (upgradeKey: string, offerId: string) => void;
   onBackToPlan: () => void;
 }
 
 export function TradeEditorView({
   upgradePlan,
+  snapshot,
+  localOverlay,
   selectedKey,
   slotFilters,
   slotSearchResults,
   searching,
   searchError,
+  busy = false,
   onSelectSlot,
   onSaveFilter,
   onResetFilter,
   onSearchSlot,
+  onMarkBought,
   onBackToPlan
 }: TradeEditorViewProps) {
   const [draggingIndex, setDraggingIndex] = useState<number | null>(null);
   const [hoverExampleStat, setHoverExampleStat] = useState<TradeStatKey | null>(null);
   const [minDrafts, setMinDrafts] = useState<Partial<Record<TradeStatKey, string>>>({});
+  const [selectedOfferId, setSelectedOfferId] = useState<string>("");
   const listRef = useRef<HTMLOListElement | null>(null);
   const filtersHeadingRef = useRef<HTMLHeadingElement | null>(null);
   const resultsHeadingRef = useRef<HTMLHeadingElement | null>(null);
@@ -67,7 +78,60 @@ export function TradeEditorView({
   useEffect(() => {
     setMinDrafts({});
     setHoverExampleStat(null);
+    setSelectedOfferId("");
   }, [activeKey]);
+
+  const collectedSelected = findActiveCollectedPiece(
+    localOverlay?.collectedByKey,
+    upgradePlan,
+    selectedKey
+  );
+  const equippedSelected = Boolean(
+    selectedKey && localOverlay?.equippedKeys.includes(selectedKey)
+  );
+  const isPurchasedSelected = Boolean(selectedKey && (equippedSelected || collectedSelected));
+
+  if (isPurchasedSelected) {
+    const label = formatUpgradeSlotLabel(selectedKey);
+    const showInPicker = !searchableItems.some((entry) => entry.key === selectedKey);
+    return (
+      <>
+        <div className="heading line spread">
+          <h1>Trade search</h1>
+          <label className="line slot-picker">
+            Slot
+            <span className="filter line">
+              <select
+                id="trade-slot"
+                aria-label="Slot"
+                value={selectedKey}
+                onChange={(event) => onSelectSlot(event.target.value)}
+              >
+                {showInPicker ? <option value={selectedKey}>{label}</option> : null}
+                {searchableItems.map((entry) => (
+                  <option key={entry.key} value={entry.key}>
+                    {entry.slot}
+                  </option>
+                ))}
+              </select>
+              <Icon name="down" />
+            </span>
+          </label>
+        </div>
+        <section className="purchased">
+          <h2>{collectedSelected ? `${collectedSelected.name} collected` : `${label} complete`}</h2>
+          <p className="callout">
+            {collectedSelected
+              ? `${label} is collected for its Milestone Bundle · Watch paused while collected.`
+              : "This slot is complete in your local plan · Watch paused until your next Snapshot."}
+          </p>
+          <button type="button" className="text" onClick={onBackToPlan}>
+            Back to upgrade plan <Icon name="arrow" />
+          </button>
+        </section>
+      </>
+    );
+  }
 
   if (!upgradePlan || searchableItems.length === 0) {
     return (
@@ -705,9 +769,18 @@ export function TradeEditorView({
               </button>
             </div>
           ) : (
-            results.map((offer) => (
-              <ListingOfferCard key={offer.id} offer={offer} filter={filter} />
-            ))
+            <OfferSelectionPanel
+              offers={results}
+              filter={filter}
+              upgradeKey={activeItem.key}
+              snapshot={snapshot}
+              selectionName="listing-page"
+              selectedOfferId={selectedOfferId}
+              onSelectOffer={setSelectedOfferId}
+              isBundleMember={Boolean(activeItem.bundleId)}
+              busy={busy}
+              onMarkBought={onMarkBought}
+            />
           )}
         </section>
       </div>

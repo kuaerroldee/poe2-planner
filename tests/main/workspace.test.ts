@@ -376,7 +376,7 @@ describe("openPlannerWorkspace", () => {
 
     const checkDb = new DatabaseSync(dbPath);
     const versionRow = checkDb.prepare("PRAGMA user_version").get() as { user_version: number };
-    expect(versionRow.user_version).toBe(3);
+    expect(versionRow.user_version).toBe(4);
     checkDb.close();
 
     const futureDir = createTempUserDataDir();
@@ -614,7 +614,7 @@ describe("openPlannerWorkspace", () => {
     reopenedWs.close();
 
     const verifyDb = new DatabaseSync(dbPath);
-    expect((verifyDb.prepare("PRAGMA user_version").get() as { user_version: number }).user_version).toBe(3);
+    expect((verifyDb.prepare("PRAGMA user_version").get() as { user_version: number }).user_version).toBe(4);
     verifyDb.close();
   });
 
@@ -885,6 +885,384 @@ describe("openPlannerWorkspace", () => {
     const at100 = await ws.refreshMarketData(profileId, true);
     expect(at100.slotSearchResults["gear:Ring 1"]?.cheapestEligibleEx).toBe(200);
     expect(at100.upgradePlan?.queue.find((i) => i.key === "gear:Ring 1")?.estimatedCostEx).toBe(200);
+    ws.close();
+  });
+
+  it("persists standalone Mark Bought, Paste Item routing/ambiguity, bundle collect-then-apply, Undo/Revert, and Snapshot reconciliation across restarts", async () => {
+    const userDataDir = createTempUserDataDir();
+    let now = new Date("2026-12-31T01:00:00.000Z");
+
+    const mockClient = {
+      syncCatalog: vi.fn(async () => ({
+        fetchedAt: now.toISOString(),
+        leagues: ["Dawn of the Hunt"],
+        stats: [],
+        itemBases: ["Ruby Ring", "Sleek Jacket", "Emerald"]
+      })),
+      syncEconomyRates: vi.fn(async (league: string) => ({
+        league,
+        fetchedAt: now.toISOString(),
+        exaltedPerDivine: 85,
+        ratesInExalted: { exalted: 1, ex: 1, divine: 85, chaos: 3.5 },
+        itemPricesInExalted: {}
+      })),
+      searchSlot: vi.fn(async (_league: string, payload: { query: { filters?: { type_filters?: { filters?: { category?: { option?: string } } } } } }) => {
+        const category = payload.query.filters?.type_filters?.filters?.category?.option;
+        if (category === "accessory.ring") {
+          return {
+            searchId: "ring-q",
+            tradeUrl: "https://www.pathofexile.com/trade2",
+            fetchedAt: now.toISOString(),
+            warnings: [],
+            offers: [
+              {
+                id: "viper",
+                name: "Viper Band",
+                baseType: "Ruby Ring",
+                itemLevel: 81,
+                corrupted: false,
+                inPerson: false,
+                seller: "s1",
+                priceAmount: 28,
+                priceCurrency: "exalted",
+                normalizedPriceEx: 28,
+                openSockets: 0,
+                iconUrl: null,
+                mods: { fire: 35, str: 16, life: 62 },
+                modLines: ["+35% to Fire Resistance", "+16 to Strength", "+62 to maximum Life"],
+                dpsDelta: 6200,
+                ehpDelta: 1180,
+                whisper: "@s1 Viper",
+                tradeUrl: "https://www.pathofexile.com/trade2"
+              }
+            ]
+          };
+        }
+        return {
+          searchId: "armour-q",
+          tradeUrl: "https://www.pathofexile.com/trade2",
+          fetchedAt: now.toISOString(),
+          warnings: [],
+          offers: [
+            {
+              id: "mirage",
+              name: "Mirage Shroud",
+              baseType: "Sleek Jacket",
+              itemLevel: 81,
+              corrupted: false,
+              inPerson: false,
+              seller: "s2",
+              priceAmount: 245,
+              priceCurrency: "exalted",
+              normalizedPriceEx: 245,
+              openSockets: 2,
+              iconUrl: null,
+              mods: { spirit: 52, fire: 24 },
+              modLines: ["Spirit: 52", "+52 to Spirit", "+24% to Fire Resistance"],
+              dpsDelta: 2550,
+              ehpDelta: 6340,
+              whisper: "@s2 Mirage",
+              tradeUrl: "https://www.pathofexile.com/trade2"
+            }
+          ]
+        };
+      })
+    } as unknown as Trade2Client;
+
+    const ws1 = openPlannerWorkspace({ userDataDir, clock: () => now, tradeClient: mockClient });
+    const profileId = (await ws1.getWorkspaceState()).activeProfileId;
+
+    await ws1.importSnapshot(
+      profileId,
+      createDiffSnapshotPob2Xml({ spirit: 130, fireResist: 64, chaosResist: 50, str: 112, reqStr: 114 })
+    );
+    await ws1.saveTargetBuild(profileId, {
+      rawInput: createTargetBuildPob2Xml(),
+      guideUrl: "",
+      guideNotes: ""
+    });
+    const withBundle = await ws1.saveMilestoneBundle(profileId, {
+      name: "Immortal defensive swap",
+      notes: "Collect armour and jewel first",
+      prerequisites: { minSpirit: 160 },
+      memberKeys: ["gear:Body Armour", "jewel:26725", "passives:tree"]
+    });
+    const bundleId = withBundle.milestoneBundles[0]!.id;
+
+    await ws1.refreshMarketData(profileId, true);
+    await ws1.searchSlotListings(profileId, "gear:Ring 1", true);
+    await ws1.searchSlotListings(profileId, "gear:Body Armour", true);
+
+    // 1. Standalone Mark Bought updates vitals, clears Ring 1 deficits, and lowers remaining slots' Trade2 floors
+    const afterRing = await ws1.markListingBought(profileId, {
+      upgradeKey: "gear:Ring 1",
+      offerId: "viper"
+    });
+    expect(afterRing.localOverlay.hasChanges).toBe(true);
+    expect(afterRing.activeSnapshot?.vitals.resistances.fire).toBe(75);
+    expect(afterRing.activeSnapshot?.vitals.attributes.str).toBeGreaterThanOrEqual(114);
+    expect(afterRing.upgradePlan?.hardDeficits.some((d) => d.id === "resist-fire")).toBe(false);
+    expect(afterRing.slotFilters["gear:Amulet"]?.minStats.fire ?? 0).toBe(0);
+    expect(afterRing.upgradePlan?.queue.some((q) => q.key === "gear:Ring 1")).toBe(false);
+
+    // Individual completeUpgradeStep refuses members of an incomplete bundle
+    await expect(ws1.completeUpgradeStep(profileId, "passives:tree")).rejects.toThrow(/together/i);
+
+    // 2. Marking a bundle member bought collects it WITHOUT changing Spirit
+    const afterCollectArmour = await ws1.markListingBought(profileId, {
+      upgradeKey: "gear:Body Armour",
+      offerId: "mirage"
+    });
+    expect(afterCollectArmour.activeSnapshot?.vitals.spirit.total).toBe(130);
+    expect(afterCollectArmour.localOverlay.collectedByKey["gear:Body Armour"]?.name).toBe("Mirage Shroud");
+    await expect(ws1.applyMilestoneBundle(profileId, bundleId)).rejects.toThrow(/collect|locked/i);
+
+    // 3. Ambiguous Paste Item returns candidateKeys; explicit jewel paste collects the second bundle piece
+    const ambiguous = await ws1.pasteItem(profileId, {
+      rawText: "Item Class: Rings\nRarity: Rare\nAsh Loop\nRuby Ring\n--------\nItem Level: 80\n--------\n+20% to Fire Resistance"
+    });
+    expect(ambiguous.ok).toBe(false);
+    if (!ambiguous.ok) {
+      expect(ambiguous.error.code).toBe("AMBIGUOUS_SLOT");
+      expect(ambiguous.error.candidateKeys).toContain("gear:Ring 2");
+    }
+
+    const pastedJewel = await ws1.pasteItem(profileId, {
+      rawText: "Item Class: Jewels\nRarity: Rare\nGale Prism\nEmerald\n--------\nItem Level: 80\n--------\n8% of Damage taken Recouped as Life"
+    });
+    expect(pastedJewel.ok).toBe(true);
+    if (!pastedJewel.ok) return;
+    expect(pastedJewel.mode).toBe("collect-bundle-piece");
+    expect(pastedJewel.state.activeSnapshot?.vitals.spirit.total).toBe(130);
+    expect(
+      pastedJewel.state.upgradePlan?.milestoneBundles.find((b) => b.id === bundleId)?.canApplyTogether
+    ).toBe(true);
+
+    // 4. Apply bundle atomically -> Spirit jumps to 182
+    const afterApply = await ws1.applyMilestoneBundle(profileId, bundleId);
+    expect(afterApply.activeSnapshot?.vitals.spirit.total).toBe(182);
+    expect(afterApply.upgradePlan?.milestoneBundles.find((b) => b.id === bundleId)?.status).toBe("complete");
+    ws1.close();
+
+    // 5. Persistence across restart + Undo last + Revert + Snapshot reconciliation
+    const ws2 = openPlannerWorkspace({ userDataDir, clock: () => now, tradeClient: mockClient });
+    const reopened = await ws2.getWorkspaceState();
+    expect(reopened.localOverlay.changeCount).toBe(4);
+    expect(reopened.activeSnapshot?.vitals.spirit.total).toBe(182);
+
+    const undone = await ws2.undoLastLocalChange(profileId);
+    expect(undone.localOverlay.changeCount).toBe(3);
+    expect(undone.activeSnapshot?.vitals.spirit.total).toBe(130);
+    expect(Object.keys(undone.localOverlay.collectedByKey)).toHaveLength(2);
+
+    const reverted = await ws2.revertLocalChanges(profileId);
+    expect(reverted.localOverlay.hasChanges).toBe(false);
+    expect(reverted.activeSnapshot?.vitals.resistances.fire).toBe(64);
+
+    // Fresh Snapshot clears overlay completely
+    await ws2.markListingBought(profileId, { upgradeKey: "gear:Ring 1", offerId: "viper" });
+    const synced = await ws2.importSnapshot(
+      profileId,
+      createDiffSnapshotPob2Xml({ spirit: 182, fireResist: 75, chaosResist: 50, str: 128, reqStr: 114 })
+    );
+    expect(synced.ok).toBe(true);
+    if (synced.ok) {
+      expect(synced.state.localOverlay.hasChanges).toBe(false);
+      expect(synced.state.localOverlay.changeCount).toBe(0);
+    }
+    ws2.close();
+  });
+
+  it("ignores duplicate markListingBought and completeUpgradeStep appends and reports post-swap bundle lock reasons", async () => {
+    const userDataDir = createTempUserDataDir();
+    const now = new Date("2026-12-31T02:00:00.000Z");
+
+    const mockClient = {
+      syncCatalog: vi.fn(async () => ({
+        fetchedAt: now.toISOString(),
+        leagues: ["Dawn of the Hunt"],
+        stats: [],
+        itemBases: ["Ruby Ring", "Sleek Jacket"]
+      })),
+      syncEconomyRates: vi.fn(async (league: string) => ({
+        league,
+        fetchedAt: now.toISOString(),
+        exaltedPerDivine: 85,
+        ratesInExalted: { exalted: 1, ex: 1, divine: 85, chaos: 3.5 },
+        itemPricesInExalted: {}
+      })),
+      searchSlot: vi.fn(async (_league: string, payload: { query: { filters?: { type_filters?: { filters?: { category?: { option?: string } } } } } }) => {
+        const category = payload.query.filters?.type_filters?.filters?.category?.option;
+        if (category === "accessory.ring") {
+          return {
+            searchId: "ring-dup",
+            tradeUrl: "https://www.pathofexile.com/trade2",
+            fetchedAt: now.toISOString(),
+            warnings: [],
+            offers: [
+              {
+                id: "viper",
+                name: "Viper Band",
+                baseType: "Ruby Ring",
+                itemLevel: 81,
+                corrupted: false,
+                inPerson: false,
+                seller: "s1",
+                priceAmount: 28,
+                priceCurrency: "exalted",
+                normalizedPriceEx: 28,
+                openSockets: 0,
+                iconUrl: null,
+                mods: { fire: 24 },
+                modLines: ["+24% to Fire Resistance"],
+                dpsDelta: null,
+                ehpDelta: null,
+                whisper: "@s1 Viper",
+                tradeUrl: "https://www.pathofexile.com/trade2"
+              },
+              {
+                id: "dusk",
+                name: "Dusk Loop",
+                baseType: "Ruby Ring",
+                itemLevel: 82,
+                corrupted: false,
+                inPerson: false,
+                seller: "s2",
+                priceAmount: 35,
+                priceCurrency: "exalted",
+                normalizedPriceEx: 35,
+                openSockets: 0,
+                iconUrl: null,
+                mods: { fire: 30 },
+                modLines: ["+30% to Fire Resistance"],
+                dpsDelta: null,
+                ehpDelta: null,
+                whisper: "@s2 Dusk",
+                tradeUrl: "https://www.pathofexile.com/trade2"
+              }
+            ]
+          };
+        }
+        return {
+          searchId: "armour-low",
+          tradeUrl: "https://www.pathofexile.com/trade2",
+          fetchedAt: now.toISOString(),
+          warnings: [],
+          offers: [
+            {
+              id: "thin",
+              name: "Thin Jacket",
+              baseType: "Sleek Jacket",
+              itemLevel: 80,
+              corrupted: false,
+              inPerson: false,
+              seller: "s3",
+              priceAmount: 20,
+              priceCurrency: "exalted",
+              normalizedPriceEx: 20,
+              openSockets: 0,
+              iconUrl: null,
+              mods: { spirit: 5 },
+              modLines: ["Spirit: 5"],
+              dpsDelta: null,
+              ehpDelta: null,
+              whisper: "@s3 Thin",
+              tradeUrl: "https://www.pathofexile.com/trade2"
+            }
+          ]
+        };
+      })
+    } as unknown as Trade2Client;
+
+    const ws = openPlannerWorkspace({ userDataDir, clock: () => now, tradeClient: mockClient });
+    const profileId = (await ws.getWorkspaceState()).activeProfileId;
+
+    await ws.importSnapshot(
+      profileId,
+      createDiffSnapshotPob2Xml({ spirit: 170, fireResist: 64, chaosResist: 50, str: 120, reqStr: 114 })
+    );
+    await ws.saveTargetBuild(profileId, {
+      rawInput: createTargetBuildPob2Xml(),
+      guideUrl: "",
+      guideNotes: ""
+    });
+    const withBundle = await ws.saveMilestoneBundle(profileId, {
+      name: "Spirit swap",
+      notes: "",
+      prerequisites: { minSpirit: 180 },
+      memberKeys: ["gear:Body Armour"]
+    });
+    const bundleId = withBundle.milestoneBundles[0]!.id;
+
+    await ws.refreshMarketData(profileId, true);
+    await ws.searchSlotListings(profileId, "gear:Ring 1", true);
+    await ws.searchSlotListings(profileId, "gear:Body Armour", true);
+
+    const firstBuy = await ws.markListingBought(profileId, { upgradeKey: "gear:Ring 1", offerId: "viper" });
+    const dupBuy = await ws.markListingBought(profileId, { upgradeKey: "gear:Ring 1", offerId: "viper" });
+    expect(firstBuy.localOverlay.changeCount).toBe(1);
+    expect(dupBuy.localOverlay.changeCount).toBe(1);
+
+    const replacedBuy = await ws.markListingBought(profileId, { upgradeKey: "gear:Ring 1", offerId: "dusk" });
+    expect(replacedBuy.localOverlay.changeCount).toBe(2);
+
+    const firstStep = await ws.completeUpgradeStep(profileId, "passives:tree");
+    const dupStep = await ws.completeUpgradeStep(profileId, "passives:tree");
+    expect(firstStep.localOverlay.changeCount).toBe(3);
+    expect(dupStep.localOverlay.changeCount).toBe(3);
+
+    const collectedArmour = await ws.markListingBought(profileId, {
+      upgradeKey: "gear:Body Armour",
+      offerId: "thin"
+    });
+    const dupCollect = await ws.markListingBought(profileId, {
+      upgradeKey: "gear:Body Armour",
+      offerId: "thin"
+    });
+    expect(collectedArmour.localOverlay.changeCount).toBe(4);
+    expect(dupCollect.localOverlay.changeCount).toBe(4);
+
+    const dexBundleState = await ws.saveMilestoneBundle(profileId, {
+      id: bundleId,
+      name: "Amulet swap",
+      notes: "",
+      prerequisites: { minDex: 185 },
+      memberKeys: ["gear:Amulet"]
+    });
+    const dexBundleId = dexBundleState.milestoneBundles[0]!.id;
+    const amuletRaw =
+      "Item Class: Amulets\nRarity: Rare\nPlain Bead\nJade Amulet\n--------\nItem Level: 80\n--------\n+50 to maximum Life";
+    const firstPaste = await ws.pasteItem(profileId, {
+      rawText: amuletRaw,
+      targetUpgradeKey: "gear:Amulet"
+    });
+    const dupPaste = await ws.pasteItem(profileId, {
+      rawText: amuletRaw,
+      targetUpgradeKey: "gear:Amulet"
+    });
+    expect(firstPaste.ok).toBe(true);
+    expect(dupPaste.ok).toBe(true);
+    if (firstPaste.ok && dupPaste.ok) {
+      expect(firstPaste.state.localOverlay.changeCount).toBe(5);
+      expect(dupPaste.state.localOverlay.changeCount).toBe(5);
+    }
+    await expect(ws.applyMilestoneBundle(profileId, dexBundleId)).rejects.toThrow(
+      /still locked: Dex 170\/185/
+    );
+
+    const readyBundleState = await ws.saveMilestoneBundle(profileId, {
+      id: dexBundleId,
+      name: "Amulet swap",
+      notes: "",
+      prerequisites: {},
+      memberKeys: ["gear:Amulet"]
+    });
+    expect(readyBundleState.upgradePlan?.milestoneBundles[0]?.canApplyTogether).toBe(true);
+    const appliedOnce = await ws.applyMilestoneBundle(profileId, dexBundleId);
+    const appliedTwice = await ws.applyMilestoneBundle(profileId, dexBundleId);
+    expect(appliedOnce.localOverlay.changeCount).toBe(6);
+    expect(appliedTwice.localOverlay.changeCount).toBe(6);
+    expect(appliedOnce.localOverlay.collectedByKey["gear:Body Armour"]).toBeUndefined();
     ws.close();
   });
 });

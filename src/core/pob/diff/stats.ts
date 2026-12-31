@@ -15,6 +15,11 @@ export interface StatContribution {
   spirit: number;
 }
 
+export interface OverlayItemStats extends StatContribution {
+  life: number;
+  energyShield: number;
+}
+
 const ELEMENTAL_CAP = 75;
 
 function zeroStats(): StatContribution {
@@ -85,14 +90,26 @@ function applyAttributeByName(name: string, value: number, stats: StatContributi
   return false;
 }
 
-export function extractStatContribution(rawText: string): StatContribution {
-  const stats = zeroStats();
+export function extractOverlayItemStats(rawText: string): OverlayItemStats {
+  const stats: OverlayItemStats = { ...zeroStats(), life: 0, energyShield: 0 };
   if (!rawText) return stats;
 
+  let baseSpiritProperty = 0;
+  let explicitSpirit = 0;
   const lines = rawText.split(/\r?\n/);
   for (const rawLine of lines) {
     const line = rawLine.replace(/\{[^}]+\}/g, " ").trim();
     if (!line || line.startsWith("--------")) continue;
+
+    // Item property header "Spirit: 52" (augmented total in PoE 2).
+    const spiritPropMatch = /^Spirit:\s*(\d+)/i.exec(line);
+    if (spiritPropMatch) {
+      const value = Number(spiritPropMatch[1]);
+      if (Number.isFinite(value) && value > baseSpiritProperty) {
+        baseSpiritProperty = value;
+      }
+      continue;
+    }
 
     let matchedNumeric = false;
     const addMatch = (regex: RegExp, apply: (value: number, m: RegExpExecArray) => void) => {
@@ -166,15 +183,32 @@ export function extractStatContribution(rawText: string): StatContribution {
     }
 
     addMatch(/([+-]?\d+)\s+to\s+(?:maximum\s+)?Spirit\b/i, (v) => {
-      stats.spirit += v;
+      explicitSpirit += v;
+    });
+    addMatch(/([+-]?\d+)\s+to\s+maximum\s+Life\b/i, (v) => {
+      stats.life += v;
+    });
+    addMatch(/([+-]?\d+)\s+to\s+maximum\s+Energy\s+Shield\b/i, (v) => {
+      stats.energyShield += v;
     });
 
     if (!matchedNumeric) {
+      const beforeRuneSpirit = stats.spirit;
       addRuneAliasContribution(line, stats);
+      if (stats.spirit !== beforeRuneSpirit) {
+        explicitSpirit += stats.spirit - beforeRuneSpirit;
+        stats.spirit = beforeRuneSpirit;
+      }
     }
   }
 
+  stats.spirit = Math.max(baseSpiritProperty, explicitSpirit);
   return stats;
+}
+
+export function extractStatContribution(rawText: string): StatContribution {
+  const { life: _life, energyShield: _energyShield, ...rest } = extractOverlayItemStats(rawText);
+  return rest;
 }
 
 function getBundleMaxPrereq(

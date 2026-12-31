@@ -570,6 +570,39 @@ dialog.planner-dialog::backdrop { background: #05070bc4 }
   color: var(--gold);
   font-size: 0.88rem;
 }
+.notice {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 14px;
+  margin: 0 0 18px;
+  padding: 10px 14px;
+  border: 1px solid var(--line);
+  border-left: 3px solid var(--gold);
+  border-radius: 7px;
+  background: var(--panel);
+  color: var(--gold);
+  font-size: 0.92rem;
+}
+.notice-actions { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 12px; margin-left: auto }
+.listing-card.selected strong[data-testid="trade-offer-name"] { color: var(--gold) }
+.listing-card label.listing-select { display: flex; align-items: flex-start; gap: 12px; flex: 1; cursor: pointer; min-width: 0 }
+.listing-card input[type="radio"] { margin-top: 4px }
+.panel-bottom { margin-top: 22px; display: grid; gap: 10px }
+.purchased {
+  padding: 20px 0;
+  border-block: 1px solid var(--line);
+  margin: 18px 0;
+}
+.paste-preview {
+  padding: 12px 14px;
+  margin-bottom: 14px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: var(--base);
+}
+.paste-preview small { display: block; color: var(--muted); margin-top: 4px }
+.reconcile-list { margin: 10px 0 0; padding-left: 20px; color: var(--body) }
 footer {
   padding: 22px 0 0;
   display: flex;
