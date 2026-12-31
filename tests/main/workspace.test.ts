@@ -4,7 +4,8 @@ import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Trade2Client } from "../../src/core/trade";
-import { resolvePob2Runtime } from "../../src/main/pob2/installation";
+import { resolvePob2Runtime, resolveWorkspacePob2Runtime } from "../../src/main/pob2/installation";
+import { createFinalistVerifier } from "../../src/main/pob2/verifier";
 import { openPlannerWorkspace, resolveUserDataDir } from "../../src/main/workspace";
 import { WORKSPACE_SCHEMA_SQL } from "../../src/main/workspace/schema";
 import {
@@ -1566,10 +1567,18 @@ it("retries unavailable legacy paths but does not adopt newly typed paths", asyn
     legacy.prepare("DELETE FROM app_state WHERE key = ?").run("native_pob2_installation");
     legacy.close();
     await ws.adoptSavedPob2Installation();
-    expect(ws.readChosenPob2Installation()).toBeNull();
+    const verifier = createFinalistVerifier({
+      readInput: () => ({ xml: "snapshot", offers: [{ offerId: "offer", itemText: "ring" }] }),
+      isCurrent: () => true,
+      verificationRevision: () => 0,
+      resolveRuntime: () => resolveWorkspacePob2Runtime(ws),
+      run: async () => [{ dps: 1, ehp: 0, fire: 0, cold: 0, lightning: 0, chaos: 0, str: 0, dex: 0, int: 0, spirit: 0 }]
+    });
+    const input = { profileId: profile, snapshotId: "snapshot", upgradeKey: "gear:Ring 1" };
+    await expect(verifier.verify(input)).resolves.toMatchObject({ status: "unavailable" });
     writeFileSync(path.join(folder, "HeadlessWrapper.lua"), "");
     writeFileSync(saved.luaJitPath, "", { mode: 0o755 });
-    await ws.adoptSavedPob2Installation();
+    await expect(verifier.verify(input)).resolves.toMatchObject({ status: "ok", listings: [{ offerId: "offer", deltas: { dps: 1 } }] });
     expect(ws.readChosenPob2Installation()).toEqual({ pob2Directory: realpathSync(folder), luaJitPath: realpathSync(saved.luaJitPath) });
   } finally { ws.close(); }
 });

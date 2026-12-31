@@ -8,7 +8,7 @@ import { isSafeHttpUrl } from "../shared/constants";
 import { registerLiveAlertsIpcHandlers, registerPlannerIpcHandlers, registerPob2VerifierIpcHandlers, registerSetupIpcHandlers } from "./ipc";
 import { LIVE_ALERTS_CHANNELS } from "../shared/live-alerts-api";
 import { createLiveAlertsService } from "./live-alerts/service";
-import { canonicalInstallation, resolvePob2Runtime } from "./pob2/installation";
+import { canonicalInstallation, resolveWorkspacePob2Runtime } from "./pob2/installation";
 import { createFinalistVerifier } from "./pob2/verifier";
 import { createSetupService, readDeveloperOverrides } from "./setup/service";
 import {
@@ -156,10 +156,7 @@ void app.whenReady().then(async () => {
     readInput: plannerWorkspace.readFinalistSource,
     isCurrent: plannerWorkspace.isCurrentVerification,
     verificationRevision: plannerWorkspace.verificationRevision,
-    resolveRuntime: () => resolvePob2Runtime(
-      plannerWorkspace.readSetup().settings,
-      plannerWorkspace.readChosenPob2Installation()
-    )
+    resolveRuntime: () => resolveWorkspacePob2Runtime(plannerWorkspace)
   });
   pob2Verifier = finalVerifier;
   registerPob2VerifierIpcHandlers(ipcMain, {

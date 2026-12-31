@@ -94,3 +94,12 @@ export async function resolvePob2Runtime(
   const fingerprint = createHash("sha256").update(JSON.stringify([identities, revisions])).digest("hex");
   return { executable: current.luaJitPath, cwd, luaPath, luaCPath, fingerprint };
 }
+
+export async function resolveWorkspacePob2Runtime(workspace: {
+  adoptSavedPob2Installation(): Promise<void>;
+  readSetup(): { settings: Pob2Installation | null };
+  readChosenPob2Installation(): Pob2Installation | null;
+}): Promise<Pob2Runtime | null> {
+  await workspace.adoptSavedPob2Installation();
+  return resolvePob2Runtime(workspace.readSetup().settings, workspace.readChosenPob2Installation());
+}
