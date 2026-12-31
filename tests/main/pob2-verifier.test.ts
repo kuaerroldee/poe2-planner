@@ -145,18 +145,21 @@ it("loads libraries and tracks updates from the checkout root when its src folde
   }
 });
 
-function weaponSetStub(lockedSkillSet: number | null) {
+function weaponSetStub(lockedSkillSet: number | null, fullDps = false) {
   return `
+    local locked = ${lockedSkillSet ?? "nil"}
     local itemSet = { weaponSet = 1 }
     local slots = { ["Weapon 1"] = { weaponSet = 1 }, ["Weapon 1 Swap"] = { weaponSet = 2 }, ["Jewel 7"] = {} }
     local jewelMode = 2
     local function calculate(override)
-      local skillSet = ${lockedSkillSet ?? "nil"} or itemSet.weaponSet
-      local envSet = override.weaponSet or skillSet
+      local groupSet = locked or itemSet.weaponSet
+      local envSet = override.weaponSet or groupSet
       local slot = override.repSlotName and slots[override.repSlotName]
       local slotSet = slot and (slot.weaponSet or jewelMode)
+      local function damageIn(set) return 100 * set + (slotSet == set and 50 or 0) end
       local output = {
-        CombinedDPS = 100 * skillSet + (slotSet == skillSet and 50 or 0),
+        CombinedDPS = damageIn(envSet),
+        FullDPS = ${fullDps ? "damageIn(groupSet)" : "nil"},
         TotalEHP = 1000 * envSet + (slotSet == envSet and 20 or 0)
       }
       for _, stat in ipairs({ "FireResist", "ColdResist", "LightningResist", "ChaosResist", "Str", "Dex", "Int", "Spirit" }) do
@@ -166,6 +169,8 @@ function weaponSetStub(lockedSkillSet: number | null) {
     end
     build = {
       targetVersion = "0_1",
+      mainSocketGroup = 1,
+      skillsTab = { socketGroupList = { { set1 = locked ~= 2, set2 = locked ~= 1 } } },
       spec = { allocNodes = { [7] = { allocMode = jewelMode } } },
       itemsTab = { activeItemSet = itemSet, slots = slots, sockets = { [7] = { slotName = "Jewel 7" } },
         IsItemValidForSlot = function() return true end },
@@ -177,18 +182,31 @@ function weaponSetStub(lockedSkillSet: number | null) {
   `;
 }
 
-it.skipIf(!hasLuaJit).each([
-  ["a swap weapon while set 1 is active", "gear:Weapon 1 Swap", null, 50],
-  ["a set 1 weapon while the main skill uses set 2", "gear:Weapon 1", 2, 0],
-  ["a swap weapon the main skill cannot use", "gear:Weapon 1 Swap", 1, 0],
-  ["a jewel in a set 2 passive socket", "jewel:7", null, 50]
-])("measures %s in the slot's own weapon set", async (_label, upgradeKey, lockedSkillSet, dps) => {
+async function verifyWeaponSetStub(stub: string, upgradeKey: string) {
   const cwd = await mkdtemp(path.join(tmpdir(), "planner-pob2-stub-"));
   try {
-    await writeFile(path.join(cwd, "HeadlessWrapper.lua"), weaponSetStub(lockedSkillSet));
-    await expect(runPob2Process({ ...runtime, executable: luaJit, cwd }, { ...input, upgradeKey, items: ["item"] }))
-      .resolves.toMatchObject([{ dps, ehp: 20 }]);
+    await writeFile(path.join(cwd, "HeadlessWrapper.lua"), stub);
+    return await runPob2Process({ ...runtime, executable: luaJit, cwd }, { ...input, upgradeKey, items: ["item"] });
   } finally {
     await rm(cwd, { recursive: true, force: true });
   }
+}
+
+it.skipIf(!hasLuaJit).each([
+  ["a swap weapon while set 1 is active", "gear:Weapon 1 Swap", null, false],
+  ["a swap weapon in a Full DPS build", "gear:Weapon 1 Swap", null, true],
+  ["a swap weapon the set 2 main skill uses", "gear:Weapon 1 Swap", 2, false],
+  ["a set 1 weapon the set 1 main skill uses", "gear:Weapon 1", 1, false],
+  ["a jewel in a set 2 passive socket", "jewel:7", null, false]
+])("measures %s in the slot's own weapon set", async (_label, upgradeKey, lockedSkillSet, fullDps) => {
+  await expect(verifyWeaponSetStub(weaponSetStub(lockedSkillSet, fullDps), upgradeKey))
+    .resolves.toMatchObject([{ dps: 50, ehp: 20 }]);
+});
+
+it.skipIf(!hasLuaJit).each([
+  ["a set 1 weapon", "gear:Weapon 1", 2],
+  ["a swap weapon", "gear:Weapon 1 Swap", 1],
+  ["a jewel in a set 2 passive socket", "jewel:7", 1]
+])("skips %s when the main skill group excludes that weapon set", async (_label, upgradeKey, lockedSkillSet) => {
+  await expect(verifyWeaponSetStub(weaponSetStub(lockedSkillSet), upgradeKey)).resolves.toEqual([null]);
 });

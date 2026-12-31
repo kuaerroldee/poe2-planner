@@ -54,6 +54,12 @@ assert(slot and not slot.inactive)
 
 local allocMode = node and build.spec.allocNodes[node].allocMode
 local weaponSet = slot.weaponSet or (allocMode ~= 0 and allocMode or nil)
+local mainGroup = weaponSet and build.skillsTab.socketGroupList[build.mainSocketGroup]
+if mainGroup and mainGroup["set" .. weaponSet] == false then
+  for index = 1, count do print(prefix .. " " .. index .. " skip") end
+  print(prefix .. " done")
+  return
+end
 if weaponSet then build.itemsTab.activeItemSet.weaponSet = weaponSet end
 
 local calculate, baseline = build.calcsTab:GetMiscCalculator()

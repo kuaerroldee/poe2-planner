@@ -318,7 +318,7 @@ export function OfferSelectionPanel({
             {running ? "Verifying finalists…" : "Verify finalists"}
           </button>
           {result?.status === "ok" && result.skipped ? (
-            <p role="status" className="muted">{result.skipped} {result.skipped === 1 ? "listing needs" : "listings need"} an estimate or manual check in PoB2. Refresh listings if item data is missing.</p>
+            <p role="status" className="muted">{result.skipped} {result.skipped === 1 ? "listing needs" : "listings need"} an estimate or manual check in PoB2, for example when item data is missing (refresh listings) or your main skill cannot use that weapon set.</p>
           ) : result && result.status !== "ok" ? (
             <p role="status" className="muted">{result.message} You can still compare estimates and copy items into PoB2.</p>
           ) : null}
