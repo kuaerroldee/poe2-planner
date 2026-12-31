@@ -1,4 +1,5 @@
 import { afterEach, expect, it, vi } from "vitest";
+import { TradeRateLimitError } from "../../src/core/trade/rate-limiter";
 import { createLiveWatcher, type WatchTarget, type LiveSocketEvents } from "../../src/core/watcher/watcher";
 
 afterEach(() => vi.useRealTimers());
@@ -51,7 +52,7 @@ it("backs off a failing stream and ignores results from retired watches", async 
   });
   const targets = [makeTarget(1)];
   watcher.reconcile(targets, 6, "fixture-session");
-  await vi.advanceTimersByTimeAsync(0);
+  await vi.advanceTimersByTimeAsync(750);
   sockets[0]!.end();
   await vi.advanceTimersByTimeAsync(999);
   expect(sockets).toHaveLength(1);
@@ -86,11 +87,44 @@ it("defers reconnect until the server-supplied retry delay has elapsed", async (
     onStatus: vi.fn()
   });
   watcher.reconcile([makeTarget(1)], 6, "fixture-session");
-  await vi.advanceTimersByTimeAsync(0);
+  await vi.advanceTimersByTimeAsync(750);
   sockets[0]!.end(429, 60_000);
   await vi.advanceTimersByTimeAsync(59_999);
   expect(sockets).toHaveLength(1);
   await vi.advanceTimersByTimeAsync(1);
   expect(sockets).toHaveLength(2);
+  watcher.stop();
+});
+
+it("sends one search for the settled filter revision", async () => {
+  vi.useFakeTimers();
+  const search = vi.fn(async (target: WatchTarget) => target.revision);
+  const watcher = createLiveWatcher({
+    search, connect: () => () => {}, onItems: vi.fn(), onStatus: vi.fn()
+  });
+  for (const revision of ["2", "25", "250"]) {
+    watcher.reconcile([{ ...makeTarget(1), revision }], 6, "fixture-session");
+    await vi.advanceTimersByTimeAsync(200);
+  }
+  await vi.advanceTimersByTimeAsync(2000);
+  expect(search.mock.calls.map(([target]) => target.revision)).toEqual(["250"]);
+  watcher.stop();
+});
+
+it("holds every new Live Search until a search Retry-After has elapsed", async () => {
+  vi.useFakeTimers();
+  const search = vi.fn<(target: WatchTarget) => Promise<string>>()
+    .mockRejectedValueOnce(new TradeRateLimitError("limited", "search", 60_000))
+    .mockResolvedValue("search-id");
+  const watcher = createLiveWatcher({
+    search, connect: () => () => {}, onItems: vi.fn(), onStatus: vi.fn()
+  });
+  watcher.reconcile([makeTarget(1)], 6, "fixture-session");
+  await vi.advanceTimersByTimeAsync(750);
+  watcher.reconcile([{ ...makeTarget(1), revision: "two" }, makeTarget(2)], 6, "fixture-session");
+  await vi.advanceTimersByTimeAsync(59_999);
+  expect(search).toHaveBeenCalledTimes(1);
+  await vi.advanceTimersByTimeAsync(1);
+  expect(search).toHaveBeenCalledTimes(3);
   watcher.stop();
 });

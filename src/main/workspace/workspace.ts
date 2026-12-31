@@ -497,7 +497,7 @@ export function openPlannerWorkspace(options: OpenPlannerWorkspaceOptions): Plan
       if (params.pauseWatch && params.upgradeKey) {
         const filter = readSlotFilters(params.profileId)[params.upgradeKey];
         if (filter?.watchEnabled) liveAlerts.pause(params.profileId, params.upgradeKey);
-        liveAlerts.dismissSlot(params.profileId, params.snapshotId, params.upgradeKey);
+        liveAlerts.dismissSlot(params.profileId, params.upgradeKey);
       }
       db.prepare(
         `INSERT INTO local_overlay_changes (
@@ -798,7 +798,7 @@ export function openPlannerWorkspace(options: OpenPlannerWorkspaceOptions): Plan
       if (!filter?.watchEnabled || !filter.maxPriceEx || item.collected || paused.has(item.key)) continue;
       const defaults = deriveSlotTradeDefaults(item, plan.hardDeficits);
       const { payload } = buildTrade2SearchPayload(item, defaults, {
-        ...filter, rankingMode: "score"
+        ...filter, minScore: 0
       }, catalog);
       const revision = JSON.stringify([
         scope.profileId, scope.league, scope.snapshotId, payload, filter.weights, filter.minScore,
@@ -940,7 +940,7 @@ export function openPlannerWorkspace(options: OpenPlannerWorkspaceOptions): Plan
     async markLiveAlertBought(id) {
       const scope = currentLiveScope();
       const alert = liveAlerts.find(scope, id);
-      if (!alert) throw new Error("This alert is no longer available for this Snapshot.");
+      if (!alert) throw new Error("This alert is no longer available.");
       const plan = readProfilePlanState(scope.profileId).upgradePlan;
       if (!plan?.queue.some((item) => item.key === alert.upgradeKey && !item.collected)) {
         throw new Error("This slot is no longer waiting for an upgrade.");
@@ -1015,10 +1015,11 @@ export function openPlannerWorkspace(options: OpenPlannerWorkspaceOptions): Plan
       const parsedJson = JSON.stringify(parsedWithoutRaw);
       const previous = readLatestSnapshotRow(profileId);
       const previousBuild = previous ? JSON.parse(previous.parsed_json) as ParsedPob2Build : null;
-      const supersededWatches = previousBuild
-        ? Object.values(readSlotFilters(profileId)).filter((filter) => filter.watchEnabled &&
-          snapshotSlotText(previousBuild, filter.upgradeKey) !== snapshotSlotText(parsedWithoutRaw, filter.upgradeKey))
-        : [];
+      const equippedChanged = (key: string) => previousBuild !== null &&
+        snapshotSlotText(previousBuild, key) !== snapshotSlotText(parsedWithoutRaw, key);
+      const supersededWatches = Object.values(readSlotFilters(profileId))
+        .filter((filter) => filter.watchEnabled && equippedChanged(filter.upgradeKey));
+      const supersededAlertKeys = liveAlerts.openKeys(profileId).filter(equippedChanged);
 
       runInTransaction(db, () => {
         db.prepare(
@@ -1038,6 +1039,7 @@ export function openPlannerWorkspace(options: OpenPlannerWorkspaceOptions): Plan
           parsedJson
         );
         for (const watch of supersededWatches) liveAlerts.pause(profileId, watch.upgradeKey);
+        for (const key of supersededAlertKeys) liveAlerts.dismissSlot(profileId, key);
         db.prepare("DELETE FROM local_overlay_changes WHERE profile_id = ?").run(profileId);
         db.prepare("UPDATE profiles SET updated_at = ? WHERE id = ?").run(importedAt, profileId);
         setAppState(ACTIVE_PROFILE_KEY, profileId);

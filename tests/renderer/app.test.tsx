@@ -1329,3 +1329,28 @@ it("shows arriving Live Alerts and records a purchased alert through the existin
   await user.click(drawer.getByRole("button", { name: "Mark Bought" }));
   expect(alerts.markLiveAlertBought).toHaveBeenCalledWith("live-1");
 });
+
+it("surfaces an expired Trade2 session outside the drawer and opens the Setup Wizard", async () => {
+  const user = userEvent.setup();
+  const { ws } = createTestWorkspace(() => new Date());
+  const workspace = await ws.getWorkspaceState();
+  const state: LiveAlertsState = {
+    profileId: workspace.activeProfileId, session: "expired", activeCount: 0,
+    unreadCount: 0, settings: { maxWatches: 6, chime: false }, pausedKeys: [], alerts: []
+  };
+  const alerts = {
+    getLiveAlerts: async () => state,
+    subscribeLiveAlerts: () => () => {}
+  } as unknown as LiveAlertsApi;
+  const setup = {
+    getSetupState: async () => ({
+      complete: true, secureStorage: true, leagues: [], pob2Directory: "", luaJitPath: "",
+      credentials: { poeSession: "saved", discordWebhook: "missing" }
+    })
+  } as unknown as SetupApi;
+  render(<App api={ws} setupApi={setup} liveAlertsApi={alerts} />);
+  const notice = await screen.findByText(/Trade2 session expired/);
+  expect(notice).toBeVisible();
+  await user.click(screen.getByRole("button", { name: "Open Setup Wizard" }));
+  expect(await screen.findByRole("dialog", { name: "Setup Wizard" })).toBeVisible();
+});

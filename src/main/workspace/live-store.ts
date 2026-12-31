@@ -30,7 +30,7 @@ CREATE TABLE IF NOT EXISTS live_alert_history (
 CREATE INDEX IF NOT EXISTS idx_live_alert_seller
   ON live_alert_history(profile_id, league, seller_key, created_ms);
 CREATE INDEX IF NOT EXISTS idx_live_alert_feed
-  ON live_alert_history(profile_id, league, snapshot_id, dismissed, created_ms);
+  ON live_alert_history(profile_id, league, dismissed, created_ms);
 `;
 
 const SELLER_COOLDOWN_MS = 60_000;
@@ -62,7 +62,7 @@ function rowToAlert(row: AlertRow): LiveAlert {
 }
 
 export function createLiveAlertStore(db: DatabaseSync, clock: () => Date) {
-  const scopeValues = (scope: LiveAlertScope) => [scope.profileId, scope.league, scope.snapshotId] as const;
+  const scopeValues = (scope: LiveAlertScope) => [scope.profileId, scope.league] as const;
   return {
     pause(profileId: string, key: string) {
       db.prepare("INSERT OR IGNORE INTO live_watch_pauses (profile_id, upgrade_key) VALUES (?, ?)")
@@ -90,41 +90,46 @@ export function createLiveAlertStore(db: DatabaseSync, clock: () => Date) {
           WHERE profile_id = ? AND league = ? AND seller_key = ? AND created_ms > ?
         )
         ON CONFLICT(profile_id, league, listing_id) DO NOTHING
-      `).run(id, ...scopeValues(scope), key, slot, offer.id, seller, now.getTime(), JSON.stringify(offer), JSON.stringify(statChanges),
+      `).run(id, ...scopeValues(scope), scope.snapshotId, key, slot, offer.id, seller, now.getTime(), JSON.stringify(offer), JSON.stringify(statChanges),
         scope.profileId, scope.league, seller, now.getTime() - SELLER_COOLDOWN_MS);
       return result.changes ? { id, upgradeKey: key, slot, createdAt: now.toISOString(), unread: true, offer, statChanges } : null;
     },
     read(scope: LiveAlertScope) {
       const rows = db.prepare(`
         SELECT id, upgrade_key, slot, created_ms, unread, offer_json, stat_changes_json FROM live_alert_history
-        WHERE profile_id = ? AND league = ? AND snapshot_id = ? AND dismissed = 0
+        WHERE profile_id = ? AND league = ? AND dismissed = 0
         ORDER BY created_ms DESC, rowid DESC LIMIT ?
       `).all(...scopeValues(scope), MAX_VISIBLE_ALERTS) as unknown as AlertRow[];
       const count = db.prepare(`
         SELECT COUNT(*) AS total FROM live_alert_history
-        WHERE profile_id = ? AND league = ? AND snapshot_id = ? AND dismissed = 0 AND unread = 1
+        WHERE profile_id = ? AND league = ? AND dismissed = 0 AND unread = 1
       `).get(...scopeValues(scope)) as { total: number };
       return { alerts: rows.map(rowToAlert), unreadCount: count.total };
     },
     find(scope: LiveAlertScope, id: string) {
       const row = db.prepare(`
         SELECT id, upgrade_key, slot, created_ms, unread, offer_json, stat_changes_json FROM live_alert_history
-        WHERE profile_id = ? AND league = ? AND snapshot_id = ? AND id = ? AND dismissed = 0
+        WHERE profile_id = ? AND league = ? AND id = ? AND dismissed = 0
       `).get(...scopeValues(scope), id) as AlertRow | undefined;
       return row ? rowToAlert(row) : null;
     },
     markRead(scope: LiveAlertScope) {
       db.prepare(`UPDATE live_alert_history SET unread = 0
-        WHERE profile_id = ? AND league = ? AND snapshot_id = ? AND unread = 1`).run(...scopeValues(scope));
+        WHERE profile_id = ? AND league = ? AND unread = 1`).run(...scopeValues(scope));
     },
-    dismissSlot(profileId: string, snapshotId: string, upgradeKey: string) {
+    openKeys(profileId: string) {
+      const rows = db.prepare("SELECT DISTINCT upgrade_key FROM live_alert_history WHERE profile_id = ? AND dismissed = 0")
+        .all(profileId) as Array<{ upgrade_key: string }>;
+      return rows.map((row) => row.upgrade_key);
+    },
+    dismissSlot(profileId: string, upgradeKey: string) {
       db.prepare(`UPDATE live_alert_history SET dismissed = 1, unread = 0
-        WHERE profile_id = ? AND snapshot_id = ? AND upgrade_key = ? AND dismissed = 0`)
-        .run(profileId, snapshotId, upgradeKey);
+        WHERE profile_id = ? AND upgrade_key = ? AND dismissed = 0`)
+        .run(profileId, upgradeKey);
     },
     dismiss(scope: LiveAlertScope, id: string) {
       db.prepare(`UPDATE live_alert_history SET dismissed = 1, unread = 0
-        WHERE profile_id = ? AND league = ? AND snapshot_id = ? AND id = ?`).run(...scopeValues(scope), id);
+        WHERE profile_id = ? AND league = ? AND id = ?`).run(...scopeValues(scope), id);
     }
   };
 }

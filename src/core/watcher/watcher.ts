@@ -1,5 +1,8 @@
+import { TradeRateLimitError } from "../trade/rate-limiter";
+
 export const DEFAULT_WATCH_CAP = 6;
 export const MAX_WATCH_CAP = 12;
+const SEARCH_DEBOUNCE_MS = 750;
 
 export interface WatchTarget {
   key: string;
@@ -9,7 +12,7 @@ export interface WatchTarget {
 
 export interface LiveSocketEvents {
   open(): void;
-  items(ids: string[]): void;
+  items(ids: string[], fetchAlone?: boolean): void;
   end(httpStatus?: number, retryDelayMs?: number): void;
 }
 
@@ -36,13 +39,14 @@ interface Stream<T> {
   stable?: ReturnType<typeof setTimeout>;
   searchId?: string;
   flush?: ReturnType<typeof setTimeout>;
-  pending: Set<string>;
+  pending: Map<string, boolean>;
 }
 
 export function createLiveWatcher<T extends WatchTarget>(deps: WatchDependencies<T>) {
   const streams = new Map<string, Stream<T>>();
   let session: string | undefined;
   let expired = false;
+  let searchRetryAt = 0;
 
   const status = (): WatchStatus => ({
     activeCount: [...streams.values()].filter((stream) => stream.active).length,
@@ -68,6 +72,11 @@ export function createLiveWatcher<T extends WatchTarget>(deps: WatchDependencies
   }
 
   async function start(stream: Stream<T>, credential: string) {
+    const hold = stream.searchId ? 0 : searchRetryAt - Date.now();
+    if (hold > 0) {
+      stream.retry = setTimeout(() => void start(stream, credential), Math.min(hold, 2_147_483_647));
+      return;
+    }
     const controller = stream.controller = new AbortController();
     const { signal } = controller;
 
@@ -95,7 +104,9 @@ export function createLiveWatcher<T extends WatchTarget>(deps: WatchDependencies
         if (signal.aborted || stream.flush || fetching || !stream.pending.size) return;
         stream.flush = setTimeout(() => {
           stream.flush = undefined;
-          const ids = [...stream.pending].slice(0, 30);
+          const [next] = stream.pending;
+          const ids = next![1] ? [next![0]]
+            : [...stream.pending].filter(([, alone]) => !alone).slice(0, 30).map(([id]) => id);
           for (const id of ids) stream.pending.delete(id);
           fetching = true;
           void Promise.resolve().then(() => {
@@ -118,11 +129,11 @@ export function createLiveWatcher<T extends WatchTarget>(deps: WatchDependencies
           stream.stable = setTimeout(() => { stream.attempts = 0; }, 30_000);
           deps.onStatus();
         },
-        items(ids) {
+        items(ids, fetchAlone = false) {
           if (signal.aborted || !stream.active) return;
           for (const id of ids) {
             if (stream.pending.size >= 120) break;
-            stream.pending.add(id);
+            stream.pending.set(id, fetchAlone);
           }
           scheduleBatch();
         },
@@ -130,7 +141,10 @@ export function createLiveWatcher<T extends WatchTarget>(deps: WatchDependencies
       });
       if (signal.aborted) close();
       else stream.disconnect = close;
-    } catch {
+    } catch (error) {
+      if (error instanceof TradeRateLimitError) {
+        searchRetryAt = Math.max(searchRetryAt, Date.now() + (error.retryAfterMs ?? 0));
+      }
       end();
     }
   }
@@ -157,11 +171,12 @@ export function createLiveWatcher<T extends WatchTarget>(deps: WatchDependencies
         }
         for (const target of desired.values()) {
           if (streams.has(target.key)) continue;
-          const stream = {
-            target, attempts: 0, active: false, controller: new AbortController(), pending: new Set<string>()
+          const stream: Stream<T> = {
+            target, attempts: 0, active: false, controller: new AbortController(), pending: new Map()
           };
           streams.set(target.key, stream);
-          void start(stream, session);
+          const credential = session;
+          stream.retry = setTimeout(() => void start(stream, credential), SEARCH_DEBOUNCE_MS);
         }
       }
       deps.onStatus();

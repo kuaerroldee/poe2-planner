@@ -788,6 +788,19 @@ export function App({ api, setupApi, liveAlertsApi, now = () => new Date() }: Ap
           </div>
         ) : null}
 
+        {liveAlerts?.session === "expired" ? (
+          <div className="notice" role="alert">
+            <span>Trade2 session expired. Live Search watches are paused.</span>
+            {setupApi ? (
+              <span className="notice-actions">
+                <button type="button" className="text" onClick={() => void openSetup()}>
+                  Open Setup Wizard
+                </button>
+              </span>
+            ) : null}
+          </div>
+        ) : null}
+
         {view !== "trade" ? (
           <div className="heading line spread">
             <h1>{headingTitle}</h1>

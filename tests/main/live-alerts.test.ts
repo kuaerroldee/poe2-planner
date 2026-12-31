@@ -1,5 +1,7 @@
 import { EventEmitter } from "node:events";
-import { expect, it, vi } from "vitest";
+import { afterEach, expect, it, vi } from "vitest";
+import { Trade2Client } from "../../src/core/trade";
+import { createLiveWatcher } from "../../src/core/watcher/watcher";
 import { connectTradeLiveSocket } from "../../src/main/live-alerts/socket";
 import { createDiscordAlertDispatcher, sendDiscordAlert } from "../../src/main/live-alerts/discord";
 import { registerLiveAlertsIpcHandlers } from "../../src/main/ipc";
@@ -13,8 +15,14 @@ vi.mock("ws", () => ({
       transport.create(url, options, this);
     }
     terminate = vi.fn();
+    ping = vi.fn();
   }
 }));
+
+afterEach(() => vi.useRealTimers());
+
+type FakeSocket = EventEmitter & { terminate: () => void; ping: () => void };
+const lastSocket = () => transport.create.mock.lastCall![2] as FakeSocket;
 
 it.each([401, 403])("handles Trade2 HTTP %i with a fixed TLS host and no cookie forwarding", (status) => {
   const end = vi.fn();
@@ -101,4 +109,70 @@ it("serializes Discord alerts and retries a definitive 429 before sending the ne
   expect(embeds.map((embed) => embed.title)).toEqual(["Ring 1 · First ring", "Ring 1 · First ring", "Ring 1 · Second ring"]);
   expect(embeds[0].fields).toContainEqual({ name: "Item stat changes (estimated)", value: "+35 Life", inline: false });
   controller.abort();
+});
+
+const token = "eyJhbGciOiJIUzI1NiJ9." + "a".repeat(600) + ".sig+/=";
+
+it.each([
+  ["an ID array", { new: ["first", "second"] }, ["first,second"]],
+  ["a single result token", { result: token, count: 2 }, [encodeURIComponent(token)]],
+  ["a result list", { result: ["first", "second"], count: 2 }, ["first,second"]]
+])("fetches the listings announced by %s frame", async (_name, frame, paths) => {
+  vi.useFakeTimers();
+  const request = vi.fn<typeof fetch>(async () => Response.json({ result: [] }));
+  const trade = new Trade2Client({ fetchFn: request });
+  const watcher = createLiveWatcher({
+    search: async () => "search-id",
+    connect: connectTradeLiveSocket,
+    onItems: async (target, searchId, ids, signal) => {
+      await trade.fetchListings(target.league, searchId, ids, null, signal);
+    },
+    onStatus: vi.fn()
+  });
+  watcher.reconcile([{ key: "gear:Ring 1", revision: "v1", league: "Standard" }], 6, "fixture-session");
+  await vi.advanceTimersByTimeAsync(750);
+  lastSocket().emit("open");
+  lastSocket().emit("message", Buffer.from(JSON.stringify(frame)), false);
+  await vi.advanceTimersByTimeAsync(150);
+  expect(request.mock.calls.map(([url]) => url)).toEqual(paths.map((path) =>
+    `https://www.pathofexile.com/api/trade2/fetch/${path}?query=search-id&realm=poe2`
+  ));
+  watcher.stop();
+});
+
+it("fetches each burst result token on its own", async () => {
+  vi.useFakeTimers();
+  const onItems = vi.fn();
+  const watcher = createLiveWatcher({
+    search: async () => "search-id", connect: connectTradeLiveSocket, onItems, onStatus: vi.fn()
+  });
+  watcher.reconcile([{ key: "gear:Ring 1", revision: "v1", league: "Standard" }], 6, "fixture-session");
+  await vi.advanceTimersByTimeAsync(750);
+  lastSocket().emit("open");
+  for (const frame of [{ result: "token-one" }, { new: ["plain-id"] }, { result: "token-two" }]) {
+    lastSocket().emit("message", Buffer.from(JSON.stringify(frame)), false);
+  }
+  await vi.advanceTimersByTimeAsync(1000);
+  expect(onItems.mock.calls.map(([, , ids]) => ids)).toEqual([["token-one"], ["plain-id"], ["token-two"]]);
+  watcher.stop();
+});
+
+it("terminates a half-open socket that stops answering pings and clears the heartbeat on close", async () => {
+  vi.useFakeTimers();
+  const events = { open: vi.fn(), items: vi.fn(), end: vi.fn() };
+  connectTradeLiveSocket(
+    { key: "gear:Ring 1", revision: "v1", league: "Standard" }, "search-id", "fixture-session", events
+  );
+  const socket = lastSocket();
+  socket.emit("open");
+  await vi.advanceTimersByTimeAsync(30_000);
+  socket.emit("pong");
+  await vi.advanceTimersByTimeAsync(30_000);
+  expect(socket.ping).toHaveBeenCalledTimes(2);
+  expect(socket.terminate).not.toHaveBeenCalled();
+  await vi.advanceTimersByTimeAsync(30_000);
+  expect(socket.terminate).toHaveBeenCalledOnce();
+  socket.emit("close");
+  expect(events.end).toHaveBeenCalledOnce();
+  expect(vi.getTimerCount()).toBe(0);
 });

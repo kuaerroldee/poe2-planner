@@ -1321,10 +1321,57 @@ it("persists live alert deduplication and seller cooldown and pauses a bought sl
     const body = (await ws.getWorkspaceState()).slotFilters[bodyKey]!;
     await ws.saveSlotFilter(profileId, { ...body, watchEnabled: true, maxPriceEx: 30 });
     const before = ws.getLiveWatchPlan().targets.find((watch) => watch.key === key)!;
+    const bodyWatch = ws.getLiveWatchPlan().targets.find((watch) => watch.key === bodyKey)!;
+    now += 60_000;
+    ws.recordLiveOffers(before, [{ ...offer, id: "ring-unbought" }]);
+    const [bodyAlert] = ws.recordLiveOffers(bodyWatch, [{
+      ...offer, id: "body-listing", seller: "body-seller", mods: { ...offer.mods, spirit: 40 }
+    }]);
+    expect(ws.readLiveAlerts().unreadCount).toBe(2);
     await ws.importSnapshot(profileId, snapshot.replace("+45 to maximum Life", "+49 to maximum Life"));
     expect(ws.readLiveAlerts().pausedKeys).toEqual([key]);
     expect(ws.getLiveWatchPlan().targets.map((watch) => watch.key)).toEqual([bodyKey]);
     expect(ws.recordLiveOffers(before, [{ ...offer, id: "old-snapshot", seller: "late-seller" }])).toEqual([]);
+    expect(ws.readLiveAlerts().alerts.map((entry) => entry.offer.id)).toEqual(["body-listing"]);
+    expect(ws.readLiveAlerts().unreadCount).toBe(1);
+    await ws.markLiveAlertBought(bodyAlert!.id);
+    expect(ws.readLiveAlerts().alerts).toEqual([]);
+  } finally {
+    ws.close();
+  }
+});
+
+it("leaves the weighted score floor to the local gate in Live Search queries", async () => {
+  const fetchedAt = new Date().toISOString();
+  const ws = openPlannerWorkspace({
+    userDataDir: createTempUserDataDir(),
+    tradeClient: {
+      syncCatalog: async () => ({
+        fetchedAt, leagues: [], itemBases: [],
+        stats: [{ id: "explicit.stat_fire", text: "+#% to Fire Resistance", type: "explicit" }]
+      }),
+      syncEconomyRates: async (league: string) => ({
+        league, fetchedAt, exaltedPerDivine: 85, ratesInExalted: { exalted: 1 }, itemPricesInExalted: {}
+      })
+    } as unknown as Trade2Client
+  });
+  try {
+    const profileId = (await ws.getWorkspaceState()).activeProfileId;
+    await ws.importSnapshot(profileId, createDiffSnapshotPob2Xml());
+    const target = await ws.saveTargetBuild(profileId, {
+      rawInput: createTargetBuildPob2Xml(), guideUrl: "", guideNotes: ""
+    });
+    if (!target.ok) throw new Error(target.error.message);
+    await ws.refreshMarketData(profileId, true);
+    const filter = target.state.slotFilters["gear:Ring 1"]!;
+    const weights = Object.fromEntries(Object.keys(filter.weights).map((stat) => [stat, stat === "fire" ? 1 : 0]));
+    await ws.saveSlotFilter(profileId, {
+      ...filter, watchEnabled: true, maxPriceEx: 30, minScore: 10, rankingMode: "score", weights
+    });
+    const stats = ws.getLiveWatchPlan().targets[0]!.payload.query.stats as Array<{ type: string; value?: unknown }>;
+    const weighted = stats.find((group) => group.type === "weight");
+    expect(weighted).toBeDefined();
+    expect(weighted).not.toHaveProperty("value");
   } finally {
     ws.close();
   }
