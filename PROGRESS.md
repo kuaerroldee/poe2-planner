@@ -1,16 +1,16 @@
 # POE2Planner progress
 
-Updated 2026-12-31 04:45 UTC (12:45 PHT)
+Updated 2026-12-31 10:05 UTC (18:05 PHT)
 
 POE2Planner is a local-first desktop planner for Path of Exile 2. It aims to help a player follow a guide, keep build requirements intact and choose the best upgrade for their budget. The project is complete when GitHub issues #1–#9 have been implemented, validated and merged into `main`.
 
 ## Current status
 
-**Issue #5 is implemented and verified on local branch `feat/5-optimistic-equip-reconciliation` (branched from `main` @ `570b919`, awaiting `/no-mistakes --closes 5`).** Do not push or merge directly — route PR creation through `/no-mistakes`.
+**Issue #3 is implemented on `feat/3-setup-wizard` and awaits PR merge.** Route PR creation through `/no-mistakes` with `--closes 3`. Do not push or merge directly; the merge is left to the player.
 
-**[PR #15](https://github.com/kuaerroldee/poe2-planner/pull/15) merged into `main` at `570b919`, closing Issue #4.** **[PR #13](https://github.com/kuaerroldee/poe2-planner/pull/13) merged at `bdad083` and [PR #14](https://github.com/kuaerroldee/poe2-planner/pull/14) aligned Issues #4/#5 and `AGENTS.md` at `f49bbfd`.**
+**[PR #16](https://github.com/kuaerroldee/poe2-planner/pull/16) merged into `main` at `06e0b40`, closing Issue #5.** **[PR #15](https://github.com/kuaerroldee/poe2-planner/pull/15) merged at `570b919`, closing Issue #4.** **[PR #13](https://github.com/kuaerroldee/poe2-planner/pull/13) merged at `bdad083` and [PR #14](https://github.com/kuaerroldee/poe2-planner/pull/14) aligned Issues #4/#5 and `AGENTS.md` at `f49bbfd`.**
 
-**The Electron app** now implements PoB2 Snapshot/Target Build import, Milestone Bundles, `poe.ninja` economy pricing, Trade2 catalog/search/fetch with shared rate limiting, the redesigned **Upgrade plan**, listing drawer, **Trade** editor, **Character** view, **Guide** view, and optimistic local equip (**Mark Bought**, `Ctrl+C` **Paste Item**, collect-then-apply **Milestone Bundles**, **Undo last** / **Revert**, and **Sync PoB2** reconciliation) backed by SQLite `v4`. Issues #1, #2, and #4 are closed. Open issues remaining: #3, #6–#9 (plus #5 awaiting PR merge).
+**The Electron app** now implements PoB2 Snapshot/Target Build import, Milestone Bundles, `poe.ninja` economy pricing, Trade2 catalog/search/fetch with shared rate limiting, the redesigned **Upgrade plan**, listing drawer, **Trade** editor, **Character** view, **Guide** view, and optimistic local equip (**Mark Bought**, `Ctrl+C` **Paste Item**, collect-then-apply **Milestone Bundles**, **Undo last** / **Revert**, and **Sync PoB2** reconciliation) backed by SQLite `v4`. The #3 branch adds the **Setup Wizard**. Issues #1, #2, #4 and #5 are closed. Open issues remaining: #6–#9 (plus #3 awaiting PR merge).
 
 The [product scope](docs/poe2-build-planner-design.md) and [original prototype](docs/poe2-build-planner-visual.html) remain intact. The [redesign plan](docs/poe2-build-planner-redesign.md), [product principles](PRODUCT.md), [visual guide](DESIGN.md) and [asset sources](docs/redesign/README.md) describe the approved redesign.
 
@@ -18,17 +18,17 @@ The [product scope](docs/poe2-build-planner-design.md) and [original prototype](
 
 ## Where to resume
 
-**Recommended next step — run `/no-mistakes` on `feat/5-optimistic-equip-reconciliation` with `--closes 5`** to validate, push, and open the PR for [#5, optimistic local equip and Snapshot reconciliation](https://github.com/kuaerroldee/poe2-planner/issues/5). [#3, Setup Wizard](https://github.com/kuaerroldee/poe2-planner/issues/3) is independently available. Once both #3 and #5 merge, [#6, Live Search and Discord](https://github.com/kuaerroldee/poe2-planner/issues/6) unlocks.
+**Recommended next step — finish the `/no-mistakes` run for `feat/3-setup-wizard` and review its PR** for [#3, Setup Wizard](https://github.com/kuaerroldee/poe2-planner/issues/3). Once #3 merges, [#6, Live Search and Discord](https://github.com/kuaerroldee/poe2-planner/issues/6) unlocks.
 
-1. **Aligned #4 and #5 with the redesign.** Issues [#4](https://github.com/kuaerroldee/poe2-planner/issues/4) (closed via PR #15) and [#5](https://github.com/kuaerroldee/poe2-planner/issues/5) (implemented on `feat/5-optimistic-equip-reconciliation`) match [PR #13](https://github.com/kuaerroldee/poe2-planner/pull/13). [AGENTS.md](AGENTS.md) points implementation and review sessions to [the redesign plan](docs/poe2-build-planner-redesign.md) and [interactive prototype](docs/poe2-build-planner-redesign.html).
+1. **Aligned #4 and #5 with the redesign.** Issues [#4](https://github.com/kuaerroldee/poe2-planner/issues/4) (closed via PR #15) and [#5](https://github.com/kuaerroldee/poe2-planner/issues/5) (closed via PR #16) match [PR #13](https://github.com/kuaerroldee/poe2-planner/pull/13). [AGENTS.md](AGENTS.md) points implementation and review sessions to [the redesign plan](docs/poe2-build-planner-redesign.md) and [interactive prototype](docs/poe2-build-planner-redesign.html).
 2. **Keep upgrade order and listing order separate.** Start with `buildUpgradePlan` in [plan.ts](src/core/pob/diff/plan.ts) and [UpgradePlanView.tsx](src/renderer/views/UpgradePlanView.tsx). Preserve requirement fixes and milestone locks when adding damage and effective HP gains per unit of currency. Within a slot, apply hard requirements before ranking offers. Use the cheapest eligible offer for plan and alert prices. Omit unavailable prices and flag unknown requirements.
 3. **Issues #4 and #5 are implemented and tested with mocked responses.** See [Issue #4 notes](#issue-4--economy-pricing-trade2-acceptable-item-finder--redesigned-ui) and [Issue #5 notes](#issue-5--optimistic-local-equip-paste-item--snapshot-reconciliation).
 
 | Remaining issue | Open blockers |
 | --- | --- |
-| [#3, Setup Wizard, OS-encrypted credentials and connection tests](https://github.com/kuaerroldee/poe2-planner/issues/3) | none |
-| [#6, Live Search, alerts and Discord](https://github.com/kuaerroldee/poe2-planner/issues/6) | #3, #5 (PR pending) |
-| [#7, optional headless PoB2 verification and copy fallback](https://github.com/kuaerroldee/poe2-planner/issues/7) | #3 |
+| [#3, Setup Wizard, OS-encrypted credentials and connection tests](https://github.com/kuaerroldee/poe2-planner/issues/3) | none (PR pending) |
+| [#6, Live Search, alerts and Discord](https://github.com/kuaerroldee/poe2-planner/issues/6) | #3 (PR pending) |
+| [#7, optional headless PoB2 verification and copy fallback](https://github.com/kuaerroldee/poe2-planner/issues/7) | #3 (PR pending) |
 | [#8, secret-free Guide Preset export and import](https://github.com/kuaerroldee/poe2-planner/issues/8) | none |
 | [#9, packaging, system tray and friend installation](https://github.com/kuaerroldee/poe2-planner/issues/9) | #6, #7, #8 |
 
@@ -130,8 +130,8 @@ Merged via [PR #15](https://github.com/kuaerroldee/poe2-planner/pull/15) into `m
 
 Implemented on `feat/3-setup-wizard` from `main` at `06e0b40` after approval of the API and TDD seams.
 
-- The three-step Setup Wizard opens on first run and from the top bar. It sets the active profile's Trade league, checks the optional local PoB2 and LuaJIT paths, and provides illustrated walkthroughs and on-demand tests for optional Live Search and Discord credentials.
-- The main process saves encrypted credentials using Electron `safeStorage` in OS AppData. It rejects Linux's `basic_text` backend. An unpackaged build can read `POESESSID` and `DISCORD_WEBHOOK_URL` from the gitignored `.env.local`, which takes precedence over saved credentials. The renderer receives credential status and only handles new drafts in the masked form inputs.
+- The three-step Setup Wizard opens on first run and from the top bar. It sets the active profile's Trade league (typed freely, or picked from the Trade2 list when one is loaded, so an unavailable or incomplete catalog never blocks Setup), discards cached listings when that league changes, checks the optional local PoB2 and LuaJIT paths, and provides illustrated walkthroughs and on-demand tests for optional Live Search and Discord credentials.
+- The main process saves encrypted credentials using Electron `safeStorage` in OS AppData. It rejects Linux's `basic_text` backend. An unpackaged build can read `POESESSID` and `DISCORD_WEBHOOK_URL` from the gitignored `.env.local`, which takes precedence over saved credentials. The renderer receives credential status and only handles new drafts in the masked form inputs. A saved credential can be removed in Setup. The Trade2 connection test shares the app's Trade2 rate limiter.
 - Standards and spec review led to independent Trade2 league loading, native dialog focus restoration, a draft keyed to its profile, shared validation limits, and clearer path and unavailable-storage checks. The PoB2 check verifies the wrapper and executable paths. Running PoB2 to evaluate builds is Issue #7.
 - `npm run typecheck`, `npm test` (11 suites, 111 tests), and `npm run build` passed. An isolated Electron 39 smoke test at 960 × 620 covered first-run setup, Linux `basic_text` refusal, completion after skipping credentials, persistence across restart, reopening, and focus restoration. Connection checks use mocked responses in tests. The live Trade2 settings endpoint returned HTTP 401 without a session.
 
@@ -140,14 +140,14 @@ Implemented on `feat/3-setup-wizard` from `main` at `06e0b40` after approval of 
 - **Queue order.** `cap-fix` → `milestone-ready` → `general` → `milestone-locked`. Clear `addressesDeficits` on locked rows so an unavailable piece cannot appear to solve a requirement.
 - **Missing evidence.** Each non-gear detector runs in isolation. A missing candidate can mean a detector failed or the target changed. Use `targetKeys` and `failedModules` to mark such members **Unverified**. Assuming that every absent candidate was already equipped could falsely complete a bundle.
 - **Electron boundaries.** [The main process](src/main/index.ts) enables context isolation and sandboxing, disables Node integration, guards navigation and accepts the dev server URL only when unpackaged. A static CSP meta tag broke Vite hot reload, so the app sets a production response header. External links go through `isSafeHttpUrl` and `shell.openExternal` with error handling.
-- **IPC changes.** Keep [shared constants](src/shared/constants.ts), [channels](src/shared/ipc-channels.ts), [API types](src/shared/planner-api.ts), [preload](src/preload/index.ts) and [handlers](src/main/ipc.ts) in sync. Validate lengths, finite numbers, bounds and `PREREQ_KEYS` in the main process.
+- **IPC changes.** Keep [shared constants](src/shared/constants.ts), [channels](src/shared/ipc-channels.ts), [API types](src/shared/planner-api.ts), [preload](src/preload/index.ts) and [handlers](src/main/ipc.ts) in sync. Setup keeps its channels and API types together in [setup-api.ts](src/shared/setup-api.ts). Validate lengths, finite numbers, bounds and `PREREQ_KEYS` in the main process.
 - **Accessibility.** Keep native dialogs with focus restoration, expandable `details` rows and arrow-key navigation with roving focus on the category tabs. The original opacity reduction failed contrast checks. Locked rows now use a solid background and warning border.
 
 ## Known issues and deferred work
 
 - Bundle keys currently represent a whole passive tree or gem group (`passives:tree`, `gem:<group>`). Individual clusters and supports lack separate keys. Single-piece bundles are allowed, removal has no confirmation, and `sort_order` is reserved for later reordering.
 - [format.ts](src/renderer/format.ts) warns below 50% Chaos resistance. The diff engine caps a positive Target Build requirement at 75% and raises it to meet any higher minimum from an incomplete bundle. The two can disagree.
-- The implementation uses `src/main/workspace/` and a separate `milestone_bundles` table. The original blueprint refers to `src/main/storage/` and an inline column. The packaged `app.asar` sibling path check remains part of #9.
+- The implementation uses `src/main/workspace/` and a separate `milestone_bundles` table. The original blueprint refers to `src/main/storage/` and an inline column. Setup settings and credential ciphertext share the `setup_settings` entry in `app_state`, not the blueprint's `encrypted_secrets` table. The packaged `app.asar` sibling path check remains part of #9.
 - Node 22 can print an experimental SQLite warning during Vitest. The warning alone does not indicate a test failure.
 
 ## Working agreements
