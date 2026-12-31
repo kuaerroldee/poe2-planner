@@ -1,3 +1,4 @@
+import { SETUP_CHANNELS, type SetupApi } from "../shared/setup-api";
 import { contextBridge, ipcRenderer } from "electron";
 import type { SlotFilterConfig } from "../core/trade";
 import { IPC_CHANNELS } from "../shared/ipc-channels";
@@ -47,3 +48,14 @@ const plannerApi: PlannerApi = {
 };
 
 contextBridge.exposeInMainWorld("plannerApi", plannerApi);
+
+
+const setupApi: SetupApi = {
+  getSetupState: (refreshLeagues) => ipcRenderer.invoke(SETUP_CHANNELS.getSetupState, refreshLeagues),
+  saveSetup: (input) => ipcRenderer.invoke(SETUP_CHANNELS.saveSetup, input),
+  verifyPob2Installation: (input) => ipcRenderer.invoke(SETUP_CHANNELS.verifyPob2Installation, input),
+  testTradeConnection: (value) => ipcRenderer.invoke(SETUP_CHANNELS.testTradeConnection, value),
+  sendDiscordTest: (value) => ipcRenderer.invoke(SETUP_CHANNELS.sendDiscordTest, value)
+};
+
+contextBridge.exposeInMainWorld("setupApi", setupApi);

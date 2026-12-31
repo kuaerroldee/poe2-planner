@@ -10,6 +10,6 @@ if (!rootEl) {
 
 createRoot(rootEl).render(
   <StrictMode>
-    <App api={window.plannerApi} />
+    <App api={window.plannerApi} setupApi={window.setupApi} />
   </StrictMode>
 );

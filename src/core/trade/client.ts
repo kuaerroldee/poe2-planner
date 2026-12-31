@@ -11,9 +11,9 @@ import type {
   TradeStatKey
 } from "./types";
 
-const TRADE2_ORIGIN = "https://www.pathofexile.com";
+export const TRADE2_ORIGIN = "https://www.pathofexile.com";
 const POE_NINJA_ORIGIN = "https://poe.ninja";
-const DEFAULT_USER_AGENT = "POE2Planner/0.1 (local desktop build planner)";
+export const DEFAULT_TRADE_USER_AGENT = "POE2Planner/0.1 (local desktop build planner)";
 const FETCH_BATCH_SIZE = 10;
 const MAX_FETCH_IDS = 30;
 const ECONOMY_CATEGORIES = ["Currency", "Delirium", "Runes", "SoulCores"] as const;
@@ -230,13 +230,14 @@ export class Trade2Client {
   private readonly economyRateLimiter: TradeRateLimiter;
   private readonly clock: () => Date;
   private readonly userAgent: string;
+  private leagueRequest: Promise<string[]> | null = null;
 
   constructor(options: Trade2ClientOptions = {}) {
     this.fetchFn = options.fetchFn ?? fetch;
     this.rateLimiter = options.rateLimiter ?? new TradeRateLimiter();
     this.economyRateLimiter = options.economyRateLimiter ?? new TradeRateLimiter();
     this.clock = options.clock ?? (() => new Date());
-    this.userAgent = options.userAgent ?? DEFAULT_USER_AGENT;
+    this.userAgent = options.userAgent ?? DEFAULT_TRADE_USER_AGENT;
   }
 
   private defaultHeaders(): Record<string, string> {
@@ -246,13 +247,38 @@ export class Trade2Client {
     };
   }
 
+  syncLeagues(): Promise<string[]> {
+    this.leagueRequest ??= this.fetchLeagues().finally(() => {
+      this.leagueRequest = null;
+    });
+    return this.leagueRequest;
+  }
+
+  private async fetchLeagues(): Promise<string[]> {
+    const response = await this.rateLimiter.schedule("catalog", () =>
+      this.fetchFn(`${TRADE2_ORIGIN}/api/trade2/data/leagues`, {
+        headers: this.defaultHeaders(),
+        signal: AbortSignal.timeout(8000)
+      })
+    );
+    if (!response.ok) {
+      await response.body?.cancel();
+      throw new Error(`Failed to fetch Trade2 leagues (HTTP ${response.status}).`);
+    }
+    const json = asRecord(await response.json());
+    const leagues: string[] = [];
+    for (const raw of asArray(json?.result)) {
+      const entry = asRecord(raw);
+      if (!entry || typeof entry.id !== "string") continue;
+      const realm = typeof entry.realm === "string" ? entry.realm.toLowerCase() : "poe2";
+      if (realm === "poe2") leagues.push(entry.id);
+    }
+    return leagues;
+  }
+
   async syncCatalog(): Promise<TradeCatalogSnapshot> {
-    const [leaguesRes, statsRes, itemsRes] = await Promise.all([
-      this.rateLimiter.schedule("catalog", () =>
-        this.fetchFn(`${TRADE2_ORIGIN}/api/trade2/data/leagues`, {
-          headers: this.defaultHeaders()
-        })
-      ),
+    const [leagues, statsRes, itemsRes] = await Promise.all([
+      this.syncLeagues(),
       this.rateLimiter.schedule("catalog", () =>
         this.fetchFn(`${TRADE2_ORIGIN}/api/trade2/data/stats`, {
           headers: this.defaultHeaders()
@@ -265,9 +291,6 @@ export class Trade2Client {
       )
     ]);
 
-    if (!leaguesRes.ok) {
-      throw new Error(`Failed to fetch Trade2 leagues (HTTP ${leaguesRes.status}).`);
-    }
     if (!statsRes.ok) {
       throw new Error(`Failed to fetch Trade2 stats (HTTP ${statsRes.status}).`);
     }
@@ -275,19 +298,8 @@ export class Trade2Client {
       throw new Error(`Failed to fetch Trade2 items (HTTP ${itemsRes.status}).`);
     }
 
-    const leaguesJson = asRecord(await leaguesRes.json());
     const statsJson = asRecord(await statsRes.json());
     const itemsJson = asRecord(await itemsRes.json());
-
-    const leagues: string[] = [];
-    for (const raw of asArray(leaguesJson?.result)) {
-      const entry = asRecord(raw);
-      if (!entry || typeof entry.id !== "string") continue;
-      const realm = typeof entry.realm === "string" ? entry.realm.toLowerCase() : "poe2";
-      if (realm === "poe2") {
-        leagues.push(entry.id);
-      }
-    }
 
     const stats: TradeCatalogStatEntry[] = [];
     for (const rawGroup of asArray(statsJson?.result)) {

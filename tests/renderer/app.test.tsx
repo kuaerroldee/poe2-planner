@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import type { SetupApi } from "../../src/shared/setup-api";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -1147,5 +1148,142 @@ describe("App (Redesigned Upgrade plan + Trade editor)", () => {
         within(screen.getByRole("main")).queryByText(/unverified local change/i)
       ).not.toBeInTheDocument();
     });
+  });
+});
+
+describe("Setup Wizard", () => {
+  it("opens on first run, masks optional drafts, and lets players skip and reopen Setup", async () => {
+    const user = userEvent.setup();
+    const { ws } = createTestWorkspace(() => new Date());
+    const setup: SetupApi = {
+      getSetupState: vi.fn<SetupApi["getSetupState"]>(async (refreshLeagues) => ({
+        complete: false,
+        secureStorage: true,
+        leagues: refreshLeagues ? ["Current League", "Standard"] : [],
+        pob2Directory: "",
+        luaJitPath: "",
+        credentials: { poeSession: "missing", discordWebhook: "missing" }
+      })),
+      saveSetup: vi.fn(() => ws.getWorkspaceState()),
+      verifyPob2Installation: vi.fn(),
+      testTradeConnection: vi.fn<SetupApi["testTradeConnection"]>(async () => ({ status: "ok", message: "Trade2 accepted your session." })),
+      sendDiscordTest: vi.fn()
+    };
+    render(<App api={ws} setupApi={setup} />);
+
+    const wizard = await screen.findByRole("dialog", { name: "Setup Wizard" });
+    const step = within(wizard);
+    const league = step.getByLabelText("Active PoE 2 Trade league");
+    expect(league).toHaveValue("Dawn of the Hunt");
+    const picker = await step.findByRole("combobox", { name: "Current leagues" });
+    expect(within(picker).getByRole("option", { name: "Standard" })).toBeInTheDocument();
+    await user.selectOptions(picker, "Current League");
+    expect(league).toHaveValue("Current League");
+    await user.clear(league);
+    expect(step.getByRole("button", { name: "Next" })).toBeDisabled();
+    await user.type(league, "Private League");
+    await user.click(step.getByRole("button", { name: "Next" }));
+    const cookie = step.getByLabelText("POESESSID");
+    expect(cookie).toHaveAttribute("type", "password");
+    await user.type(cookie, "fixture-session");
+    await user.click(step.getByRole("button", { name: "Show POESESSID" }));
+    expect(cookie).toHaveAttribute("type", "text");
+    await user.click(step.getByRole("button", { name: "Hide POESESSID" }));
+    expect(cookie).toHaveAttribute("type", "password");
+    await user.click(step.getByRole("button", { name: "Test Connection" }));
+    expect(await step.findByText("Trade2 accepted your session.")).toBeVisible();
+    expect(setup.testTradeConnection).toHaveBeenCalledWith("fixture-session");
+    await user.click(step.getByRole("button", { name: "Skip for now" }));
+    expect(step.getByLabelText("Discord webhook URL")).toHaveAttribute("type", "password");
+    await user.click(step.getByRole("button", { name: "Back" }));
+    expect(cookie).toHaveValue("");
+    await user.click(step.getByRole("button", { name: "Next" }));
+    await user.click(step.getByRole("button", { name: "Done" }));
+    expect(setup.saveSetup).toHaveBeenCalledWith({
+      profileId: (await ws.getWorkspaceState()).activeProfileId,
+      league: "Private League", pob2Directory: "", luaJitPath: ""
+    });
+    await user.click(screen.getByRole("button", { name: "Setup" }));
+    expect(await screen.findByRole("dialog", { name: "Setup Wizard" })).toBeVisible();
+  });
+
+  it("applies a market refresh still in flight after Setup saves the same league", async () => {
+    const user = userEvent.setup();
+    const { ws } = createTestWorkspace(() => new Date());
+    const refreshMarketData = ws.refreshMarketData.bind(ws);
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => { release = resolve; });
+    vi.spyOn(ws, "refreshMarketData").mockImplementation(async (...args) => {
+      await gate;
+      return refreshMarketData(...args);
+    });
+    const setup: SetupApi = {
+      getSetupState: vi.fn<SetupApi["getSetupState"]>(async () => ({
+        complete: false,
+        secureStorage: true,
+        leagues: [],
+        pob2Directory: "",
+        luaJitPath: "",
+        credentials: { poeSession: "missing", discordWebhook: "missing" }
+      })),
+      saveSetup: vi.fn(() => ws.getWorkspaceState()),
+      verifyPob2Installation: vi.fn(),
+      testTradeConnection: vi.fn(),
+      sendDiscordTest: vi.fn()
+    };
+    render(<App api={ws} setupApi={setup} />);
+
+    const step = within(await screen.findByRole("dialog", { name: "Setup Wizard" }));
+    await user.click(step.getByRole("button", { name: "Next" }));
+    await user.click(step.getByRole("button", { name: "Skip for now" }));
+    await user.click(step.getByRole("button", { name: "Done" }));
+    await vi.waitFor(() => expect(screen.queryByRole("dialog", { name: "Setup Wizard" })).not.toBeInTheDocument());
+    release();
+
+    expect(await screen.findByText("1 Div = 85 ex")).toBeVisible();
+  });
+
+  it("skips replacement drafts but keeps explicit removals of saved credentials", async () => {
+    const user = userEvent.setup();
+    const { ws } = createTestWorkspace(() => new Date());
+    const saveSetup = vi.fn<SetupApi["saveSetup"]>(() => ws.getWorkspaceState());
+    const setup: SetupApi = {
+      getSetupState: vi.fn<SetupApi["getSetupState"]>(async () => ({
+        complete: true,
+        secureStorage: true,
+        leagues: [],
+        pob2Directory: "",
+        luaJitPath: "",
+        credentials: { poeSession: "stored", discordWebhook: "stored" }
+      })),
+      saveSetup,
+      verifyPob2Installation: vi.fn(),
+      testTradeConnection: vi.fn(),
+      sendDiscordTest: vi.fn()
+    };
+    render(<App api={ws} setupApi={setup} />);
+    const openWizard = async () => {
+      const button = await screen.findByRole("button", { name: "Setup" });
+      await vi.waitFor(() => expect(button).toBeEnabled());
+      await user.click(button);
+      return within(await screen.findByRole("dialog", { name: "Setup Wizard" }));
+    };
+
+    let step = await openWizard();
+    await user.click(step.getByRole("button", { name: "Next" }));
+    await user.type(step.getByLabelText("POESESSID"), "unsaved-session");
+    await user.click(step.getByRole("button", { name: "Skip for now" }));
+    await user.type(step.getByLabelText("Discord webhook URL"), "unsaved-webhook");
+    await user.click(step.getByRole("button", { name: "Skip Discord" }));
+    expect(saveSetup.mock.lastCall?.[0]).not.toHaveProperty("poeSession");
+    expect(saveSetup.mock.lastCall?.[0]).not.toHaveProperty("discordWebhook");
+
+    step = await openWizard();
+    await user.click(step.getByRole("button", { name: "Next" }));
+    await user.click(step.getByRole("checkbox", { name: "Remove saved credential" }));
+    await user.click(step.getByRole("button", { name: "Skip for now" }));
+    await user.click(step.getByRole("checkbox", { name: "Remove saved credential" }));
+    await user.click(step.getByRole("button", { name: "Skip Discord" }));
+    expect(saveSetup.mock.lastCall?.[0]).toMatchObject({ poeSession: null, discordWebhook: null });
   });
 });
