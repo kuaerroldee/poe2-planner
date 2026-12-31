@@ -1063,6 +1063,8 @@ describe("App (Redesigned Upgrade plan + Trade editor)", () => {
     await user.click(screen.getByRole("button", { name: /Ring 1 —/i }));
     const ringDrawer = await screen.findByRole("dialog");
     expect(await within(ringDrawer).findByText("Viper Band")).toBeInTheDocument();
+    expect(within(ringDrawer).getByText("Life")).toBeInTheDocument();
+    expect(within(ringDrawer).getByText("+17")).toBeInTheDocument();
     await user.click(within(ringDrawer).getByRole("button", { name: /Mark Viper Band bought/i }));
 
     expect(await screen.findByText(/Viper Band bought · 1 unverified local change/i)).toBeInTheDocument();

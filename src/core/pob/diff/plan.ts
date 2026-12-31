@@ -240,7 +240,10 @@ function evaluateBundles(
       ? estimatePassiveRespecGold(passiveRespecNodes, snapshot.build.level)
       : null;
 
-    const allUnmet = [...unmetPrerequisites];
+    const allUnmet =
+      allCollectibleReady && !projectedPrerequisitesMet
+        ? [...unmetPostSwap]
+        : [...unmetPrerequisites];
     if (uniqueKeys.length === 0) {
       allUnmet.push("No upgrade pieces configured");
     } else if (unverifiedLabels.length > 0) {

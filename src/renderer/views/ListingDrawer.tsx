@@ -62,6 +62,8 @@ export function buildOfferPreviewLines(
     pushDelta("Dexterity", newStats.dex - oldStats.dex);
     pushDelta("Intelligence", newStats.int - oldStats.int);
     pushDelta("Spirit", newStats.spirit - oldStats.spirit);
+    pushDelta("Life", newStats.life - oldStats.life);
+    pushDelta("Energy Shield", newStats.energyShield - oldStats.energyShield);
   }
   if (typeof offer.dpsDelta === "number" && Number.isFinite(offer.dpsDelta)) {
     lines.push({

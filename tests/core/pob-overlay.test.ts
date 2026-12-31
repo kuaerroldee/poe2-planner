@@ -71,7 +71,8 @@ describe("extractOverlayItemStats & buildOfferRawText", () => {
 
   it("computes a separate deterministic passive respec gold estimate", () => {
     expect(estimatePassiveRespecGold(0, 89)).toBeNull();
-    expect(estimatePassiveRespecGold(6, 89)).toBe(6 * Math.round(89 * 53));
+    expect(estimatePassiveRespecGold(6, 89)).toBe(28302);
+    expect(estimatePassiveRespecGold(3, 1)).toBe(300);
   });
 });
 
@@ -324,5 +325,171 @@ describe("applyLocalOverlay", () => {
     const undone = applyLocalOverlay(snapshot, allCollectedChanges, target, [bundle]);
     expect(undone.projectedSnapshot.vitals.spirit.total).toBe(130);
     expect(Object.keys(undone.collectedByKey)).toHaveLength(2);
+  });
+
+  it("marks a fully collected bundle locked with post-swap unmet prerequisites when swapping breaks a prerequisite", () => {
+    const snapshot = parseBuild(
+      createDiffSnapshotPob2Xml({ spirit: 170, fireResist: 75, chaosResist: 50, str: 120, reqStr: 114 })
+    );
+    const armour = snapshot.items.find((i) => i.slot === "Body Armour")!;
+    armour.rawText = "Rarity: RARE\nCurrent Jacket\nSleek Jacket\nSpirit: 40\nImplicits: 0\n+40 to Spirit";
+    const target = parseBuild(createTargetBuildPob2Xml());
+    const bundle: MilestoneBundleDefinition = {
+      id: "bundle-post-swap",
+      name: "Armour swap",
+      notes: "",
+      prerequisites: { minSpirit: 160 },
+      memberKeys: ["gear:Body Armour"]
+    };
+
+    const collected = applyLocalOverlay(
+      snapshot,
+      [
+        {
+          id: "c1",
+          seq: 1,
+          kind: "collect-bundle-piece",
+          upgradeKey: "gear:Body Armour",
+          bundleId: "bundle-post-swap",
+          label: "Low Spirit Jacket collected",
+          payload: {
+            name: "Low Spirit Jacket",
+            baseType: "Sleek Jacket",
+            rarity: "Rare",
+            rawText: "Rarity: RARE\nLow Spirit Jacket\nSleek Jacket\nSpirit: 10\nImplicits: 0\n+10 to Spirit",
+            costEx: 50,
+            source: "trade-listing"
+          },
+          createdAt: "2026-12-31T00:00:00.000Z"
+        }
+      ],
+      target,
+      [bundle]
+    );
+
+    const plan = buildUpgradePlan({
+      snapshot: collected.projectedSnapshot,
+      targetBuild: target,
+      milestoneBundles: [bundle],
+      overlay: {
+        completedKeys: collected.completedKeys,
+        collectedByKey: collected.collectedByKey,
+        appliedBundleIds: collected.appliedBundleIds
+      }
+    });
+    const status = plan.milestoneBundles[0]!;
+    expect(status.projectedPrerequisitesMet).toBe(false);
+    expect(status.canApplyTogether).toBe(false);
+    expect(status.status).toBe("locked");
+    expect(status.unmetPrerequisites).toEqual(["Spirit 140/160"]);
+  });
+
+  it("ignores collected pieces removed from a bundle before apply-bundle replays", () => {
+    const snapshot = parseBuild(
+      createDiffSnapshotPob2Xml({ spirit: 130, fireResist: 75, chaosResist: 50, str: 120, reqStr: 114 })
+    );
+    const target = parseBuild(createTargetBuildPob2Xml());
+    const editedBundle: MilestoneBundleDefinition = {
+      id: "bundle-edited",
+      name: "Edited swap",
+      notes: "",
+      prerequisites: {},
+      memberKeys: ["jewel:26725"]
+    };
+
+    const result = applyLocalOverlay(
+      snapshot,
+      [
+        {
+          id: "c1",
+          seq: 1,
+          kind: "collect-bundle-piece",
+          upgradeKey: "gear:Body Armour",
+          bundleId: "bundle-edited",
+          label: "Mirage Shroud collected",
+          payload: {
+            name: "Mirage Shroud",
+            baseType: "Sleek Jacket",
+            rarity: "Rare",
+            rawText: "Rarity: RARE\nMirage Shroud\nSleek Jacket\nSpirit: 52\nImplicits: 0\n+52 to Spirit",
+            costEx: 245,
+            source: "trade-listing"
+          },
+          createdAt: "2026-12-31T00:00:00.000Z"
+        },
+        {
+          id: "c2",
+          seq: 2,
+          kind: "collect-bundle-piece",
+          upgradeKey: "jewel:26725",
+          bundleId: "bundle-edited",
+          label: "Gale Prism collected",
+          payload: {
+            name: "Gale Prism",
+            baseType: "Emerald",
+            rarity: "Rare",
+            rawText: "Rarity: RARE\nGale Prism\nEmerald\nImplicits: 0\n8% of Damage taken Recouped as Life",
+            costEx: 58,
+            source: "trade-listing"
+          },
+          createdAt: "2026-12-31T00:00:01.000Z"
+        },
+        {
+          id: "c3",
+          seq: 3,
+          kind: "apply-bundle",
+          upgradeKey: null,
+          bundleId: "bundle-edited",
+          label: "Edited swap applied",
+          payload: null,
+          createdAt: "2026-12-31T00:00:02.000Z"
+        }
+      ],
+      target,
+      [editedBundle]
+    );
+
+    expect(result.projectedSnapshot.vitals.spirit.total).toBe(130);
+    expect(result.completedKeys.has("gear:Body Armour")).toBe(false);
+    expect(result.summary.equippedKeys).not.toContain("gear:Body Armour");
+    expect(result.completedKeys.has("jewel:26725")).toBe(true);
+    expect(result.summary.equippedKeys).toContain("jewel:26725");
+  });
+
+  it("ignores malformed jewel upgrade keys without inserting nodeId 0 or mutating vitals", () => {
+    const snapshot = parseBuild(
+      createDiffSnapshotPob2Xml({ spirit: 130, fireResist: 64, chaosResist: 50, str: 112, reqStr: 114 })
+    );
+    const initialJewels = snapshot.jewels.length;
+    const initialFire = snapshot.vitals.resistances.fire;
+
+    const result = applyLocalOverlay(
+      snapshot,
+      [
+        {
+          id: "c1",
+          seq: 1,
+          kind: "equip-standalone",
+          upgradeKey: "jewel:",
+          bundleId: null,
+          label: "Bad jewel",
+          payload: {
+            name: "Bad Jewel",
+            baseType: "Emerald",
+            rarity: "Rare",
+            rawText: "Rarity: RARE\nBad Jewel\nEmerald\nImplicits: 0\n+20% to Fire Resistance",
+            costEx: 10,
+            source: "pasted-item"
+          },
+          createdAt: "2026-12-31T00:00:00.000Z"
+        }
+      ],
+      null,
+      []
+    );
+
+    expect(result.projectedSnapshot.jewels).toHaveLength(initialJewels);
+    expect(result.projectedSnapshot.jewels.some((j) => j.nodeId === 0)).toBe(false);
+    expect(result.projectedSnapshot.vitals.resistances.fire).toBe(initialFire);
   });
 });

@@ -653,6 +653,7 @@ export function openPlannerWorkspace(options: OpenPlannerWorkspaceOptions): Plan
       effectiveSnapshot,
       milestoneBundles,
       localOverlay,
+      completedKeys: overlayResult ? overlayResult.completedKeys : new Set<string>(),
       economyRates,
       effectiveFilters,
       evaluatedResults,
@@ -1162,6 +1163,31 @@ export function openPlannerWorkspace(options: OpenPlannerWorkspaceOptions): Plan
           (b) => b.status !== "complete" && b.members.some((m) => m.upgradeKey === input.upgradeKey)
         ) ?? null;
 
+      if (activeBundle) {
+        const lastCollected = [...planState.localOverlay.changes]
+          .reverse()
+          .find(
+            (c) =>
+              c.kind === "collect-bundle-piece" &&
+              c.upgradeKey === input.upgradeKey &&
+              c.bundleId === activeBundle.id
+          );
+        if (lastCollected?.payload?.listingId === input.offerId) {
+          return readWorkspaceState();
+        }
+      } else if (planState.completedKeys.has(input.upgradeKey)) {
+        const lastForKey = [...planState.localOverlay.changes]
+          .reverse()
+          .find((c) => c.upgradeKey === input.upgradeKey);
+        if (
+          !lastForKey ||
+          lastForKey.kind !== "equip-standalone" ||
+          lastForKey.payload?.listingId === input.offerId
+        ) {
+          return readWorkspaceState();
+        }
+      }
+
       const kind: LocalOverlayChangeKind = activeBundle
         ? "collect-bundle-piece"
         : "equip-standalone";
@@ -1316,6 +1342,9 @@ export function openPlannerWorkspace(options: OpenPlannerWorkspaceOptions): Plan
       }
 
       const planState = readProfilePlanState(profileId);
+      if (planState.completedKeys.has(upgradeKey)) {
+        return readWorkspaceState();
+      }
       const blockingBundle = planState.upgradePlan?.milestoneBundles.find(
         (b) => b.status !== "complete" && b.members.some((m) => m.upgradeKey === upgradeKey)
       );

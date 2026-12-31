@@ -1072,4 +1072,171 @@ describe("openPlannerWorkspace", () => {
     }
     ws2.close();
   });
+
+  it("ignores duplicate markListingBought and completeUpgradeStep appends and reports post-swap bundle lock reasons", async () => {
+    const userDataDir = createTempUserDataDir();
+    const now = new Date("2026-12-31T02:00:00.000Z");
+
+    const mockClient = {
+      syncCatalog: vi.fn(async () => ({
+        fetchedAt: now.toISOString(),
+        leagues: ["Dawn of the Hunt"],
+        stats: [],
+        itemBases: ["Ruby Ring", "Sleek Jacket"]
+      })),
+      syncEconomyRates: vi.fn(async (league: string) => ({
+        league,
+        fetchedAt: now.toISOString(),
+        exaltedPerDivine: 85,
+        ratesInExalted: { exalted: 1, ex: 1, divine: 85, chaos: 3.5 },
+        itemPricesInExalted: {}
+      })),
+      searchSlot: vi.fn(async (_league: string, payload: { query: { filters?: { type_filters?: { filters?: { category?: { option?: string } } } } } }) => {
+        const category = payload.query.filters?.type_filters?.filters?.category?.option;
+        if (category === "accessory.ring") {
+          return {
+            searchId: "ring-dup",
+            tradeUrl: "https://www.pathofexile.com/trade2",
+            fetchedAt: now.toISOString(),
+            warnings: [],
+            offers: [
+              {
+                id: "viper",
+                name: "Viper Band",
+                baseType: "Ruby Ring",
+                itemLevel: 81,
+                corrupted: false,
+                inPerson: false,
+                seller: "s1",
+                priceAmount: 28,
+                priceCurrency: "exalted",
+                normalizedPriceEx: 28,
+                openSockets: 0,
+                iconUrl: null,
+                mods: { fire: 24 },
+                modLines: ["+24% to Fire Resistance"],
+                dpsDelta: null,
+                ehpDelta: null,
+                whisper: "@s1 Viper",
+                tradeUrl: "https://www.pathofexile.com/trade2"
+              },
+              {
+                id: "dusk",
+                name: "Dusk Loop",
+                baseType: "Ruby Ring",
+                itemLevel: 82,
+                corrupted: false,
+                inPerson: false,
+                seller: "s2",
+                priceAmount: 35,
+                priceCurrency: "exalted",
+                normalizedPriceEx: 35,
+                openSockets: 0,
+                iconUrl: null,
+                mods: { fire: 30 },
+                modLines: ["+30% to Fire Resistance"],
+                dpsDelta: null,
+                ehpDelta: null,
+                whisper: "@s2 Dusk",
+                tradeUrl: "https://www.pathofexile.com/trade2"
+              }
+            ]
+          };
+        }
+        return {
+          searchId: "armour-low",
+          tradeUrl: "https://www.pathofexile.com/trade2",
+          fetchedAt: now.toISOString(),
+          warnings: [],
+          offers: [
+            {
+              id: "thin",
+              name: "Thin Jacket",
+              baseType: "Sleek Jacket",
+              itemLevel: 80,
+              corrupted: false,
+              inPerson: false,
+              seller: "s3",
+              priceAmount: 20,
+              priceCurrency: "exalted",
+              normalizedPriceEx: 20,
+              openSockets: 0,
+              iconUrl: null,
+              mods: { spirit: 5 },
+              modLines: ["Spirit: 5"],
+              dpsDelta: null,
+              ehpDelta: null,
+              whisper: "@s3 Thin",
+              tradeUrl: "https://www.pathofexile.com/trade2"
+            }
+          ]
+        };
+      })
+    } as unknown as Trade2Client;
+
+    const ws = openPlannerWorkspace({ userDataDir, clock: () => now, tradeClient: mockClient });
+    const profileId = (await ws.getWorkspaceState()).activeProfileId;
+
+    await ws.importSnapshot(
+      profileId,
+      createDiffSnapshotPob2Xml({ spirit: 170, fireResist: 64, chaosResist: 50, str: 120, reqStr: 114 })
+    );
+    await ws.saveTargetBuild(profileId, {
+      rawInput: createTargetBuildPob2Xml(),
+      guideUrl: "",
+      guideNotes: ""
+    });
+    const withBundle = await ws.saveMilestoneBundle(profileId, {
+      name: "Spirit swap",
+      notes: "",
+      prerequisites: { minSpirit: 180 },
+      memberKeys: ["gear:Body Armour"]
+    });
+    const bundleId = withBundle.milestoneBundles[0]!.id;
+
+    await ws.refreshMarketData(profileId, true);
+    await ws.searchSlotListings(profileId, "gear:Ring 1", true);
+    await ws.searchSlotListings(profileId, "gear:Body Armour", true);
+
+    const firstBuy = await ws.markListingBought(profileId, { upgradeKey: "gear:Ring 1", offerId: "viper" });
+    const dupBuy = await ws.markListingBought(profileId, { upgradeKey: "gear:Ring 1", offerId: "viper" });
+    expect(firstBuy.localOverlay.changeCount).toBe(1);
+    expect(dupBuy.localOverlay.changeCount).toBe(1);
+
+    const replacedBuy = await ws.markListingBought(profileId, { upgradeKey: "gear:Ring 1", offerId: "dusk" });
+    expect(replacedBuy.localOverlay.changeCount).toBe(2);
+
+    const firstStep = await ws.completeUpgradeStep(profileId, "passives:tree");
+    const dupStep = await ws.completeUpgradeStep(profileId, "passives:tree");
+    expect(firstStep.localOverlay.changeCount).toBe(3);
+    expect(dupStep.localOverlay.changeCount).toBe(3);
+
+    const collectedArmour = await ws.markListingBought(profileId, {
+      upgradeKey: "gear:Body Armour",
+      offerId: "thin"
+    });
+    const dupCollect = await ws.markListingBought(profileId, {
+      upgradeKey: "gear:Body Armour",
+      offerId: "thin"
+    });
+    expect(collectedArmour.localOverlay.changeCount).toBe(4);
+    expect(dupCollect.localOverlay.changeCount).toBe(4);
+
+    const dexBundleState = await ws.saveMilestoneBundle(profileId, {
+      id: bundleId,
+      name: "Amulet swap",
+      notes: "",
+      prerequisites: { minDex: 185 },
+      memberKeys: ["gear:Amulet"]
+    });
+    const dexBundleId = dexBundleState.milestoneBundles[0]!.id;
+    await ws.pasteItem(profileId, {
+      rawText: "Item Class: Amulets\nRarity: Rare\nPlain Bead\nJade Amulet\n--------\nItem Level: 80\n--------\n+50 to maximum Life",
+      targetUpgradeKey: "gear:Amulet"
+    });
+    await expect(ws.applyMilestoneBundle(profileId, dexBundleId)).rejects.toThrow(
+      /still locked: Dex 170\/185/
+    );
+    ws.close();
+  });
 });

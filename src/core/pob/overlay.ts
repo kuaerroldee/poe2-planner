@@ -188,28 +188,30 @@ export function applyOverlayItemToSnapshot(
       });
     }
   } else if (isJewel) {
-    const nodeId = Number(upgradeKey.slice("jewel:".length));
-    if (Number.isFinite(nodeId)) {
-      const idx = snapshot.jewels.findIndex((jewel) => jewel.nodeId === nodeId);
-      if (idx >= 0) {
-        oldRawText = snapshot.jewels[idx]!.rawText;
-        snapshot.jewels[idx] = {
-          ...snapshot.jewels[idx]!,
-          rarity: payload.rarity.toUpperCase() || snapshot.jewels[idx]!.rarity,
-          name: payload.name,
-          baseType: payload.baseType,
-          rawText: payload.rawText
-        };
-      } else {
-        snapshot.jewels.push({
-          nodeId,
-          itemId: 9000 + snapshot.jewels.length,
-          rarity: payload.rarity.toUpperCase() || "RARE",
-          name: payload.name,
-          baseType: payload.baseType,
-          rawText: payload.rawText
-        });
-      }
+    const jewelRaw = upgradeKey.slice("jewel:".length);
+    const nodeId = Number(jewelRaw);
+    if (!/^\d+$/.test(jewelRaw) || !Number.isSafeInteger(nodeId)) {
+      return;
+    }
+    const idx = snapshot.jewels.findIndex((jewel) => jewel.nodeId === nodeId);
+    if (idx >= 0) {
+      oldRawText = snapshot.jewels[idx]!.rawText;
+      snapshot.jewels[idx] = {
+        ...snapshot.jewels[idx]!,
+        rarity: payload.rarity.toUpperCase() || snapshot.jewels[idx]!.rarity,
+        name: payload.name,
+        baseType: payload.baseType,
+        rawText: payload.rawText
+      };
+    } else {
+      snapshot.jewels.push({
+        nodeId,
+        itemId: 9000 + snapshot.jewels.length,
+        rarity: payload.rarity.toUpperCase() || "RARE",
+        name: payload.name,
+        baseType: payload.baseType,
+        rawText: payload.rawText
+      });
     }
   }
 
@@ -316,19 +318,21 @@ export function applyLocalOverlay(
     if (change.kind === "apply-bundle") {
       if (!change.bundleId) continue;
       const bundle = bundlesById.get(change.bundleId);
-      const memberKeys = bundle ? bundle.memberKeys : [];
+      const memberKeys = bundle
+        ? bundle.memberKeys.map((k) => k.trim()).filter(Boolean)
+        : [];
+      const memberKeySet = bundle ? new Set(memberKeys) : null;
 
       for (const [key, piece] of Object.entries(collectedByKey)) {
         if (piece.bundleId !== change.bundleId) continue;
+        if (memberKeySet && !memberKeySet.has(key)) continue;
         applyOverlayItemToSnapshot(projectedSnapshot, key, piece);
         delete collectedByKey[key];
         completedKeys.add(key);
         equippedKeys.add(key);
       }
 
-      for (const memberKey of memberKeys) {
-        const trimmed = memberKey.trim();
-        if (!trimmed) continue;
+      for (const trimmed of memberKeys) {
         completedKeys.add(trimmed);
         if (trimmed === "passives:tree" && targetBuild) {
           projectedSnapshot.passiveTree = {
