@@ -58,6 +58,11 @@ import type {
   TargetBuildSummary,
   WorkspaceState
 } from "../../shared/planner-api";
+import { eligibleLiveOffer } from "../../core/watcher/alerts";
+import { DEFAULT_WATCH_CAP, MAX_WATCH_CAP } from "../../core/watcher/watcher";
+import type { LiveAlert, LiveAlertSettings, LiveAlertsState } from "../../shared/live-alerts-api";
+import { createLiveAlertStore } from "./live-store";
+import { snapshotSlotText, type SlotWatch } from "./live-watch-plan";
 import { runInTransaction, runWorkspaceMigrations } from "./schema";
 
 export interface OpenPlannerWorkspaceOptions {
@@ -67,6 +72,14 @@ export interface OpenPlannerWorkspaceOptions {
 }
 
 export interface PlannerWorkspace extends PlannerApi {
+  getLiveWatchPlan(): { targets: SlotWatch[]; settings: LiveAlertSettings };
+  recordLiveOffers(watch: SlotWatch, offers: TradeListingOffer[]): LiveAlert[];
+  readLiveAlerts(): Omit<LiveAlertsState, "session" | "activeCount">;
+  saveLiveAlertSettings(settings: LiveAlertSettings): void;
+  resumeLiveWatch(key: string): void;
+  markLiveAlertsRead(): void;
+  dismissLiveAlert(id: string): void;
+  markLiveAlertBought(id: string): Promise<WorkspaceState>;
   refreshSetupLeagues(): Promise<string[]>;
   readSetup(): { settings: StoredSetup | null; leagues: string[] };
   writeSetup(profileId: string, league: string, settings: StoredSetup): WorkspaceState;
@@ -261,6 +274,8 @@ export function openPlannerWorkspace(options: OpenPlannerWorkspaceOptions): Plan
     db.close();
     throw err;
   }
+
+  const liveAlerts = createLiveAlertStore(db, clock);
 
   const getAppState = (key: string): string | null => {
     const row = db
@@ -467,6 +482,7 @@ export function openPlannerWorkspace(options: OpenPlannerWorkspaceOptions): Plan
     bundleId: string | null;
     label: string;
     payload: OverlayItemPayload | null;
+    pauseWatch?: boolean;
   }): void => {
     const createdAt = clock().toISOString();
     runInTransaction(db, () => {
@@ -478,6 +494,11 @@ export function openPlannerWorkspace(options: OpenPlannerWorkspaceOptions): Plan
         )
         .get(params.profileId, params.snapshotId) as { max_seq: number } | undefined;
       const nextSeq = Number(seqRow?.max_seq ?? 0) + 1;
+      if (params.pauseWatch && params.upgradeKey) {
+        const filter = readSlotFilters(params.profileId)[params.upgradeKey];
+        if (filter?.watchEnabled) liveAlerts.pause(params.profileId, params.upgradeKey);
+        liveAlerts.dismissSlot(params.profileId, params.snapshotId, params.upgradeKey);
+      }
       db.prepare(
         `INSERT INTO local_overlay_changes (
            id, profile_id, snapshot_id, seq, kind, upgrade_key, bundle_id, label, payload_json, created_at
@@ -752,7 +773,173 @@ export function openPlannerWorkspace(options: OpenPlannerWorkspaceOptions): Plan
     }
   };
 
+  const currentLiveScope = () => {
+    const profiles = listProfilesInternal();
+    const profileId = readActiveProfileId(profiles);
+    const league = profiles.find((profile) => profile.id === profileId)!.league;
+    const snapshotId = readLatestSnapshotRow(profileId)?.id ?? "";
+    return { profileId, league, snapshotId };
+  };
+
+  const readLiveSettings = (): LiveAlertSettings => {
+    const value = getAppState("live_alert_settings");
+    return value ? JSON.parse(value) as LiveAlertSettings : { maxWatches: DEFAULT_WATCH_CAP, chime: false };
+  };
+
+  const readLiveTargets = (scope: ReturnType<typeof currentLiveScope>, planState: ReturnType<typeof readProfilePlanState>): SlotWatch[] => {
+    const plan = planState.upgradePlan;
+    if (!plan) return [];
+    const paused = new Set(liveAlerts.pausedKeys(scope.profileId));
+    const catalog = readCatalog();
+    const targets: SlotWatch[] = [];
+    for (const item of plan.queue) {
+      if (item.subKind !== "equipment" && item.subKind !== "jewel") continue;
+      const filter = planState.effectiveFilters[item.key];
+      if (!filter?.watchEnabled || !filter.maxPriceEx || item.collected || paused.has(item.key)) continue;
+      const defaults = deriveSlotTradeDefaults(item, plan.hardDeficits);
+      const { payload } = buildTrade2SearchPayload(item, defaults, {
+        ...filter, rankingMode: "score"
+      }, catalog);
+      const revision = JSON.stringify([
+        scope.profileId, scope.league, scope.snapshotId, payload, filter.weights, filter.minScore,
+        filter.minStats, filter.minOpenSockets
+      ]);
+      targets.push({ ...scope, key: item.key, revision, payload, rates: planState.economyRates });
+    }
+    return targets;
+  };
+
+  function markOfferBought(profileId: string, snapshotId: string, upgradeKey: string, offer: TradeListingOffer) {
+    const planState = readProfilePlanState(profileId);
+    const normalizedCostEx = normalizePriceToExalted(
+      offer.priceAmount,
+      offer.priceCurrency,
+      planState.economyRates
+    );
+    const activeBundle =
+      planState.upgradePlan?.milestoneBundles.find(
+        (b) => b.status !== "complete" && b.members.some((m) => m.upgradeKey === upgradeKey)
+      ) ?? null;
+
+    if (activeBundle) {
+      const lastCollected = [...planState.localOverlay.changes]
+        .reverse()
+        .find(
+          (c) =>
+            c.kind === "collect-bundle-piece" &&
+            c.upgradeKey === upgradeKey &&
+            c.bundleId === activeBundle.id
+        );
+      if (lastCollected?.payload?.listingId === offer.id) {
+        return readWorkspaceState();
+      }
+    } else if (planState.completedKeys.has(upgradeKey)) {
+      const lastForKey = [...planState.localOverlay.changes]
+        .reverse()
+        .find((c) => c.upgradeKey === upgradeKey);
+      if (
+        !lastForKey ||
+        lastForKey.kind !== "equip-standalone" ||
+        lastForKey.payload?.listingId === offer.id
+      ) {
+        return readWorkspaceState();
+      }
+    }
+
+    const kind: LocalOverlayChangeKind = activeBundle
+      ? "collect-bundle-piece"
+      : "equip-standalone";
+    appendLocalOverlayChange({
+      profileId,
+      snapshotId,
+      kind,
+      pauseWatch: true,
+      upgradeKey,
+      bundleId: activeBundle?.id ?? null,
+      label: activeBundle ? `${offer.name} collected` : `${offer.name} bought`,
+      payload: {
+        name: offer.name,
+        baseType: offer.baseType,
+        rarity: "",
+        rawText: buildOfferRawText(offer),
+        costEx: normalizedCostEx,
+        source: "trade-listing",
+        listingId: offer.id,
+        dpsDelta: offer.dpsDelta,
+        ehpDelta: offer.ehpDelta
+      }
+    });
+
+    return readWorkspaceState();
+  }
+
   return {
+    getLiveWatchPlan() {
+      const scope = currentLiveScope();
+      const settings = readLiveSettings();
+      const targets = scope.snapshotId ? readLiveTargets(scope, readProfilePlanState(scope.profileId)) : [];
+      return { targets, settings };
+    },
+
+    recordLiveOffers(watch, offers) {
+      const scope = currentLiveScope();
+      if (watch.profileId !== scope.profileId || watch.snapshotId !== scope.snapshotId || watch.league !== scope.league) return [];
+      const planState = readProfilePlanState(scope.profileId);
+      const current = readLiveTargets(scope, planState).slice(0, readLiveSettings().maxWatches)
+        .find((target) => target.key === watch.key);
+      if (current?.revision !== watch.revision) return [];
+      const plan = planState.upgradePlan!;
+      const item = plan.queue.find((entry) => entry.key === watch.key)!;
+      const defaults = deriveSlotTradeDefaults(item, plan.hardDeficits);
+      const filter = planState.effectiveFilters[item.key]!;
+      return offers.flatMap((offer) => {
+        const eligible = eligibleLiveOffer({
+          ...offer,
+          normalizedPriceEx: normalizePriceToExalted(offer.priceAmount, offer.priceCurrency, planState.economyRates)
+        }, defaults, filter);
+        const alert = eligible?.seller.trim() ? liveAlerts.record(scope, item.key, item.slot, eligible) : null;
+        return alert ? [alert] : [];
+      });
+    },
+
+    readLiveAlerts() {
+      const scope = currentLiveScope();
+      return {
+        ...liveAlerts.read(scope), profileId: scope.profileId, settings: readLiveSettings(),
+        pausedKeys: liveAlerts.pausedKeys(scope.profileId)
+      };
+    },
+
+    saveLiveAlertSettings(settings) {
+      if (!Number.isInteger(settings.maxWatches) || settings.maxWatches < 1 || settings.maxWatches > MAX_WATCH_CAP) {
+        throw new Error(`Live Search watch limit must be between 1 and ${MAX_WATCH_CAP}.`);
+      }
+      setAppState("live_alert_settings", JSON.stringify(settings));
+    },
+
+    resumeLiveWatch(key) {
+      liveAlerts.resume(currentLiveScope().profileId, key);
+    },
+
+    markLiveAlertsRead() {
+      liveAlerts.markRead(currentLiveScope());
+    },
+
+    dismissLiveAlert(id) {
+      liveAlerts.dismiss(currentLiveScope(), id);
+    },
+
+    async markLiveAlertBought(id) {
+      const scope = currentLiveScope();
+      const alert = liveAlerts.find(scope, id);
+      if (!alert) throw new Error("This alert is no longer available for this Snapshot.");
+      const plan = readProfilePlanState(scope.profileId).upgradePlan;
+      if (!plan?.queue.some((item) => item.key === alert.upgradeKey && !item.collected)) {
+        throw new Error("This slot is no longer waiting for an upgrade.");
+      }
+      return markOfferBought(scope.profileId, scope.snapshotId, alert.upgradeKey, alert.offer);
+    },
+
     refreshSetupLeagues() {
       const catalog = readCatalog();
       return catalog && isFresh(catalog.fetchedAt, TRADE_CATALOG_TTL_MS) && catalog.leagues.length
@@ -818,6 +1005,12 @@ export function openPlannerWorkspace(options: OpenPlannerWorkspaceOptions): Plan
       const importedAt = clock().toISOString();
       const { rawXml, ...parsedWithoutRaw } = decoded.data;
       const parsedJson = JSON.stringify(parsedWithoutRaw);
+      const previous = readLatestSnapshotRow(profileId);
+      const previousBuild = previous ? JSON.parse(previous.parsed_json) as ParsedPob2Build : null;
+      const supersededWatches = previousBuild
+        ? Object.values(readSlotFilters(profileId)).filter((filter) => filter.watchEnabled &&
+          snapshotSlotText(previousBuild, filter.upgradeKey) !== snapshotSlotText(parsedWithoutRaw, filter.upgradeKey))
+        : [];
 
       runInTransaction(db, () => {
         db.prepare(
@@ -836,6 +1029,7 @@ export function openPlannerWorkspace(options: OpenPlannerWorkspaceOptions): Plan
           decoded.data.vitals.ehp,
           parsedJson
         );
+        for (const watch of supersededWatches) liveAlerts.pause(profileId, watch.upgradeKey);
         db.prepare("DELETE FROM local_overlay_changes WHERE profile_id = ?").run(profileId);
         db.prepare("UPDATE profiles SET updated_at = ? WHERE id = ?").run(importedAt, profileId);
         setAppState(ACTIVE_PROFILE_KEY, profileId);
@@ -1190,66 +1384,7 @@ export function openPlannerWorkspace(options: OpenPlannerWorkspaceOptions): Plan
         throw new Error(`Listing ${input.offerId} was not found in cached results for ${input.upgradeKey}.`);
       }
 
-      const planState = readProfilePlanState(profileId);
-      const normalizedCostEx = normalizePriceToExalted(
-        offer.priceAmount,
-        offer.priceCurrency,
-        planState.economyRates
-      );
-      const activeBundle =
-        planState.upgradePlan?.milestoneBundles.find(
-          (b) => b.status !== "complete" && b.members.some((m) => m.upgradeKey === input.upgradeKey)
-        ) ?? null;
-
-      if (activeBundle) {
-        const lastCollected = [...planState.localOverlay.changes]
-          .reverse()
-          .find(
-            (c) =>
-              c.kind === "collect-bundle-piece" &&
-              c.upgradeKey === input.upgradeKey &&
-              c.bundleId === activeBundle.id
-          );
-        if (lastCollected?.payload?.listingId === input.offerId) {
-          return readWorkspaceState();
-        }
-      } else if (planState.completedKeys.has(input.upgradeKey)) {
-        const lastForKey = [...planState.localOverlay.changes]
-          .reverse()
-          .find((c) => c.upgradeKey === input.upgradeKey);
-        if (
-          !lastForKey ||
-          lastForKey.kind !== "equip-standalone" ||
-          lastForKey.payload?.listingId === input.offerId
-        ) {
-          return readWorkspaceState();
-        }
-      }
-
-      const kind: LocalOverlayChangeKind = activeBundle
-        ? "collect-bundle-piece"
-        : "equip-standalone";
-      appendLocalOverlayChange({
-        profileId,
-        snapshotId: latestRow.id,
-        kind,
-        upgradeKey: input.upgradeKey,
-        bundleId: activeBundle?.id ?? null,
-        label: activeBundle ? `${offer.name} collected` : `${offer.name} bought`,
-        payload: {
-          name: offer.name,
-          baseType: offer.baseType,
-          rarity: "",
-          rawText: buildOfferRawText(offer),
-          costEx: normalizedCostEx,
-          source: "trade-listing",
-          listingId: offer.id,
-          dpsDelta: offer.dpsDelta,
-          ehpDelta: offer.ehpDelta
-        }
-      });
-
-      return readWorkspaceState();
+      return markOfferBought(profileId, latestRow.id, input.upgradeKey, offer);
     },
 
     async pasteItem(profileId: string, input: PasteItemInput): Promise<PasteItemResult> {

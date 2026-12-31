@@ -6,7 +6,7 @@ POE2Planner is a local-first desktop planner for Path of Exile 2. It aims to hel
 
 ## Current status
 
-**Issue #3 is implemented on `feat/3-setup-wizard` and awaits PR merge.** Route PR creation through `/no-mistakes` with `--closes 3`. Do not push or merge directly; the merge is left to the player.
+**Issue #3 merged in PR #17.** Issue #6 is implemented on `feat/6-live-search-alerts`. Route its PR creation through `/no-mistakes` with `--closes 6` after implementation and review.
 
 **[PR #16](https://github.com/kuaerroldee/poe2-planner/pull/16) merged into `main` at `06e0b40`, closing Issue #5.** **[PR #15](https://github.com/kuaerroldee/poe2-planner/pull/15) merged at `570b919`, closing Issue #4.** **[PR #13](https://github.com/kuaerroldee/poe2-planner/pull/13) merged at `bdad083` and [PR #14](https://github.com/kuaerroldee/poe2-planner/pull/14) aligned Issues #4/#5 and `AGENTS.md` at `f49bbfd`.**
 
@@ -128,12 +128,20 @@ Merged via [PR #15](https://github.com/kuaerroldee/poe2-planner/pull/15) into `m
 
 ### Issue #3 · Setup Wizard
 
-Implemented on `feat/3-setup-wizard` from `main` at `06e0b40` after approval of the API and TDD seams.
+[PR #17](https://github.com/kuaerroldee/poe2-planner/pull/17) merged at `7587c54`, closing #3. The local feature branch was removed after syncing `main`.
 
 - The three-step Setup Wizard opens on first run and from the top bar. It sets the active profile's Trade league (typed freely, or picked from the Trade2 list when one is loaded, so an unavailable or incomplete catalog never blocks Setup), discards cached listings when that league changes, checks the optional local PoB2 and LuaJIT paths, and provides illustrated walkthroughs and on-demand tests for optional Live Search and Discord credentials.
 - The main process saves encrypted credentials using Electron `safeStorage` in OS AppData. It rejects Linux's `basic_text` backend. An unpackaged build can read `POESESSID` and `DISCORD_WEBHOOK_URL` from the gitignored `.env.local`, which takes precedence over saved credentials. The renderer receives credential status and only handles new drafts in the masked form inputs. A saved credential can be removed in Setup. The Trade2 connection test shares the app's Trade2 rate limiter.
 - Standards and spec review led to independent Trade2 league loading, native dialog focus restoration, a draft keyed to its profile, shared validation limits, and clearer path and unavailable-storage checks. The PoB2 check verifies the wrapper and executable paths. Running PoB2 to evaluate builds is Issue #7.
 - `npm run typecheck`, `npm test` (11 suites, 111 tests), and `npm run build` passed. An isolated Electron 39 smoke test at 960 × 620 covered first-run setup, Linux `basic_text` refusal, completion after skipping credentials, persistence across restart, reopening, and focus restoration. Connection checks use mocked responses in tests. The live Trade2 settings endpoint returned HTTP 401 without a session.
+
+### Issue #6 · Live Search and alerts
+
+Implemented on `feat/6-live-search-alerts` from `main` at `7587c54`, after approval of the watcher, SQLite and renderer seams.
+
+- Live Search runs in Electron's main process, uses the Setup Wizard session and the Trade2 rate limiter, and pauses on HTTP 401/403 until the credential changes. It enforces a configurable ceiling of 6 watches by default and 12 at most.
+- SQLite v5 persists alert history, listing deduplication, the 60-second seller cooldown, and watch pauses after purchases or equipped-slot changes in a superseding Snapshot. Alerts reuse the Acceptable Item filters and require a price below budget and weighted points above the alert floor.
+- The bell opens a right-hand Live Alerts drawer with unread count, watch limit, optional chime, and purchase and dismissal actions. Discord embeds use the configured webhook when available. Focused tests, typechecking and the production build passed before Standards and Spec review.
 
 ## App decisions to preserve
 

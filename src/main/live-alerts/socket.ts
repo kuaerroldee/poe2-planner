@@ -1,0 +1,41 @@
+import WebSocket from "ws";
+import { TRADE2_ORIGIN } from "../../core/trade/client";
+import type { LiveSocketEvents, WatchTarget } from "../../core/watcher/watcher";
+
+const TRADE_LIVE_ORIGIN = "wss://www.pathofexile.com";
+const BROWSER_USER_AGENT = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36";
+
+export function connectTradeLiveSocket(
+  target: WatchTarget, searchId: string, credential: string, events: LiveSocketEvents
+): () => void {
+  const pathname = `/api/trade2/live/poe2/${encodeURIComponent(target.league)}/${encodeURIComponent(searchId)}`;
+  const socket = new WebSocket(TRADE_LIVE_ORIGIN + pathname, {
+    origin: TRADE2_ORIGIN,
+    headers: { Cookie: `POESESSID=${credential}`, "User-Agent": BROWSER_USER_AGENT },
+    followRedirects: false,
+    handshakeTimeout: 10_000,
+    maxPayload: 128 * 1024,
+    perMessageDeflate: false
+  });
+  socket.on("open", events.open);
+  socket.on("unexpected-response", (_request, response) => {
+    response.destroy();
+    events.end(response.statusCode);
+  });
+  socket.on("error", () => events.end());
+  socket.on("close", () => events.end());
+  socket.on("message", (data, binary) => {
+    if (binary) return;
+    let update: { new?: unknown } | null;
+    try {
+      update = JSON.parse(data.toString()) as typeof update;
+    } catch {
+      return;
+    }
+    if (!Array.isArray(update?.new)) return;
+    events.items(update.new.filter((id): id is string =>
+      typeof id === "string" && /^[a-zA-Z0-9_-]{1,128}$/.test(id)
+    ));
+  });
+  return () => socket.terminate();
+}

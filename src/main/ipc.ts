@@ -7,6 +7,8 @@ import {
   type Pob2Installation,
   type SetupApi
 } from "../shared/setup-api";
+import { LIVE_ALERTS_CHANNELS, type LiveAlertsApi } from "../shared/live-alerts-api";
+import { MAX_WATCH_CAP } from "../core/watcher/watcher";
 import type { MilestoneBundlePrerequisites } from "../core/pob";
 import type {
   SlotFilterConfig,
@@ -277,16 +279,25 @@ function assertPasteItemInput(value: unknown): PasteItemInput {
 
 export function registerPlannerIpcHandlers(
   ipcMain: Pick<IpcMain, "handle">,
-  workspace: PlannerApi
+  workspace: PlannerApi,
+  afterMutation?: () => void
 ): void {
-  ipcMain.handle(IPC_CHANNELS.getWorkspaceState, () => workspace.getWorkspaceState());
-  ipcMain.handle(IPC_CHANNELS.createProfile, (_event, input: unknown) =>
+  const handle: IpcMain["handle"] = (channel, listener) => ipcMain.handle(channel, (event, ...args) => {
+    const result = listener(event, ...args);
+    if (!afterMutation || channel === IPC_CHANNELS.getWorkspaceState) return result;
+    return Promise.resolve(result).then((state) => {
+      afterMutation();
+      return state;
+    });
+  });
+  handle(IPC_CHANNELS.getWorkspaceState, () => workspace.getWorkspaceState());
+  handle(IPC_CHANNELS.createProfile, (_event, input: unknown) =>
     workspace.createProfile(assertCreateProfileInput(input))
   );
-  ipcMain.handle(IPC_CHANNELS.selectProfile, (_event, profileId: unknown) =>
+  handle(IPC_CHANNELS.selectProfile, (_event, profileId: unknown) =>
     workspace.selectProfile(assertNonEmptyString(profileId, "Profile ID"))
   );
-  ipcMain.handle(
+  handle(
     IPC_CHANNELS.importSnapshot,
     (_event, profileId: unknown, rawInput: unknown) =>
       workspace.importSnapshot(
@@ -294,7 +305,7 @@ export function registerPlannerIpcHandlers(
         assertRawPob2Input(rawInput, "Snapshot input")
       )
   );
-  ipcMain.handle(
+  handle(
     IPC_CHANNELS.saveTargetBuild,
     (_event, profileId: unknown, input: unknown) =>
       workspace.saveTargetBuild(
@@ -302,7 +313,7 @@ export function registerPlannerIpcHandlers(
         assertSaveTargetBuildInput(input)
       )
   );
-  ipcMain.handle(
+  handle(
     IPC_CHANNELS.saveMilestoneBundle,
     (_event, profileId: unknown, input: unknown) =>
       workspace.saveMilestoneBundle(
@@ -310,7 +321,7 @@ export function registerPlannerIpcHandlers(
         assertSaveMilestoneBundleInput(input)
       )
   );
-  ipcMain.handle(
+  handle(
     IPC_CHANNELS.deleteMilestoneBundle,
     (_event, profileId: unknown, bundleId: unknown) =>
       workspace.deleteMilestoneBundle(
@@ -318,7 +329,7 @@ export function registerPlannerIpcHandlers(
         assertNonEmptyString(bundleId, "Milestone Bundle ID")
       )
   );
-  ipcMain.handle(
+  handle(
     IPC_CHANNELS.refreshMarketData,
     (_event, profileId: unknown, force: unknown) =>
       workspace.refreshMarketData(
@@ -326,7 +337,7 @@ export function registerPlannerIpcHandlers(
         assertOptionalBoolean(force, "force")
       )
   );
-  ipcMain.handle(
+  handle(
     IPC_CHANNELS.searchSlotListings,
     (_event, profileId: unknown, upgradeKey: unknown, force: unknown) =>
       workspace.searchSlotListings(
@@ -335,7 +346,7 @@ export function registerPlannerIpcHandlers(
         assertOptionalBoolean(force, "force")
       )
   );
-  ipcMain.handle(
+  handle(
     IPC_CHANNELS.saveSlotFilter,
     (_event, profileId: unknown, filter: unknown) =>
       workspace.saveSlotFilter(
@@ -343,7 +354,7 @@ export function registerPlannerIpcHandlers(
         assertSlotFilterConfig(filter)
       )
   );
-  ipcMain.handle(
+  handle(
     IPC_CHANNELS.resetSlotFilter,
     (_event, profileId: unknown, upgradeKey: unknown) =>
       workspace.resetSlotFilter(
@@ -351,7 +362,7 @@ export function registerPlannerIpcHandlers(
         assertNonEmptyString(upgradeKey, "Upgrade key")
       )
   );
-  ipcMain.handle(
+  handle(
     IPC_CHANNELS.markListingBought,
     (_event, profileId: unknown, input: unknown) =>
       workspace.markListingBought(
@@ -359,7 +370,7 @@ export function registerPlannerIpcHandlers(
         assertMarkListingBoughtInput(input)
       )
   );
-  ipcMain.handle(
+  handle(
     IPC_CHANNELS.pasteItem,
     (_event, profileId: unknown, input: unknown) =>
       workspace.pasteItem(
@@ -367,7 +378,7 @@ export function registerPlannerIpcHandlers(
         assertPasteItemInput(input)
       )
   );
-  ipcMain.handle(
+  handle(
     IPC_CHANNELS.completeUpgradeStep,
     (_event, profileId: unknown, upgradeKey: unknown) =>
       workspace.completeUpgradeStep(
@@ -375,7 +386,7 @@ export function registerPlannerIpcHandlers(
         assertNonEmptyString(upgradeKey, "Upgrade key")
       )
   );
-  ipcMain.handle(
+  handle(
     IPC_CHANNELS.applyMilestoneBundle,
     (_event, profileId: unknown, bundleId: unknown) =>
       workspace.applyMilestoneBundle(
@@ -383,10 +394,10 @@ export function registerPlannerIpcHandlers(
         assertNonEmptyString(bundleId, "Milestone Bundle ID")
       )
   );
-  ipcMain.handle(IPC_CHANNELS.undoLastLocalChange, (_event, profileId: unknown) =>
+  handle(IPC_CHANNELS.undoLastLocalChange, (_event, profileId: unknown) =>
     workspace.undoLastLocalChange(assertNonEmptyString(profileId, "Profile ID"))
   );
-  ipcMain.handle(IPC_CHANNELS.revertLocalChanges, (_event, profileId: unknown) =>
+  handle(IPC_CHANNELS.revertLocalChanges, (_event, profileId: unknown) =>
     workspace.revertLocalChanges(assertNonEmptyString(profileId, "Profile ID"))
   );
 }
@@ -401,7 +412,8 @@ function assertInstallation(input: Record<string, unknown>): Pob2Installation {
 export function registerSetupIpcHandlers(
   ipcMain: Pick<IpcMain, "handle">,
   setup: SetupApi,
-  isPlannerDocument: (event: IpcMainInvokeEvent) => boolean
+  isPlannerDocument: (event: IpcMainInvokeEvent) => boolean,
+  afterSave?: () => void
 ): void {
   function handle(channel: string, action: (input: unknown) => unknown): void {
     ipcMain.handle(channel, (event, input: unknown) => {
@@ -415,13 +427,17 @@ export function registerSetupIpcHandlers(
   );
   handle(SETUP_CHANNELS.saveSetup, (value) => {
     const input = assertObject(value, "Setup input");
-    return setup.saveSetup({
+    const saved = setup.saveSetup({
       ...assertInstallation(input),
       profileId: assertNonEmptyString(input.profileId, "Profile ID"),
       league: assertNonEmptyString(input.league, "League name"),
       poeSession: input.poeSession == null ? input.poeSession : assertString(input.poeSession, "POESESSID", MAX_POE_SESSION_LENGTH),
       discordWebhook: input.discordWebhook == null ? input.discordWebhook : assertString(input.discordWebhook, "Discord webhook", MAX_DISCORD_WEBHOOK_LENGTH)
     });
+    return afterSave ? saved.then((state) => {
+      afterSave();
+      return state;
+    }) : saved;
   });
   handle(SETUP_CHANNELS.verifyPob2Installation, (value) =>
     setup.verifyPob2Installation(assertInstallation(assertObject(value, "PoB2 installation")))
@@ -432,4 +448,29 @@ export function registerSetupIpcHandlers(
   handle(SETUP_CHANNELS.sendDiscordTest, (value) =>
     setup.sendDiscordTest(value === undefined ? undefined : assertString(value, "Discord webhook", MAX_DISCORD_WEBHOOK_LENGTH))
   );
+}
+
+
+export function registerLiveAlertsIpcHandlers(
+  ipcMain: Pick<IpcMain, "handle">,
+  api: Omit<LiveAlertsApi, "subscribeLiveAlerts">,
+  isPlannerDocument: (event: IpcMainInvokeEvent) => boolean
+): void {
+  function handle(channel: string, action: (input: unknown) => unknown): void {
+    ipcMain.handle(channel, (event, input: unknown) => {
+      if (!isPlannerDocument(event)) throw new Error("Live Alerts are available only from the planner window.");
+      return action(input);
+    });
+  }
+  handle(LIVE_ALERTS_CHANNELS.get, () => api.getLiveAlerts());
+  handle(LIVE_ALERTS_CHANNELS.read, () => api.markLiveAlertsRead());
+  handle(LIVE_ALERTS_CHANNELS.saveSettings, (value) => {
+    const input = assertObject(value, "Live Alert settings");
+    const maxWatches = assertBoundedNumber(input.maxWatches, "Watch limit", 1, MAX_WATCH_CAP);
+    if (!Number.isInteger(maxWatches)) throw new Error("Watch limit must be a whole number.");
+    return api.saveLiveAlertSettings({ maxWatches, chime: assertBoolean(input.chime, "Audio chime") });
+  });
+  handle(LIVE_ALERTS_CHANNELS.dismiss, (id) => api.dismissLiveAlert(assertNonEmptyString(id, "Alert ID")));
+  handle(LIVE_ALERTS_CHANNELS.bought, (id) => api.markLiveAlertBought(assertNonEmptyString(id, "Alert ID")));
+  handle(LIVE_ALERTS_CHANNELS.resume, (key) => api.resumeLiveWatch(assertNonEmptyString(key, "Upgrade key")));
 }

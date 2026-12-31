@@ -297,7 +297,7 @@ describe("openPlannerWorkspace", () => {
     expect(() => ws.close()).not.toThrow();
   });
 
-  it("migrates an existing #1 user_version=0 SQLite database to v2 without losing profiles or Snapshots, and rejects newer versions", async () => {
+  it("migrates an existing #1 user_version=0 SQLite database to v5 without losing profiles or Snapshots, and rejects newer versions", async () => {
     const userDataDir = createTempUserDataDir();
     const dbPath = path.join(userDataDir, "poe2planner.sqlite");
 
@@ -376,7 +376,7 @@ describe("openPlannerWorkspace", () => {
 
     const checkDb = new DatabaseSync(dbPath);
     const versionRow = checkDb.prepare("PRAGMA user_version").get() as { user_version: number };
-    expect(versionRow.user_version).toBe(4);
+    expect(versionRow.user_version).toBe(5);
     checkDb.close();
 
     const futureDir = createTempUserDataDir();
@@ -566,7 +566,7 @@ describe("openPlannerWorkspace", () => {
     ws2.close();
   });
 
-  it("migrates a v2 database cleanly to v3 preserving existing profiles, Snapshots, Target Builds, and Milestone Bundles", async () => {
+  it("migrates a v2 database cleanly to v5 preserving existing profiles, Snapshots, Target Builds, and Milestone Bundles", async () => {
     const userDataDir = createTempUserDataDir();
     const dbPath = path.join(userDataDir, "poe2planner.sqlite");
     const seedWs = openPlannerWorkspace({
@@ -614,7 +614,7 @@ describe("openPlannerWorkspace", () => {
     reopenedWs.close();
 
     const verifyDb = new DatabaseSync(dbPath);
-    expect((verifyDb.prepare("PRAGMA user_version").get() as { user_version: number }).user_version).toBe(4);
+    expect((verifyDb.prepare("PRAGMA user_version").get() as { user_version: number }).user_version).toBe(5);
     verifyDb.close();
   });
 
@@ -1265,4 +1265,66 @@ describe("openPlannerWorkspace", () => {
     expect(appliedOnce.localOverlay.collectedByKey["gear:Body Armour"]).toBeUndefined();
     ws.close();
   });
+});
+
+it("persists live alert deduplication and seller cooldown and pauses a bought slot across Snapshots", async () => {
+  const userDataDir = createTempUserDataDir();
+  let now = Date.parse("2026-12-31T00:00:00Z");
+  const tradeClient = {
+    syncCatalog: async () => ({ leagues: [], stats: [], itemBases: [], fetchedAt: new Date(now).toISOString() }),
+    syncEconomyRates: async (league: string) => ({
+      league, fetchedAt: new Date(now).toISOString(), exaltedPerDivine: 80,
+      ratesInExalted: { exalted: 1 }, itemPricesInExalted: {}
+    })
+  } as unknown as Trade2Client;
+  const open = () => openPlannerWorkspace({ userDataDir, clock: () => new Date(now), tradeClient });
+  let ws = open();
+  try {
+    const profileId = (await ws.getWorkspaceState()).activeProfileId;
+    const snapshot = createDiffSnapshotPob2Xml();
+    await ws.importSnapshot(profileId, snapshot);
+    const target = await ws.saveTargetBuild(profileId, {
+      rawInput: createTargetBuildPob2Xml(), guideUrl: "", guideNotes: ""
+    });
+    if (!target.ok) throw new Error(target.error.message);
+    const key = "gear:Ring 1";
+    await ws.saveSlotFilter(profileId, {
+      ...target.state.slotFilters[key]!, watchEnabled: true, minScore: 10, maxPriceEx: 30
+    });
+    await ws.refreshMarketData(profileId, true);
+    ws.saveLiveAlertSettings({ maxWatches: 8, chime: true });
+    const firstWatch = ws.getLiveWatchPlan().targets[0]!;
+    expect(firstWatch.key).toBe(key);
+    const offer = {
+      id: "listing-1", name: "Live Ring", baseType: "Prismatic Ring", seller: "seller#2034",
+      priceAmount: 24, priceCurrency: "exalted", normalizedPriceEx: 24,
+      itemLevel: 80, openSockets: 0, corrupted: false, inPerson: false, iconUrl: null,
+      mods: { life: 80, fire: 45, str: 35, cold: 45, lightning: 45, chaos: 45, dex: 30, int: 30 },
+      modLines: ["+80 to maximum Life"], dpsDelta: null, ehpDelta: null, whisper: "@seller",
+      tradeUrl: "https://www.pathofexile.com/trade2/search/poe2/Standard/search-id"
+    };
+    const [alert] = ws.recordLiveOffers(firstWatch, [offer, { ...offer, id: "seller-repeat" }]);
+    expect(alert?.offer.id).toBe("listing-1");
+    expect(ws.readLiveAlerts().unreadCount).toBe(1);
+    ws.dismissLiveAlert(alert!.id);
+    ws.close();
+    ws = open();
+    const plan = ws.getLiveWatchPlan();
+    expect(plan.settings).toEqual({ maxWatches: 8, chime: true });
+    expect(plan.targets.map((watch) => watch.key)).toEqual([key]);
+    expect(ws.recordLiveOffers(plan.targets[0]!, [offer, { ...offer, id: "seller-repeat" }])).toEqual([]);
+    now += 60_000;
+    const next = ws.recordLiveOffers(plan.targets[0]!, [offer, { ...offer, id: "listing-2" }]);
+    expect(next.map((entry) => entry.offer.id)).toEqual(["listing-2"]);
+    await ws.markLiveAlertBought(next[0]!.id);
+    expect(ws.getLiveWatchPlan().targets).toEqual([]);
+    expect(ws.readLiveAlerts().pausedKeys).toContain(key);
+    await ws.importSnapshot(profileId, snapshot);
+    expect(ws.getLiveWatchPlan().targets).toEqual([]);
+    expect(ws.readLiveAlerts().pausedKeys).toContain(key);
+    ws.resumeLiveWatch(key);
+    expect(ws.getLiveWatchPlan().targets.map((watch) => watch.key)).toEqual([key]);
+  } finally {
+    ws.close();
+  }
 });

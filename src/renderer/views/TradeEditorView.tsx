@@ -33,6 +33,8 @@ export interface TradeEditorViewProps {
   searching: boolean;
   searchError: string | null;
   busy?: boolean;
+  livePausedKeys?: string[];
+  onResumeWatch?: (key: string) => void;
   onSelectSlot: (upgradeKey: string) => void;
   onSaveFilter: (
     upgradeKey: string,
@@ -55,6 +57,8 @@ export function TradeEditorView({
   searching,
   searchError,
   busy = false,
+  livePausedKeys,
+  onResumeWatch,
   onSelectSlot,
   onSaveFilter,
   onResetFilter,
@@ -123,7 +127,7 @@ export function TradeEditorView({
           <p className="callout">
             {collectedSelected
               ? `${label} is collected for its Milestone Bundle · Watch paused while collected.`
-              : "This slot is complete in your local plan · Watch paused until your next Snapshot."}
+              : "This slot is complete in your local plan · Watch paused after purchase."}
           </p>
           <button type="button" className="text" onClick={onBackToPlan}>
             Back to upgrade plan <Icon name="arrow" />
@@ -667,9 +671,28 @@ export function TradeEditorView({
               onChange={(event) => updateFilter({ watchEnabled: event.target.checked })}
             />
           </label>
-          <p className="field-hint">
-            Watch preference is saved per slot. Live WebSocket alerts activate in a later update.
-          </p>
+          {filter.watchEnabled ? (
+            <>
+              {filter.rankingMode !== "score" ? (
+                <label className="option">
+                  Minimum points for Live Alerts
+                  <input type="number" min={0} max={MAX_FILTER_STAT_VALUE} step="any"
+                    value={filter.minScore || ""}
+                    onChange={(event) => {
+                      const value = Number(event.currentTarget.value);
+                      if (Number.isFinite(value)) updateFilter({ minScore: Math.min(MAX_FILTER_STAT_VALUE, Math.max(0, value)) });
+                    }} />
+                </label>
+              ) : null}
+              {!filter.maxPriceEx ? <p className="field-hint">Set a max price above 0 ex to activate this watch.</p> : null}
+              {livePausedKeys?.includes(activeItem.key) && onResumeWatch ? (
+                <div className="line spread">
+                  <span className="muted">Watch paused</span>
+                  <button type="button" className="quiet" onClick={() => onResumeWatch(activeItem.key)}>Resume watch</button>
+                </div>
+              ) : null}
+            </>
+          ) : null}
 
           <details open={filter.minItemLevel > 0 || filter.minOpenSockets > 0}>
             <summary>Item level{defaults.supportsOpenSockets ? " and sockets" : ""}</summary>
