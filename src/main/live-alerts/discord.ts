@@ -35,9 +35,10 @@ export function createDiscordAlertDispatcher(
     pendingCount += 1;
     tail = tail.then(async () => {
       for (let attempt = 0; attempt < 2; attempt += 1) {
-        const delay = retryAt - Date.now();
-        if (delay > 0) await wait(Math.min(delay, 2_147_483_647), undefined, { signal });
-        if (signal.aborted || Date.now() < retryAt) return;
+        for (let delay = retryAt - Date.now(); delay > 0; delay = retryAt - Date.now()) {
+          await wait(Math.min(delay, 2_147_483_647), undefined, { signal });
+        }
+        if (signal.aborted) return;
         const webhook = readWebhook();
         if (!webhook) return;
         const retryAfter = await sendDiscordAlert(webhook, alert, signal, request);

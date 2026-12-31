@@ -176,3 +176,29 @@ it("terminates a half-open socket that stops answering pings and clears the hear
   expect(events.end).toHaveBeenCalledOnce();
   expect(vi.getTimerCount()).toBe(0);
 });
+
+it("sends the queued 429 retry even when its timer wakes before the Retry-After deadline", async () => {
+  const realNow = Date.now.bind(Date);
+  let clockLag = 0;
+  const clock = vi.spyOn(Date, "now").mockImplementation(() => realNow() - clockLag);
+  try {
+    const sentAt: number[] = [];
+    const request = vi.fn<typeof fetch>(async () => {
+      sentAt.push(Date.now());
+      if (sentAt.length > 1) return new Response(null, { status: 204 });
+      setTimeout(() => { clockLag = 20; }, 10);
+      return new Response(null, { status: 429, headers: { "Retry-After": "0.1" } });
+    });
+    const dispatch = createDiscordAlertDispatcher(
+      () => "https://discord.com/api/webhooks/1234/fixture-token", new AbortController().signal, request
+    );
+    dispatch({
+      slot: "Ring 1", statChanges: [],
+      offer: { name: "Ruby Ring", baseType: "Ruby Ring", modLines: [], dpsDelta: null, ehpDelta: null }
+    } as unknown as LiveAlert);
+    await vi.waitFor(() => expect(request).toHaveBeenCalledTimes(2));
+    expect(sentAt[1]! - sentAt[0]!).toBeGreaterThanOrEqual(100);
+  } finally {
+    clock.mockRestore();
+  }
+});

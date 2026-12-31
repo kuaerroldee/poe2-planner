@@ -798,7 +798,7 @@ export function openPlannerWorkspace(options: OpenPlannerWorkspaceOptions): Plan
       if (!filter?.watchEnabled || !filter.maxPriceEx || item.collected || paused.has(item.key)) continue;
       const defaults = deriveSlotTradeDefaults(item, plan.hardDeficits);
       const { payload } = buildTrade2SearchPayload(item, defaults, {
-        ...filter, minScore: 0
+        ...filter, minScore: 0, minStats: { ...filter.minStats, physical: 0 }
       }, catalog);
       const revision = JSON.stringify([
         scope.profileId, scope.league, scope.snapshotId, payload, filter.weights, filter.minScore,

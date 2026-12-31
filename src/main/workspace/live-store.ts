@@ -34,7 +34,7 @@ CREATE INDEX IF NOT EXISTS idx_live_alert_feed
 `;
 
 const SELLER_COOLDOWN_MS = 60_000;
-const MAX_VISIBLE_ALERTS = 100;
+const MAX_VISIBLE_ALERTS_PER_SLOT = 100;
 
 export interface LiveAlertScope {
   profileId: string;
@@ -96,10 +96,17 @@ export function createLiveAlertStore(db: DatabaseSync, clock: () => Date) {
     },
     read(scope: LiveAlertScope) {
       const rows = db.prepare(`
-        SELECT id, upgrade_key, slot, created_ms, unread, offer_json, stat_changes_json FROM live_alert_history
-        WHERE profile_id = ? AND league = ? AND dismissed = 0
-        ORDER BY created_ms DESC, rowid DESC LIMIT ?
-      `).all(...scopeValues(scope), MAX_VISIBLE_ALERTS) as unknown as AlertRow[];
+        SELECT id, upgrade_key, slot, created_ms, unread, offer_json, stat_changes_json FROM (
+          SELECT *, rowid AS sequence, ROW_NUMBER() OVER (
+            PARTITION BY upgrade_key
+            ORDER BY json_extract(offer_json, '$.normalizedPriceEx'), created_ms DESC, rowid DESC
+          ) AS price_rank
+          FROM live_alert_history
+          WHERE profile_id = ? AND league = ? AND dismissed = 0
+        )
+        WHERE price_rank <= ?
+        ORDER BY created_ms DESC, sequence DESC
+      `).all(...scopeValues(scope), MAX_VISIBLE_ALERTS_PER_SLOT) as unknown as AlertRow[];
       const count = db.prepare(`
         SELECT COUNT(*) AS total FROM live_alert_history
         WHERE profile_id = ? AND league = ? AND dismissed = 0 AND unread = 1
