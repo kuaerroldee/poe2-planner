@@ -600,9 +600,18 @@ export function App({ api, now = () => new Date() }: AppProps) {
               setTradeKey(key);
               setSearchError(null);
             }}
-            onSaveFilter={handleSaveSlotFilter}
-            onResetFilter={handleResetSlotFilter}
-            onSearchSlot={(key, force) => void handleSearchSlot(key, force)}
+            onSaveFilter={(key, patch, fallback) => {
+              setTradeKey(key);
+              handleSaveSlotFilter(key, patch, fallback);
+            }}
+            onResetFilter={(key, defaultFilter) => {
+              setTradeKey(key);
+              handleResetSlotFilter(key, defaultFilter);
+            }}
+            onSearchSlot={(key, force) => {
+              setTradeKey(key);
+              void handleSearchSlot(key, force);
+            }}
             onBackToPlan={() => setView("plan")}
           />
         ) : view === "character" ? (

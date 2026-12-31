@@ -532,6 +532,8 @@ describe("buildUpgradePlan", () => {
       })
     );
     const target = parseBuild(createTargetBuildPob2Xml());
+    // Start at 4 sockets so upgrading to 5 sockets requires only Greater Jeweller's Orb (38 ex).
+    snapshot.skills[0]!.socketCount = 4;
 
     const plan = buildUpgradePlan({
       snapshot,

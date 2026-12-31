@@ -977,6 +977,7 @@ describe("App (Redesigned Upgrade plan + Trade editor)", () => {
 
     render(<App api={ws} now={() => now} />);
     await user.click(await screen.findByRole("button", { name: "Trade" }));
+    await user.selectOptions(screen.getByLabelText("Slot"), "gear:Ring 1");
 
     const fireInput = screen.getByLabelText("Minimum Fire resistance %");
     expect(fireInput).toHaveValue(11);
