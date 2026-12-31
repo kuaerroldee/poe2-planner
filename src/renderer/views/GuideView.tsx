@@ -7,6 +7,7 @@ export interface GuideViewProps {
   targetBuild: TargetBuildSummary | null;
   bundles: MilestoneBundleStatus[];
   onEditTarget: () => void;
+  onOpenPreset: () => void;
   onCreateBundle: () => void;
   onEditBundle: (bundleId: string) => void;
   onDeleteBundle: (bundleId: string) => void;
@@ -17,6 +18,7 @@ export function GuideView({
   targetBuild,
   bundles,
   onEditTarget,
+  onOpenPreset,
   onCreateBundle,
   onEditBundle,
   onDeleteBundle,
@@ -33,6 +35,9 @@ export function GuideView({
           </p>
           <button type="button" className="action" onClick={onEditTarget}>
             Load Target Build <Icon name="arrow" />
+          </button>
+          <button type="button" className="quiet" aria-haspopup="dialog" onClick={onOpenPreset}>
+            Import Guide Preset
           </button>
         </section>
       </div>
@@ -67,6 +72,10 @@ export function GuideView({
           )}
         </p>
       ) : null}
+
+      <button type="button" className="quiet" aria-haspopup="dialog" onClick={onOpenPreset}>
+        Guide Preset
+      </button>
 
       <h3 className="callout">Progression notes</h3>
       <p>{targetBuild.guideNotes || "No progression notes saved for this Target Build."}</p>

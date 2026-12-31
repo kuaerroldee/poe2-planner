@@ -1,3 +1,5 @@
+import { GuidePresetModal } from "./GuidePresetModal";
+import type { GuidePresetFilesApi } from "../shared/guide-preset-api";
 import type { Pob2VerifierApi } from "../shared/pob2-verifier-api";
 import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from "react";
 import type { MilestoneBundleDefinition, MilestoneBundleStatus, UpgradeQueueItem } from "../core/pob";
@@ -29,6 +31,7 @@ import { UpgradePlanView } from "./views/UpgradePlanView";
 export interface AppProps {
   api: PlannerApi;
   setupApi?: SetupApi;
+  guidePresetFiles?: GuidePresetFilesApi;
   liveAlertsApi?: LiveAlertsApi;
   pob2VerifierApi?: Pob2VerifierApi;
   now?: () => Date;
@@ -38,11 +41,14 @@ type ActiveView = "plan" | "trade" | "character" | "guide";
 
 const AGE_REFRESH_INTERVAL_MS = 30_000;
 
-export function App({ api, setupApi, liveAlertsApi, pob2VerifierApi, now = () => new Date() }: AppProps) {
+export function App({ api, setupApi, guidePresetFiles, liveAlertsApi, pob2VerifierApi, now = () => new Date() }: AppProps) {
   const [state, setState] = useState<WorkspaceState | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [setupState, setSetupState] = useState<SetupState | null>(null);
+  const [presetOpen, setPresetOpen] = useState(false);
+  const [presetStatus, setPresetStatus] = useState("");
+  const openPreset = () => { setPresetStatus(""); setPresetOpen(true); };
   const [setupOpen, setSetupOpen] = useState(false);
   const [verificationRevision, setVerificationRevision] = useState(0);
   const [liveAlertsOpen, setLiveAlertsOpen] = useState(false);
@@ -747,6 +753,8 @@ export function App({ api, setupApi, liveAlertsApi, pob2VerifierApi, now = () =>
                 {liveAlerts?.unreadCount ? <span aria-hidden="true">{Math.min(99, liveAlerts.unreadCount)}{liveAlerts.unreadCount > 99 ? "+" : ""}</span> : null}
               </button>
             ) : null}
+            <button type="button" className="quiet" aria-haspopup="dialog" disabled={loading || !state}
+              onClick={openPreset}>Preset</button>
             {setupApi ? <button type="button" className="quiet" disabled={loading || !state}
               onClick={() => void openSetup()}>Setup</button> : null}
             <span className="header-profile">
@@ -781,6 +789,7 @@ export function App({ api, setupApi, liveAlertsApi, pob2VerifierApi, now = () =>
       </header>
 
       <main>
+        {presetStatus ? <div className="notice" role="status">{presetStatus}</div> : null}
         {actionError ? (
           <div className="error-banner error-banner-row" role="alert">
             <span>{actionError}</span>
@@ -921,6 +930,7 @@ export function App({ api, setupApi, liveAlertsApi, pob2VerifierApi, now = () =>
             targetBuild={targetBuild}
             bundles={upgradePlan?.milestoneBundles ?? []}
             onEditTarget={() => openSyncModal("target")}
+            onOpenPreset={openPreset}
             onCreateBundle={() => {
               setEditingBundle(null);
               setBundleModalOpen(true);
@@ -1073,6 +1083,29 @@ export function App({ api, setupApi, liveAlertsApi, pob2VerifierApi, now = () =>
                 // The selected league stays available offline.
               });
             }
+          }}
+        />
+      ) : null}
+
+      {presetOpen && state && activeProfile ? (
+        <GuidePresetModal
+          key={activeProfile.id}
+          profile={activeProfile}
+          profiles={state.profiles}
+          api={api}
+          files={guidePresetFiles}
+          onClose={() => setPresetOpen(false)}
+          onImport={async (raw, destination) => {
+            await filterChainRef.current;
+            const result = await api.importGuidePreset(raw, destination);
+            if (result.ok) {
+              applyProfileSwitch(result.state);
+              setVerificationRevision((revision) => revision + 1);
+              setPresetOpen(false);
+              setView("guide");
+              setPresetStatus("Guide Preset imported.");
+            }
+            return result;
           }}
         />
       ) : null}

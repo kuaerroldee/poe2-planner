@@ -1,5 +1,7 @@
 export const IPC_CHANNELS = {
   getWorkspaceState: "planner:get-workspace-state",
+  exportGuidePreset: "planner:export-guide-preset",
+  importGuidePreset: "planner:import-guide-preset",
   createProfile: "planner:create-profile",
   selectProfile: "planner:select-profile",
   importSnapshot: "planner:import-snapshot",

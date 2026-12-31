@@ -1,3 +1,4 @@
+import type { GuidePresetDestination, ImportGuidePresetResult } from "./guide-preset-api";
 import type {
   LocalOverlaySummary,
   MilestoneBundleDefinition,
@@ -151,6 +152,8 @@ export type ImportSnapshotResult =
 
 export interface PlannerApi {
   getWorkspaceState(): Promise<WorkspaceState>;
+  exportGuidePreset(profileId: string): Promise<string | null>;
+  importGuidePreset(raw: string, destination: GuidePresetDestination): Promise<ImportGuidePresetResult>;
   createProfile(input: CreateProfileInput): Promise<WorkspaceState>;
   selectProfile(profileId: string): Promise<WorkspaceState>;
   importSnapshot(profileId: string, rawInput: string): Promise<ImportSnapshotResult>;

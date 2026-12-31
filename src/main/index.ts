@@ -1,3 +1,4 @@
+import { registerGuidePresetFileHandlers } from "./guide-preset-files";
 import os from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
@@ -148,6 +149,7 @@ void app.whenReady().then(async () => {
   });
   const reconcileWatches = () => liveAlerts?.reconcile();
   registerPlannerIpcHandlers(ipcMain, workspace, reconcileWatches);
+  registerGuidePresetFileHandlers(ipcMain, dialog, () => mainWindow, isPlannerDocument);
   registerSetupIpcHandlers(ipcMain, setup, isPlannerDocument, reconcileWatches);
   registerLiveAlertsIpcHandlers(ipcMain, liveAlerts.api, isPlannerDocument);
 

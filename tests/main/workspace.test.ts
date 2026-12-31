@@ -1582,3 +1582,94 @@ it("retries unavailable legacy paths but does not adopt newly typed paths", asyn
     expect(ws.readChosenPob2Installation()).toEqual({ pob2Directory: realpathSync(folder), luaJitPath: realpathSync(saved.luaJitPath) });
   } finally { ws.close(); }
 });
+
+it("round-trips only Guide Preset data and atomically rejects invalid imports", async () => {
+  const ws = openPlannerWorkspace({ userDataDir: createTempUserDataDir() });
+  try {
+    const profileId = (await ws.getWorkspaceState()).activeProfileId;
+    const snapshotXml = createDiffSnapshotPob2Xml().replace(
+      "</PathOfBuilding2>", "<Notes>private-snapshot-sentinel</Notes></PathOfBuilding2>"
+    );
+    const snapshot = await ws.importSnapshot(profileId, snapshotXml);
+    if (!snapshot.ok) throw new Error(snapshot.error.message);
+    const credentials = {
+      poeSession: Buffer.from("private-session-sentinel").toString("base64"),
+      discordWebhook: Buffer.from("https://discord.com/api/webhooks/123/private-webhook").toString("base64")
+    };
+    ws.writeSetup(profileId, "Standard", { credentials, pob2Directory: "", luaJitPath: "" });
+
+    const target = await ws.saveTargetBuild(profileId, {
+      rawInput: createTargetBuildPob2Xml(), title: "Shared guide",
+      guideUrl: "https://example.com/guide", guideNotes: "Collect both pieces."
+    });
+    if (!target.ok) throw new Error(target.error.message);
+    const key = "gear:Ring 1";
+    await ws.saveMilestoneBundle(profileId, {
+      name: "Defensive swap", notes: "Save the ring", prerequisites: { minSpirit: 160 }, memberKeys: [key]
+    });
+    await ws.saveSlotFilter(profileId, {
+      ...target.state.slotFilters[key]!, watchEnabled: true, maxPriceEx: 42, weights: { life: 0.5 }
+    });
+    const watch = ws.getLiveWatchPlan().targets[0]!;
+    ws.recordLiveOffers(watch, [{
+      id: "private-alert-sentinel", seller: "seller", name: "Live Ring", baseType: "Prismatic Ring",
+      priceAmount: 20, priceCurrency: "exalted", normalizedPriceEx: 20, itemLevel: 80,
+      openSockets: 0, corrupted: false, inPerson: false, iconUrl: null,
+      mods: { life: 80, fire: 45, str: 35, cold: 45, lightning: 45, chaos: 45, dex: 30, int: 30 },
+      modLines: ["+80 to maximum Life"], dpsDelta: null, ehpDelta: null,
+      whisper: "@seller", tradeUrl: "https://www.pathofexile.com/trade2/search/poe2/Standard/search-id"
+    }]);
+    expect(ws.readLiveAlerts().unreadCount).toBe(1);
+    const json = await ws.exportGuidePreset(profileId);
+    expect(json).not.toBeNull();
+    expect(JSON.parse(json!)).toEqual({
+      schemaVersion: 1,
+      targetBuild: {
+        title: "Shared guide", pob2Export: expect.any(String),
+        guideUrl: "https://example.com/guide", guideNotes: "Collect both pieces."
+      },
+      milestoneBundles: [{
+        name: "Defensive swap", notes: "Save the ring", prerequisites: { minSpirit: 160 }, memberKeys: [key]
+      }],
+      slotDefaults: [{ upgradeKey: key, maxPriceEx: 42, weights: expect.objectContaining({ life: 0.5 }) }]
+    });
+    for (const marker of [
+      "private-snapshot-sentinel", snapshot.snapshot.id, "private-session-sentinel",
+      "private-webhook", ...Object.values(credentials), "private-alert-sentinel", "watchEnabled"
+    ]) expect(json).not.toContain(marker);
+
+    const before = await ws.getWorkspaceState();
+    const invalid = JSON.stringify({ ...JSON.parse(json!), schemaVersion: 2 });
+    await expect(ws.importGuidePreset(invalid, { profileId })).resolves.toMatchObject({ ok: false, error: /version/i });
+    await expect(ws.importGuidePreset("{", { newProfile: { name: "Friend", league: "Standard" } }))
+      .resolves.toMatchObject({ ok: false, error: /JSON/i });
+    expect(await ws.getWorkspaceState()).toEqual(before);
+
+    const newProfile = await ws.importGuidePreset(json!, { newProfile: { name: "Friend", league: "Standard" } });
+    expect(newProfile).toMatchObject({
+      ok: true,
+      state: {
+        activeSnapshot: null, activeTargetBuild: { title: "Shared guide", guideNotes: "Collect both pieces." },
+        milestoneBundles: [{ name: "Defensive swap", memberKeys: [key] }],
+        slotFilters: { [key]: { maxPriceEx: 42, weights: { life: 0.5 }, watchEnabled: false } }
+      }
+    });
+
+    const changed = JSON.parse(json!);
+    changed.targetBuild.title = "Updated guide";
+    changed.milestoneBundles = [];
+    changed.slotDefaults[0].maxPriceEx = 19;
+    const applied = await ws.importGuidePreset(JSON.stringify(changed), { profileId });
+    expect(applied).toMatchObject({
+      ok: true,
+      state: {
+        activeSnapshot: { id: snapshot.snapshot.id }, activeTargetBuild: { title: "Updated guide" },
+        milestoneBundles: [], slotFilters: { [key]: { maxPriceEx: 19, watchEnabled: true } }
+      }
+    });
+    expect(ws.readSetup().settings?.credentials).toEqual(credentials);
+    expect(ws.readLiveAlerts().unreadCount).toBe(1);
+  } finally {
+    ws.close();
+  }
+});

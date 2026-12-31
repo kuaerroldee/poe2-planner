@@ -1470,3 +1470,44 @@ it.each(["slot", "Snapshot"])("discards a pending result after a %s changes away
   await act(async () => finish({ status: "ok", skipped: 0, listings: [{ offerId: offer.id, itemText: "ring", deltas: { dps: 10, ehp: 0, fire: 0, cold: 0, lightning: 0, chaos: 0, str: 0, dex: 0, int: 0, spirit: 0 } }] }));
   expect(screen.queryByText(/^Verified by PoB2/)).not.toBeInTheDocument();
 });
+
+it("previews, copies, saves and imports a Guide Preset from the planner", async () => {
+  const user = userEvent.setup();
+  const { ws } = createTestWorkspace(() => new Date());
+  const profileId = (await ws.getWorkspaceState()).activeProfileId;
+  await ws.saveTargetBuild(profileId, {
+    rawInput: createTargetBuildPob2Xml(), title: "Shared guide",
+    guideNotes: "Collect the ring.", guideUrl: "https://example.com/guide"
+  });
+  const raw = await ws.exportGuidePreset(profileId);
+  if (!raw) throw new Error("Expected a Guide Preset");
+  const files = { open: vi.fn(async () => raw), save: vi.fn(async () => true) };
+  render(<App api={ws} guidePresetFiles={files} />);
+
+  await user.click(await screen.findByRole("button", { name: "Preset" }));
+  const modal = within(await screen.findByRole("dialog", { name: "Guide Preset" }));
+  expect(modal.getByText("Included")).toBeVisible();
+  expect(modal.getByText("Never Exported")).toBeVisible();
+  expect(await modal.findByDisplayValue(/"schemaVersion": 1/)).toHaveValue(raw);
+  await user.click(modal.getByRole("button", { name: "Copy JSON" }));
+  expect(await navigator.clipboard.readText()).toBe(raw);
+  await user.click(modal.getByRole("button", { name: "Save JSON" }));
+  expect(files.save).toHaveBeenCalledWith(raw);
+
+  fireEvent.change(modal.getByLabelText("Preset JSON to import"), { target: { value: "{" } });
+  await user.click(modal.getByRole("button", { name: "Review import" }));
+  expect(modal.getByText(/replace the Target Build/i)).toBeVisible();
+  await user.click(modal.getByRole("button", { name: "Confirm import" }));
+  expect(await modal.findByRole("alert")).toHaveTextContent("valid JSON");
+  expect((await ws.getWorkspaceState()).activeTargetBuild?.title).toBe("Shared guide");
+
+  await user.click(modal.getByRole("button", { name: "Open JSON file" }));
+  await user.selectOptions(modal.getByLabelText("Import into"), "new");
+  await user.type(modal.getByLabelText("New profile name"), "Friend");
+  await user.click(modal.getByRole("button", { name: "Review import" }));
+  await user.click(modal.getByRole("button", { name: "Confirm import" }));
+  expect(await screen.findByRole("status")).toHaveTextContent("Guide Preset imported");
+  expect((await ws.getWorkspaceState()).profiles).toEqual(expect.arrayContaining([
+    expect.objectContaining({ name: "Friend", snapshotCount: 0 })
+  ]));
+});
