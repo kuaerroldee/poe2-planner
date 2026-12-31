@@ -1464,3 +1464,22 @@ it("applies a weapon's Physical DPS minimum locally instead of in the Live Searc
     ws.close();
   }
 });
+
+it("keeps the approved PoB2 installation until Setup saves the newly picked paths", async () => {
+  const ws = openPlannerWorkspace({ userDataDir: createTempUserDataDir() });
+  try {
+    const profileId = (await ws.getWorkspaceState()).activeProfileId;
+    const initial = { pob2Directory: "/first/pob2", luaJitPath: "/first/luajit" };
+    const other = { pob2Directory: "/second/pob2", luaJitPath: "/second/luajit" };
+    ws.writeSetup(profileId, "Standard", { ...initial, credentials: {} });
+    expect(ws.readChosenPob2Installation()).toBeNull();
+    ws.choosePob2Installation(initial);
+    ws.writeSetup(profileId, "Standard", { ...initial, credentials: {} });
+    ws.choosePob2Installation(other);
+    expect(ws.readChosenPob2Installation()).toEqual(initial);
+    ws.writeSetup(profileId, "Standard", { ...other, credentials: {} });
+    expect(ws.readChosenPob2Installation()).toEqual(other);
+  } finally {
+    ws.close();
+  }
+});

@@ -17,7 +17,9 @@ function line(value: unknown): string {
 }
 
 export function formatTradeItemForPob2(item: Record<string, unknown>): string | null {
-  const rarity = typeof item.frameType === "number" ? RARITY[item.frameType] : null;
+  const declared = line(item.rarity).toUpperCase();
+  const rarity = Object.values(RARITY).includes(declared) ? declared :
+    typeof item.frameType === "number" ? RARITY[item.frameType] : null;
   const base = line(item.baseType);
   const typeLine = line(item.typeLine);
   const title = line(item.name);
@@ -35,7 +37,12 @@ export function formatTradeItemForPob2(item: Record<string, unknown>): string | 
     const name = typeof fields?.name === "string" ? fields.name : "";
     const key = PROPERTY_NAMES[name];
     const value = line(list(list(fields?.values)[0])[0]);
-    if (typeof key !== "string" || !value) continue;
+    if (!value) continue;
+    if (/^Quality \([A-Za-z ]+ Modifiers\)$/.test(name)) {
+      lines.push(`${name}: ${value}`);
+      continue;
+    }
+    if (typeof key !== "string") continue;
     if (key === "Quality") {
       const quality = /[+-]?\d+/.exec(value)?.[0];
       if (quality) lines.push(`Quality: ${Number(quality)}`);

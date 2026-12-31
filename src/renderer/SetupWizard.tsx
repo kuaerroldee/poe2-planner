@@ -117,7 +117,7 @@ interface SetupWizardProps {
   profileId: string;
   initialLeague: string;
   onClose: () => void;
-  onSaved: (state: WorkspaceState) => void;
+  onSaved: (state: WorkspaceState, installation: Pob2Installation) => void;
 }
 
 export function SetupWizard({ api, onChoosePob2Installation, initial, profileId, initialLeague, onClose, onSaved }: SetupWizardProps) {
@@ -184,7 +184,7 @@ export function SetupWizard({ api, onChoosePob2Installation, initial, profileId,
         ...(discord !== undefined ? { discordWebhook: discord } : {})
       });
       stepHeading.current?.closest("dialog")?.close();
-      onSaved(state);
+      onSaved(state, { pob2Directory, luaJitPath });
     } catch (error) {
       setSaveError(error instanceof Error ? error.message.replace(/^Error invoking remote method '[^']+': Error: /, "") : "Could not save setup.");
     } finally {
@@ -252,10 +252,18 @@ export function SetupWizard({ api, onChoosePob2Installation, initial, profileId,
           <p>Import your character in PoB2 using its Path of Exile sign-in, then export a Snapshot. Planning and on-demand Trade2 searches need no credentials in this app.</p>
           <details className="setup-guide">
             <summary>Local PoB2 and LuaJIT (optional)</summary>
+            <p className="field-hint">Use a PoB2 source checkout and a LuaJIT runtime compatible with that release.</p>
             {onChoosePob2Installation ? (
               <button type="button" className="quiet" disabled={verifying} onClick={() => void chooseInstallation()}>
                 Choose PoB2 and LuaJIT
               </button>
+            ) : null}
+            {onChoosePob2Installation && (pob2Directory || luaJitPath) ? (
+              <button type="button" className="text" disabled={verifying} onClick={() => {
+                setPob2Directory("");
+                setLuaJitPath("");
+                setVerification(null);
+              }}>Clear paths</button>
             ) : null}
             <div className="field">
               <label htmlFor={`${titleId}-pob`}>PoB2 folder</label>

@@ -69,6 +69,10 @@ export function createFinalistVerifier(deps: {
             if (row) fresh.set(key, row);
           });
         }
+        const runtimeChanged = pending.size > 0 && (await deps.resolveRuntime())?.fingerprint !== runtime.fingerprint;
+        if (runtimeChanged) {
+          return { status: "stale", message: "The PoB2 installation changed. Verify the listings again." };
+        }
         if (stopping.signal.aborted || !deps.isCurrent(input)) {
           return { status: "stale", message: "The Snapshot or listings changed. Open the slot and verify again." };
         }

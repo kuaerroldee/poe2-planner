@@ -46,6 +46,7 @@ export interface TradeEditorViewProps {
   onSearchSlot: (upgradeKey: string, force: boolean) => void;
   onMarkBought: (upgradeKey: string, offerId: string) => void;
   onVerifyFinalists?: VerifyListingSlot;
+  verificationRevision?: number;
   onBackToPlan: () => void;
 }
 
@@ -67,6 +68,7 @@ export function TradeEditorView({
   onSearchSlot,
   onMarkBought,
   onVerifyFinalists,
+  verificationRevision,
   onBackToPlan
 }: TradeEditorViewProps) {
   const [draggingIndex, setDraggingIndex] = useState<number | null>(null);
@@ -807,6 +809,7 @@ export function TradeEditorView({
               busy={busy}
               onMarkBought={onMarkBought}
               onVerifyFinalists={onVerifyFinalists}
+              verificationRevision={verificationRevision}
             />
           )}
         </section>

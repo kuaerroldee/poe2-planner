@@ -18,7 +18,7 @@ The [product scope](docs/poe2-build-planner-design.md) and [original prototype](
 
 ## Where to resume
 
-**Next step.** Complete Standards and Spec review and final verification for [Issue #7](https://github.com/kuaerroldee/poe2-planner/issues/7).
+**Next step.** Run `/no-mistakes --closes 7` for [Issue #7](https://github.com/kuaerroldee/poe2-planner/issues/7).
 
 1. **Aligned #4 and #5 with the redesign.** Issues [#4](https://github.com/kuaerroldee/poe2-planner/issues/4) (closed via PR #15) and [#5](https://github.com/kuaerroldee/poe2-planner/issues/5) (closed via PR #16) match [PR #13](https://github.com/kuaerroldee/poe2-planner/pull/13). [AGENTS.md](AGENTS.md) points implementation and review sessions to [the redesign plan](docs/poe2-build-planner-redesign.md) and [interactive prototype](docs/poe2-build-planner-redesign.html).
 2. **Keep upgrade order and listing order separate.** Start with `buildUpgradePlan` in [plan.ts](src/core/pob/diff/plan.ts) and [UpgradePlanView.tsx](src/renderer/views/UpgradePlanView.tsx). Preserve requirement fixes and milestone locks when adding damage and effective HP gains per unit of currency. Within a slot, apply hard requirements before ranking offers. Use the cheapest eligible offer for plan and alert prices. Omit unavailable prices and flag unknown requirements.
@@ -147,7 +147,10 @@ Implemented on `feat/6-live-search-alerts` from `main` at `7587c54`, after appro
 
 ### Issue #7 · Headless PoB2 finalist verification
 
-Implemented on `feat/7-headless-pob2-verifier` from `c1ffab6` after approval of the subprocess, state and listing seams. The explicit Verify finalists action checks up to 12 ranked listings against the imported Snapshot. Setup uses native pickers for the trusted PoB2 source folder and LuaJIT executable. The main process runs a bounded Lua bridge and caches successful results for the current app session by Snapshot, slot, item text and runtime. Trade and the listing drawer show verified deltas separately from estimates. Each listing also offers Copy Item for PoB2. Typechecking and focused tests passed before review.
+Implemented on `feat/7-headless-pob2-verifier` from `c1ffab6` after approval of the subprocess, state and listing seams. The explicit Verify finalists action checks up to 12 ranked listings against the imported Snapshot. Setup uses native pickers for the trusted PoB2 source folder and LuaJIT executable. The main process runs a bounded Lua bridge and caches successful results for the current app session by Snapshot, slot, item text and runtime. Trade and the listing drawer show verified deltas separately from estimates. Each listing also offers Copy Item for PoB2.
+
+- Standards and Spec review led to binary request framing for CRLF Snapshots, native module lookup rooted at the selected checkout, atomic installation approval on Setup save, better cache invalidation, catalyst quality preservation, and rejection of Snapshots that PoB2 could not load.
+- `npm run typecheck`, `npm test` (16 suites, 152 tests), and `npm run build` passed. Linux smoke tests used PoB2 v0.28.0 with the LuaJIT runtime from upstream's test image. The direct subprocess verified a CRLF Snapshot and rejected an unsupported tree. A built Electron run exercised Setup approval, imported Snapshot and Target Build, a simulated Trade2 listing and the real PoB2 calculation. Native Windows and macOS runtimes were not exercised.
 
 ## App decisions to preserve
 

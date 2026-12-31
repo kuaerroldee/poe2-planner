@@ -4,18 +4,18 @@ import { runPob2Process } from "../../src/main/pob2/process";
 import { createFinalistVerifier } from "../../src/main/pob2/verifier";
 
 const runtime = { executable: process.execPath, cwd: tmpdir(), luaPath: "", fingerprint: "fixture" };
-const input = { xml: "<PathOfBuilding2/>", upgradeKey: "gear:Ring 2", items: ["Rarity: RARE\nRóse Ring", "invalid"] };
+const input = { xml: "<PathOfBuilding2/>\r\n", upgradeKey: "gear:Ring 2", items: ["Rarity: RARE\nRóse Ring", "invalid"] };
 
 it("uses byte-framed input and maps exact child output plus an unsupported item", async () => {
   const script = `
-    const data = require("node:fs").readFileSync(0);
-    const expected = Buffer.from("POE2PLANNER/1\\n18\\n<PathOfBuilding2/>11\\ngear:Ring 22\\n23\\nRarity: RARE\\nRóse Ring7\\ninvalid");
+    const data = require("node:fs").readFileSync(process.argv[2]);
+    const expected = Buffer.from("POE2PLANNER/1\\n20\\n<PathOfBuilding2/>\\r\\n11\\ngear:Ring 22\\n23\\nRarity: RARE\\nRóse Ring7\\ninvalid");
     if (!data.equals(expected)) process.exit(2);
     console.log("PoB2 startup diagnostic");
     console.log("POE2PLANNER/1 1 120 -15 3 0 -1 0 4 0 0 5");
     console.log("POE2PLANNER/1 2 skip");
     console.log("POE2PLANNER/1 done");
-  `.replace("18\\n<Path", "18\\n<Path");
+  `;
   await expect(runPob2Process(runtime, input, { script })).resolves.toEqual([
     { dps: 120, ehp: -15, fire: 3, cold: 0, lightning: -1, chaos: 0, str: 4, dex: 0, int: 0, spirit: 5 },
     null
@@ -56,4 +56,20 @@ it("reuses successful deltas only for an identical Snapshot, item, slot and runt
   expect(run).toHaveBeenCalledTimes(5);
   current = false;
   await expect(verifier.verify(request)).resolves.toMatchObject({ status: "stale" });
+});
+
+it("drops verification if the selected runtime changes while the child is running", async () => {
+  let revision = "first";
+  const deltas = { dps: 120, ehp: -15, fire: 3, cold: 0, lightning: -1, chaos: 0, str: 4, dex: 0, int: 0, spirit: 5 };
+  const verifier = createFinalistVerifier({
+    readInput: () => ({ xml: input.xml, offers: [{ offerId: "listing", itemText: "ring" }] }),
+    isCurrent: () => true,
+    resolveRuntime: async () => ({ ...runtime, fingerprint: revision }),
+    run: async () => {
+      revision = "second";
+      return [deltas];
+    }
+  });
+  await expect(verifier.verify({ profileId: "profile", snapshotId: "snapshot", upgradeKey: "gear:Ring 2" }))
+    .resolves.toMatchObject({ status: "stale" });
 });

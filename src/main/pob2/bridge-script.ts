@@ -1,25 +1,27 @@
-// stdin carries byte-framed data. Candidate text is parsed by PoB2, never evaluated as Lua.
+// A binary scratch file carries byte-framed data. Candidate text is parsed by PoB2, never evaluated as Lua.
 export const POB2_BRIDGE_SCRIPT = String.raw`
 local prefix = "POE2PLANNER/1"
-assert(io.read("*l") == prefix)
+local input = assert(io.open(arg[1], "rb"))
+assert(input:read("*l") == prefix)
 local function text(max)
-  local size = tonumber(io.read("*l"))
+  local size = tonumber(input:read("*l"))
   assert(size and size >= 0 and size <= max and size % 1 == 0)
-  local value = size == 0 and "" or io.read(size)
+  local value = size == 0 and "" or input:read(size)
   assert(value and #value == size)
   return value
 end
 
 local snapshot = text(10485760)
 local key = text(1024)
-local count = tonumber(io.read("*l"))
+local count = tonumber(input:read("*l"))
 assert(count and count >= 1 and count <= 12 and count % 1 == 0)
 local candidates = {}
 for i = 1, count do candidates[i] = text(32768) end
+input:close()
 
 -- The upstream wrapper loads its device stubs before Launch.lua. Keep this
 -- process's PoB2 settings separate from the installed checkout and desktop app.
-local scratch = arg[1]
+local scratch = arg[2]
 local originalDofile = dofile
 dofile = function(file)
   if file == "_SimpleGraphic.def.lua" then
@@ -36,7 +38,9 @@ dofile = originalDofile
 assert(loadBuildFromXML)
 loadBuildFromXML(snapshot, "POE2Planner verification")
 assert(build and build.itemsTab and build.calcsTab and build.targetVersion)
-assert(not (__mainObject__ and __mainObject__.promptMsg))
+local activeMain = __mainObject__ and __mainObject__.main
+assert(activeMain and activeMain.mode == "BUILD" and activeMain.modes.BUILD == build)
+assert(not __mainObject__.promptMsg and not (activeMain.popups and activeMain.popups[1]))
 
 local slotName = key:match("^gear:(.+)$") or key:match("^flask%-charm:(.+)$")
 local node = tonumber(key:match("^jewel:(%d+)$"))

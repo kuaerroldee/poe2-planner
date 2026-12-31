@@ -64,9 +64,11 @@ export async function runPob2Process(
   try {
     const scriptPath = path.join(scratch, "verify.lua");
     await writeFile(scriptPath, options.script ?? POB2_BRIDGE_SCRIPT, { mode: 0o600 });
+    const requestPath = path.join(scratch, "request");
     const body = `${MAGIC}\n${frame(input.xml)}${frame(input.upgradeKey)}${input.items.length}\n${input.items.map(frame).join("")}`;
+    await writeFile(requestPath, body, { mode: 0o600 });
     const stdout = await new Promise<string>((resolve, reject) => {
-      const child = execFile(runtime.executable, [scriptPath, scratch], {
+      const child = execFile(runtime.executable, [scriptPath, requestPath, scratch], {
         cwd: runtime.cwd,
         env: {
           SystemRoot: process.env.SystemRoot,
@@ -87,10 +89,7 @@ export async function runPob2Process(
         if (error) reject(new Pob2ProcessError(error.killed && !options.signal?.aborted ? "timeout" : "failed"));
         else resolve(output);
       });
-      child.stdin?.on("error", () => {
-        // The process callback reports early exits and launch failures.
-      });
-      child.stdin?.end(body);
+      child.stdin?.end();
     });
     return decodeOutput(stdout, input.items.length);
   } finally {

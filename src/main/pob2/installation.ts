@@ -1,5 +1,5 @@
 import { constants } from "node:fs";
-import { access, readFile, realpath, stat } from "node:fs/promises";
+import { access, lstat, readFile, readdir, realpath, stat } from "node:fs/promises";
 import path from "node:path";
 import { createHash } from "node:crypto";
 import type { Pob2Installation, SetupCheckResult } from "../../shared/setup-api";
@@ -30,6 +30,9 @@ export async function verifyPob2Installation(input: Pob2Installation): Promise<S
   if (!path.isAbsolute(input.pob2Directory) || !path.isAbsolute(input.luaJitPath)) {
     return { status: "invalid", message: "Enter absolute paths to the PoB2 folder and LuaJIT executable." };
   }
+  if (/[;?]/.test(input.pob2Directory)) {
+    return { status: "invalid", message: "The PoB2 folder path cannot contain semicolons or question marks." };
+  }
   if (!(await wrapperPath(input.pob2Directory))) {
     return { status: "invalid", message: "Could not read HeadlessWrapper.lua in the PoB2 folder or its src folder." };
   }
@@ -42,7 +45,7 @@ export async function verifyPob2Installation(input: Pob2Installation): Promise<S
 export async function canonicalInstallation(input: Pob2Installation): Promise<Pob2Installation | null> {
   if ((await verifyPob2Installation(input)).status !== "ok") return null;
   const [pob2Directory, luaJitPath] = await Promise.all([realpath(input.pob2Directory), realpath(input.luaJitPath)]);
-  return { pob2Directory, luaJitPath };
+  return /[;?]/.test(pob2Directory) ? null : { pob2Directory, luaJitPath };
 }
 
 async function gitRevision(root: string): Promise<string> {
@@ -62,7 +65,7 @@ export async function resolvePob2Runtime(
   const wrapper = await wrapperPath(current.pob2Directory);
   if (!wrapper) return null;
   const cwd = path.dirname(wrapper);
-  const roots = [...new Set([current.pob2Directory, cwd, path.dirname(cwd)])];
+  const roots = [...new Set([current.pob2Directory, cwd])];
   const luaPath = roots.flatMap((root) => [
     path.join(root, "runtime", "lua", "?.lua"),
     path.join(root, "runtime", "lua", "?", "init.lua"),
@@ -72,17 +75,32 @@ export async function resolvePob2Runtime(
   const nativeExtension = process.platform === "win32" ? "dll" : "so";
   const nativeRoots = [...roots.flatMap((root) => [
     path.join(root, "runtime", "lua"), path.join(root, "runtime"), path.join(root, "lua")
-  ]), path.dirname(current.luaJitPath)];
+  ])];
   const luaCPath = nativeRoots.map((root) => path.join(root, `?.${nativeExtension}`)).join(";");
   const files = [current.luaJitPath, wrapper, path.join(cwd, "Launch.lua"), path.join(cwd, "GameVersions.lua"),
     path.join(cwd, "Modules", "Calcs.lua"), path.join(cwd, "Data", "ModCache.lua"),
     ...roots.map((root) => path.join(root, "manifest.xml")),
     ...nativeRoots.map((root) => path.join(root, `lua-utf8.${nativeExtension}`))];
+  // Include local data or calculator edits that do not change the checkout's Git revision.
+  const directoryState: Array<[string, number, number, number]> = [];
+  const sourceDirs = ["Modules", "Classes", "Data", "TreeData"].map((dir) => path.join(cwd, dir));
+  for (const dir of sourceDirs) {
+    const paths = (await readdir(dir, { recursive: true, withFileTypes: true }).catch(() => []))
+      .filter((entry) => (entry.isFile() || entry.isSymbolicLink()) && /\.(?:lua|bin)$/i.test(entry.name))
+      .map((entry) => path.join(entry.parentPath, entry.name)).sort();
+    for (let index = 0; index < paths.length; index += 64) {
+      const entries = await Promise.all(paths.slice(index, index + 64).map(async (file) => {
+        const info = await lstat(file).catch(() => null);
+        return [file, info?.size ?? 0, info?.mtimeMs ?? 0, info?.ctimeMs ?? 0] as [string, number, number, number];
+      }));
+      directoryState.push(...entries);
+    }
+  }
   const identities = await Promise.all(files.map(async (file) => {
     const info = await stat(file).catch(() => null);
     return [file, info?.size, info?.mtimeMs, info?.ctimeMs];
   }));
   const revisions = await Promise.all(roots.map(gitRevision));
-  const fingerprint = createHash("sha256").update(JSON.stringify([identities, revisions])).digest("hex");
+  const fingerprint = createHash("sha256").update(JSON.stringify([identities, revisions, directoryState])).digest("hex");
   return { executable: current.luaJitPath, cwd, luaPath, luaCPath, fingerprint };
 }

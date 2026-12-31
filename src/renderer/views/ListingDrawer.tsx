@@ -36,6 +36,7 @@ export interface ListingDrawerProps {
   onOpenMemberListings: (upgradeKey: string) => void;
   onMarkBought: (upgradeKey: string, offerId: string) => void;
   onVerifyFinalists?: VerifyListingSlot;
+  verificationRevision?: number;
   onCompleteStep: (upgradeKey: string) => void;
   onApplyBundle: (bundleId: string) => void;
 }
@@ -264,6 +265,7 @@ export function OfferSelectionPanel({
   busy,
   onMarkBought,
   onVerifyFinalists,
+  verificationRevision,
   showDisclaimer = false
 }: {
   offers: TradeListingOffer[];
@@ -277,9 +279,10 @@ export function OfferSelectionPanel({
   busy: boolean;
   onMarkBought: (upgradeKey: string, offerId: string) => void;
   onVerifyFinalists?: VerifyListingSlot;
+  verificationRevision?: number;
   showDisclaimer?: boolean;
 }) {
-  const context = JSON.stringify([snapshot?.id, upgradeKey]);
+  const context = JSON.stringify([snapshot?.id, upgradeKey, verificationRevision]);
   const [running, setRunning] = useState(false);
   const [verification, setVerification] = useState<{ context: string; result: VerifyFinalistsResult } | null>(null);
   const result = verification?.context === context ? verification.result : null;
@@ -339,7 +342,6 @@ export function OfferSelectionPanel({
           </h3>
           {isBundleMember ? (
             <p className="muted">
-              {activeDeltas ? "PoB2 compared this item swap with the imported Snapshot. " : ""}
               Marking bought collects this piece for the Milestone Bundle. Apply the set together to equip it.
             </p>
           ) : null}
@@ -398,6 +400,7 @@ export function ListingDrawer({
   onOpenMemberListings,
   onMarkBought,
   onVerifyFinalists,
+  verificationRevision,
   onCompleteStep,
   onApplyBundle
 }: ListingDrawerProps) {
@@ -602,6 +605,7 @@ export function ListingDrawer({
                   busy={busy}
                   onMarkBought={onMarkBought}
                   onVerifyFinalists={onVerifyFinalists}
+                  verificationRevision={verificationRevision}
                   showDisclaimer
                 />
               )}

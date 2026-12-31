@@ -883,6 +883,8 @@ export function openPlannerWorkspace(options: OpenPlannerWorkspaceOptions): Plan
     return readWorkspaceState();
   }
 
+  let pendingPob2Installation: Pob2Installation | null = null;
+
   function isCurrentVerification(input: VerifyFinalistsInput): boolean {
     const profiles = listProfilesInternal();
     return readActiveProfileId(profiles) === input.profileId &&
@@ -896,7 +898,7 @@ export function openPlannerWorkspace(options: OpenPlannerWorkspaceOptions): Plan
     },
 
     choosePob2Installation(paths) {
-      setAppState("native_pob2_installation", JSON.stringify(paths));
+      pendingPob2Installation = paths;
     },
 
     isCurrentVerification,
@@ -1011,7 +1013,12 @@ export function openPlannerWorkspace(options: OpenPlannerWorkspaceOptions): Plan
           db.prepare("DELETE FROM slot_trade_results_cache WHERE profile_id = ?").run(profileId);
         }
         setAppState("setup_settings", JSON.stringify(settings));
+        if (pendingPob2Installation?.pob2Directory === settings.pob2Directory &&
+            pendingPob2Installation.luaJitPath === settings.luaJitPath) {
+          setAppState("native_pob2_installation", JSON.stringify(pendingPob2Installation));
+        }
       });
+      pendingPob2Installation = null;
       return readWorkspaceState();
     },
 
