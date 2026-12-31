@@ -3,7 +3,7 @@ const RARITY: Record<number, string> = { 0: "NORMAL", 1: "MAGIC", 2: "RARE", 3: 
 const PROPERTY_NAMES: Record<string, string> = {
   Quality: "Quality", Armour: "Armour", Evasion: "Evasion", "Evasion Rating": "Evasion",
   "Energy Shield": "Energy Shield", Spirit: "Spirit", "Charm Slots": "Charm Slots",
-  Radius: "Radius", "Limited to": "Limited to", "Runic Ward": "Runic Ward", "Block chance": "Block Chance"
+  Radius: "Radius", "Limited to": "Limited to", "Runic Ward": "Runic Ward"
 };
 
 const MOD_FLAGS = ["fractured", "crafted", "desecrated", "mutated"];

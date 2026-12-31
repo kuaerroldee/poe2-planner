@@ -9,6 +9,7 @@ it("preserves named gear and PoB2 mod classes, quality, sockets, and corruption"
       { name: "[Quality]", values: [["+20%", 1]], displayMode: 0, type: 6 },
       { name: "[Evasion|Evasion Rating]", values: [["437", 1]], displayMode: 0, type: 17 },
       { name: "[Spirit]", values: [["45", 0]], displayMode: 0 },
+      { name: "[Block] chance", values: [["26%", 0]], displayMode: 0 },
       { name: "[Quality] ([Fire] Modifiers)", values: [["+12%", 1]], displayMode: 0 }
     ],
     sockets: [{ group: 0, type: "rune" }, { group: 1, type: "jewel" }],
