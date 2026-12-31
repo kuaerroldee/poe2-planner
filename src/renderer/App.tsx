@@ -77,6 +77,11 @@ export function App({ api, setupApi, guidePresetFiles, liveAlertsApi, pob2Verifi
   const filterChainRef = useRef<Promise<void>>(Promise.resolve());
   const filterInFlightRef = useRef(0);
 
+  const exportGuidePreset = useCallback(async (profileId: string) => {
+    await filterChainRef.current;
+    return api.exportGuidePreset(profileId);
+  }, [api]);
+
   const applyProfileSwitch = useCallback((nextState: WorkspaceState) => {
     profileReqSeqRef.current += 1;
     selectSeqRef.current += 1;
@@ -1092,7 +1097,7 @@ export function App({ api, setupApi, guidePresetFiles, liveAlertsApi, pob2Verifi
           key={activeProfile.id}
           profile={activeProfile}
           profiles={state.profiles}
-          api={api}
+          exportPreset={exportGuidePreset}
           files={guidePresetFiles}
           onClose={() => setPresetOpen(false)}
           onImport={async (raw, destination) => {

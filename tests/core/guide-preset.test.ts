@@ -46,5 +46,9 @@ it("refuses recognizable credential material in shareable text", () => {
       ))
     }
   }))).toThrow(/credential/i);
+  expect(() => parseGuidePreset(JSON.stringify({
+    ...preset,
+    targetBuild: { ...preset.targetBuild, guideUrl: "https://%64iscord.com/api/webhooks/1234/example-token" }
+  }))).toThrow(/credential/i);
   expect(() => parseGuidePreset(withNotes("Never share your POESESSID or Discord webhook."))).not.toThrow();
 });

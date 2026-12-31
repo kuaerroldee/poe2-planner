@@ -1,5 +1,5 @@
-import { isPresetSlotKey, parseGuidePreset } from "../../core/guide-preset";
-import { MAX_GUIDE_PRESET_BYTES, type GuidePresetDestination, type GuidePresetV1, type ImportGuidePresetResult } from "../../shared/guide-preset-api";
+import { isPresetSlotKey, parseGuidePreset, serializeGuidePreset } from "../../core/guide-preset";
+import type { GuidePresetDestination, GuidePresetV1, ImportGuidePresetResult } from "../../shared/guide-preset-api";
 import { randomUUID } from "node:crypto";
 import { mkdirSync } from "node:fs";
 import path from "node:path";
@@ -22,9 +22,11 @@ import {
 } from "../../core/pob";
 import {
   Trade2Client,
+  TRADE_STAT_META,
   buildTrade2SearchPayload,
   clampFilterToRequiredFloors,
   computePriceComparison,
+  createDefaultSlotFilter,
   deriveSlotTradeDefaults,
   matching,
   normalizePriceToExalted,
@@ -42,7 +44,8 @@ import {
   MAX_TITLE_LENGTH,
   PREREQ_KEYS,
   SLOT_SEARCH_TTL_MS,
-  TRADE_CATALOG_TTL_MS
+  TRADE_CATALOG_TTL_MS,
+  TRADE_STAT_KEYS
 } from "../../shared/constants";
 import type { Pob2Installation } from "../../shared/setup-api";
 import type { VerifyFinalistsInput } from "../../shared/pob2-verifier-api";
@@ -1195,11 +1198,20 @@ export function openPlannerWorkspace(options: OpenPlannerWorkspaceOptions): Plan
         slotDefaults: Object.entries(readSlotFilters(profileId))
           .filter(([key]) => isPresetSlotKey(key))
           .sort(([a], [b]) => a.localeCompare(b))
-          .map(([upgradeKey, { maxPriceEx, weights }]) => ({ upgradeKey, maxPriceEx, weights }))
+          .map(([upgradeKey, { maxPriceEx, weights }]) => ({
+            upgradeKey,
+            maxPriceEx,
+            weights: Object.fromEntries(TRADE_STAT_KEYS.flatMap((key) => {
+              const weight = weights[key];
+              return weight !== undefined && weight !== TRADE_STAT_META[key].defaultWeight
+                ? [[key, weight]]
+                : [];
+            }))
+          }))
+          .filter(({ maxPriceEx, weights }) => maxPriceEx !== null || Object.keys(weights).length > 0)
       };
       const { preset: validated } = parseGuidePreset(JSON.stringify(preset));
-      const preview = JSON.stringify(validated, null, 2);
-      return Buffer.byteLength(preview) <= MAX_GUIDE_PRESET_BYTES ? preview : JSON.stringify(validated);
+      return serializeGuidePreset(validated);
     },
 
     async importGuidePreset(raw: string, destination: GuidePresetDestination): Promise<ImportGuidePresetResult> {
@@ -1222,6 +1234,8 @@ export function openPlannerWorkspace(options: OpenPlannerWorkspaceOptions): Plan
       const importedProfileId = runInTransaction(db, () => {
         const profileId = "profileId" in destination ? destination.profileId : insertProfile(name, league);
         assertProfileExists(profileId);
+        const snapshot = readLatestSnapshotRow(profileId);
+        if (snapshot && readLocalOverlayChanges(profileId, snapshot.id).length > 0) return null;
         writeTargetBuild(profileId, { title, guideUrl, guideNotes, rawXml, parsedJson: JSON.stringify(parsed), updatedAt });
         db.prepare("DELETE FROM milestone_bundles WHERE profile_id = ?").run(profileId);
         preset.milestoneBundles.forEach((bundle, index) => insertMilestoneBundle(profileId, bundle, index, updatedAt));
@@ -1230,22 +1244,12 @@ export function openPlannerWorkspace(options: OpenPlannerWorkspaceOptions): Plan
         const defaults = new Map(preset.slotDefaults.map((entry) => [entry.upgradeKey, entry]));
         const keys = new Set([...Object.keys(currentFilters).filter(isPresetSlotKey), ...defaults.keys()]);
         for (const upgradeKey of keys) {
-          const local = currentFilters[upgradeKey] ?? {
-            upgradeKey,
-            includeInPerson: false,
-            minItemLevel: 0,
-            minOpenSockets: 0,
-            allowCorrupted: true,
-            showFirst: "price",
-            rankingMode: "",
-            priorities: [],
-            minScore: 0,
-            minStats: {},
-            watchEnabled: false
-          } satisfies Omit<SlotFilterConfig, "maxPriceEx" | "weights">;
+          const local = currentFilters[upgradeKey] ?? createDefaultSlotFilter(upgradeKey);
           const imported = defaults.get(upgradeKey);
+          const weights = imported?.weights ?? {};
           writeSlotFilter(profileId, {
-            ...local, upgradeKey, maxPriceEx: imported?.maxPriceEx ?? null, weights: imported?.weights ?? {}
+            ...local, upgradeKey, maxPriceEx: imported?.maxPriceEx ?? null, weights,
+            rankingMode: !currentFilters[upgradeKey] && Object.keys(weights).length > 0 ? "score" : local.rankingMode
           }, updatedAt);
         }
 
@@ -1254,6 +1258,9 @@ export function openPlannerWorkspace(options: OpenPlannerWorkspaceOptions): Plan
         setAppState(ACTIVE_PROFILE_KEY, profileId);
         return profileId;
       });
+      if (importedProfileId === null) {
+        return { ok: false, error: "Sync PoB2 or undo unverified local changes in this profile before replacing its guide." };
+      }
       presetImportRevisions.set(importedProfileId, (presetImportRevisions.get(importedProfileId) ?? 0) + 1);
       verificationRevision++;
       return { ok: true, state: readWorkspaceState() };

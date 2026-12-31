@@ -1608,7 +1608,7 @@ it("round-trips only Guide Preset data and atomically rejects invalid imports", 
       name: "Defensive swap", notes: "Save the ring", prerequisites: { minSpirit: 160 }, memberKeys: [key]
     });
     await ws.saveSlotFilter(profileId, {
-      ...target.state.slotFilters[key]!, watchEnabled: true, maxPriceEx: 42, weights: { life: 0.5 }
+      ...target.state.slotFilters[key]!, watchEnabled: true, maxPriceEx: 42, weights: { life: 0.75 }
     });
     const watch = ws.getLiveWatchPlan().targets[0]!;
     ws.recordLiveOffers(watch, [{
@@ -1631,7 +1631,7 @@ it("round-trips only Guide Preset data and atomically rejects invalid imports", 
       milestoneBundles: [{
         name: "Defensive swap", notes: "Save the ring", prerequisites: { minSpirit: 160 }, memberKeys: [key]
       }],
-      slotDefaults: [{ upgradeKey: key, maxPriceEx: 42, weights: expect.objectContaining({ life: 0.5 }) }]
+      slotDefaults: [{ upgradeKey: key, maxPriceEx: 42, weights: { life: 0.75 } }]
     });
     for (const marker of [
       "private-snapshot-sentinel", snapshot.snapshot.id, "private-session-sentinel",
@@ -1651,7 +1651,7 @@ it("round-trips only Guide Preset data and atomically rejects invalid imports", 
       state: {
         activeSnapshot: null, activeTargetBuild: { title: "Shared guide", guideNotes: "Collect both pieces." },
         milestoneBundles: [{ name: "Defensive swap", memberKeys: [key] }],
-        slotFilters: { [key]: { maxPriceEx: 42, weights: { life: 0.5 }, watchEnabled: false } }
+        slotFilters: { [key]: { maxPriceEx: 42, weights: { life: 0.75 }, rankingMode: "score", watchEnabled: false } }
       }
     });
 
@@ -1659,6 +1659,14 @@ it("round-trips only Guide Preset data and atomically rejects invalid imports", 
     changed.targetBuild.title = "Updated guide";
     changed.milestoneBundles = [];
     changed.slotDefaults[0].maxPriceEx = 19;
+    await ws.selectProfile(profileId);
+    await ws.completeUpgradeStep(profileId, "passives:tree");
+    const unverified = await ws.getWorkspaceState();
+    expect(unverified.localOverlay.hasChanges).toBe(true);
+    await expect(ws.importGuidePreset(JSON.stringify(changed), { profileId }))
+      .resolves.toMatchObject({ ok: false, error: /unverified/i });
+    expect(await ws.getWorkspaceState()).toEqual(unverified);
+    await ws.undoLastLocalChange(profileId);
     const applied = await ws.importGuidePreset(JSON.stringify(changed), { profileId });
     expect(applied).toMatchObject({
       ok: true,

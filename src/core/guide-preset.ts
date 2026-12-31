@@ -84,8 +84,12 @@ export function parseGuidePreset(raw: string) {
   const decoded = decodePob2Input(pob2Export);
   if (!decoded.ok) throw new Error(`Target Build: ${decoded.error.message}`);
   rejectCredentialText(decoded.data.rawXml, "Target Build PoB2 export");
+  rejectCredentialText(decoded.data.notes, "Target Build PoB2 notes");
   const guideUrl = text(target.guideUrl, "Guide URL", MAX_URL_LENGTH).trim();
-  if (guideUrl && !isSafeHttpUrl(guideUrl)) throw new Error("Guide URL must be HTTP or HTTPS.");
+  if (guideUrl) {
+    if (!isSafeHttpUrl(guideUrl)) throw new Error("Guide URL must be HTTP or HTTPS.");
+    rejectCredentialText(new URL(guideUrl).href, "Guide URL");
+  }
 
   const milestoneBundles = list(root.milestoneBundles, "Milestone Bundles", 100).map((value) => {
     const bundle = object(value, "Milestone Bundle", ["name", "notes", "prerequisites", "memberKeys"]);
@@ -129,4 +133,10 @@ export function parseGuidePreset(raw: string) {
     slotDefaults
   };
   return { preset, decodedTarget: decoded.data };
+}
+
+
+export function serializeGuidePreset(preset: GuidePresetV1): string {
+  const preview = JSON.stringify(preset, null, 2);
+  return Buffer.byteLength(preview) <= MAX_GUIDE_PRESET_BYTES ? preview : JSON.stringify(preset);
 }

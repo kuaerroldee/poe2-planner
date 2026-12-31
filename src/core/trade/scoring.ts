@@ -114,6 +114,24 @@ function computeRequiredFloors(
   return floors;
 }
 
+export function createDefaultSlotFilter(upgradeKey: string): SlotFilterConfig {
+  return {
+    upgradeKey,
+    maxPriceEx: null,
+    includeInPerson: false,
+    minItemLevel: 0,
+    minOpenSockets: 0,
+    allowCorrupted: true,
+    showFirst: "price",
+    rankingMode: "",
+    priorities: [],
+    minScore: 0,
+    minStats: {},
+    weights: {},
+    watchEnabled: false
+  };
+}
+
 export function deriveSlotTradeDefaults(
   item: UpgradeQueueItem,
   hardDeficits: HardDeficit[]
@@ -147,21 +165,7 @@ export function deriveSlotTradeDefaults(
     samplePriorities,
     supportsOpenSockets,
     isWeapon,
-    defaultFilter: {
-      upgradeKey: item.key,
-      maxPriceEx: null,
-      includeInPerson: false,
-      minItemLevel: 0,
-      minOpenSockets: 0,
-      allowCorrupted: true,
-      showFirst: "price",
-      rankingMode: "",
-      priorities: [],
-      minScore: 0,
-      minStats,
-      weights,
-      watchEnabled: false
-    }
+    defaultFilter: { ...createDefaultSlotFilter(item.key), minStats, weights }
   };
 }
 

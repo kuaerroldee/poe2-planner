@@ -18,7 +18,7 @@ The [product scope](docs/poe2-build-planner-design.md) and [original prototype](
 
 ## Where to resume
 
-**Next step.** [Issue #8](https://github.com/kuaerroldee/poe2-planner/issues/8) is unblocked. The branch `feat/8-guide-preset` is ready. The preset format, transactional import and test seams were approved. The codec, workspace and modal are implemented. Focused tests cover the schema, profile round-trip, secret isolation and the modal workflow. Review and full verification are in progress.
+**Next step.** [Issue #8](https://github.com/kuaerroldee/poe2-planner/issues/8) is unblocked. The branch `feat/8-guide-preset` is ready. The preset format, transactional import and test seams were approved. The codec, workspace and modal are implemented. Focused tests cover the schema, profile round-trip, secret isolation and the modal workflow. Two-axis review is complete. Existing profiles with optimistic changes must sync or undo them before replacing a guide. The preset preview waits for pending filter writes, and imported weights activate scoring for slots with no saved settings. Route PR creation and validation through no-mistakes with `--closes 8`.
 
 1. **Aligned #4 and #5 with the redesign.** Issues [#4](https://github.com/kuaerroldee/poe2-planner/issues/4) (closed via PR #15) and [#5](https://github.com/kuaerroldee/poe2-planner/issues/5) (closed via PR #16) match [PR #13](https://github.com/kuaerroldee/poe2-planner/pull/13). [AGENTS.md](AGENTS.md) points implementation and review sessions to [the redesign plan](docs/poe2-build-planner-redesign.md) and [interactive prototype](docs/poe2-build-planner-redesign.html).
 2. **Keep upgrade order and listing order separate.** Start with `buildUpgradePlan` in [plan.ts](src/core/pob/diff/plan.ts) and [UpgradePlanView.tsx](src/renderer/views/UpgradePlanView.tsx). Preserve requirement fixes and milestone locks when adding damage and effective HP gains per unit of currency. Within a slot, apply hard requirements before ranking offers. Use the cheapest eligible offer for plan and alert prices. Omit unavailable prices and flag unknown requirements.
@@ -153,6 +153,12 @@ Implemented on `feat/7-headless-pob2-verifier` from `c1ffab6` after approval of 
 - Pipeline review aligned the Copy item text with PoB2's Trade importer (marked-up property names, jewel sockets, granted skills and flagged modifiers) and counted minion DPS. Previously saved Setup paths are validated and adopted when available, including on a later verification attempt if initially unavailable.
 - The Milestone Bundle note differs for estimates and verified rows.
 - `npm run typecheck`, `npm test` (16 suites, 152 tests), and `npm run build` passed. Linux smoke tests used PoB2 v0.28.0 with the LuaJIT runtime from upstream's test image. The direct subprocess verified a CRLF Snapshot and rejected an unsupported tree. A built Electron run exercised Setup approval, imported Snapshot and Target Build, a simulated Trade2 listing and the real PoB2 calculation. Native Windows and macOS runtimes were not exercised.
+
+### Issue #8 · Guide Preset
+
+- Added the Guide Preset modal to the top bar and Guide. Players can preview, copy or save version 1 JSON and paste or open a preset for import into an existing or new profile.
+- The format shares the Target Build, guide URL and progression notes, Milestone Bundle definitions, and tuned slot weights and budgets. Profile identity, personal Snapshots, saved credentials, Live Search state and alert history stay local.
+- Import validates before an atomic SQLite update. Replacing an existing guide preserves local settings and checks for unverified changes before writing. Native JSON dialogs use bounded file reads, and export refuses recognizable credential material embedded in shareable fields. Typecheck, production build, and all 176 tests across 17 files passed with LuaJIT enabled. A Linux Electron smoke test verified the file round-trip and cancellation with controlled dialog selections.
 
 ## App decisions to preserve
 

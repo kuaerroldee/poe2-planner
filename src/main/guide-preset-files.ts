@@ -1,6 +1,7 @@
+import { constants } from "node:fs";
 import { open, writeFile } from "node:fs/promises";
 import type { BrowserWindow, Dialog, IpcMain, IpcMainInvokeEvent } from "electron";
-import { parseGuidePreset } from "../core/guide-preset";
+import { parseGuidePreset, serializeGuidePreset } from "../core/guide-preset";
 import { GUIDE_PRESET_FILE_CHANNELS, MAX_GUIDE_PRESET_BYTES } from "../shared/guide-preset-api";
 
 export function registerGuidePresetFileHandlers(
@@ -26,7 +27,8 @@ export function registerGuidePresetFileHandlers(
     const path = selected.filePaths[0];
     if (selected.canceled || !path) return null;
 
-    const file = await open(path, "r");
+    const flags = process.platform === "win32" ? "r" : constants.O_RDONLY | constants.O_NONBLOCK;
+    const file = await open(path, flags);
     try {
       const info = await file.stat();
       if (!info.isFile() || info.size > MAX_GUIDE_PRESET_BYTES) {
@@ -47,14 +49,14 @@ export function registerGuidePresetFileHandlers(
 
   ipc.handle(GUIDE_PRESET_FILE_CHANNELS.save, async (event, json: string): Promise<boolean> => {
     const window = requireWindow(event);
-    parseGuidePreset(json);
+    const { preset } = parseGuidePreset(json);
     const selected = await dialog.showSaveDialog(window, {
       title: "Save Guide Preset",
       defaultPath: "guide-preset.json",
       filters
     });
     if (selected.canceled || !selected.filePath) return false;
-    await writeFile(selected.filePath, json, "utf8");
+    await writeFile(selected.filePath, serializeGuidePreset(preset), "utf8");
     return true;
   });
 }

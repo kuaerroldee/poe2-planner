@@ -7,13 +7,13 @@ import { ModalDialog } from "./ModalDialog";
 interface GuidePresetModalProps {
   profile: ProfileSummary;
   profiles: ProfileSummary[];
-  api: Pick<PlannerApi, "exportGuidePreset">;
+  exportPreset: PlannerApi["exportGuidePreset"];
   files?: GuidePresetFilesApi;
   onImport(raw: string, destination: GuidePresetDestination): Promise<ImportGuidePresetResult>;
   onClose(): void;
 }
 
-export function GuidePresetModal({ profile, profiles, api, files, onImport, onClose }: GuidePresetModalProps) {
+export function GuidePresetModal({ profile, profiles, exportPreset, files, onImport, onClose }: GuidePresetModalProps) {
   const titleId = useId();
   const [preview, setPreview] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
@@ -29,7 +29,7 @@ export function GuidePresetModal({ profile, profiles, api, files, onImport, onCl
 
   useEffect(() => {
     let current = true;
-    void api.exportGuidePreset(profile.id).then((json) => {
+    void exportPreset(profile.id).then((json) => {
       if (current) setPreview(json);
     }).catch((error: unknown) => {
       if (current) setPreviewError(error instanceof Error ? error.message : "Could not prepare the Guide Preset.");
@@ -37,7 +37,7 @@ export function GuidePresetModal({ profile, profiles, api, files, onImport, onCl
       if (current) setLoading(false);
     });
     return () => { current = false; };
-  }, [api, profile.id]);
+  }, [exportPreset, profile.id]);
 
   const creating = destination === "new";
   const destinationName = creating ? name.trim() : profiles.find((entry) => entry.id === destination)?.name;
