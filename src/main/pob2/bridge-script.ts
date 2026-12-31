@@ -54,27 +54,33 @@ assert(slot and not slot.inactive)
 
 local calculate, baseline = build.calcsTab:GetMiscCalculator()
 assert(type(calculate) == "function" and type(baseline) == "table")
-local damageKey = baseline.FullDPS and "FullDPS" or (baseline.CombinedDPS and "CombinedDPS" or "TotalDPS")
-local stats = { damageKey, "TotalEHP", "FireResist", "ColdResist", "LightningResist", "ChaosResist", "Str", "Dex", "Int", "Spirit" }
+local stats = { "TotalEHP", "FireResist", "ColdResist", "LightningResist", "ChaosResist", "Str", "Dex", "Int", "Spirit" }
+
+local function damage(output)
+  if baseline.FullDPS then return output.FullDPS end
+  local player = output.CombinedDPS or output.TotalDPS
+  local minion = output.Minion and (output.Minion.CombinedDPS or output.Minion.TotalDPS)
+  if player or minion then return (player or 0) + (minion or 0) end
+end
 
 local function finite(value)
   return type(value) == "number" and value == value and math.abs(value) ~= math.huge
 end
-local starting = {}
-for i, stat in ipairs(stats) do
-  assert(finite(baseline[stat]))
-  starting[i] = baseline[stat]
+local function measure(output)
+  local values = { damage(output) }
+  for i, stat in ipairs(stats) do values[i + 1] = output[stat] end
+  for i = 1, #stats + 1 do assert(finite(values[i])) end
+  return values
 end
+local starting = measure(baseline)
 
 for index, raw in ipairs(candidates) do
   local ok, result = pcall(function()
     local item = new("Item"):Item(raw)
     assert(item.base and build.itemsTab:IsItemValidForSlot(item, slotName))
-    local output = calculate({ repSlotName = slotName, repItem = item }, true)
     local result = {}
-    for i, stat in ipairs(stats) do
-      assert(finite(output[stat]))
-      result[i] = string.format("%.17g", output[stat] - starting[i])
+    for i, value in ipairs(measure(calculate({ repSlotName = slotName, repItem = item }, true))) do
+      result[i] = string.format("%.17g", value - starting[i])
     end
     return table.concat(result, " ")
   end)

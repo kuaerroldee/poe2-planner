@@ -107,7 +107,7 @@ app.on("window-all-closed", () => {
   }
 });
 
-void app.whenReady().then(() => {
+void app.whenReady().then(async () => {
   if (!getDevServerUrl()) {
     session.defaultSession.webRequest.onHeadersReceived((details, callback) => {
       callback({
@@ -122,6 +122,7 @@ void app.whenReady().then(() => {
   const tradeRateLimiter = new TradeRateLimiter();
   const tradeClient = new Trade2Client({ rateLimiter: tradeRateLimiter });
   workspace = openPlannerWorkspace({ userDataDir, tradeClient });
+  await workspace.adoptSavedPob2Installation();
   const setup = createSetupService(
     workspace,
     {

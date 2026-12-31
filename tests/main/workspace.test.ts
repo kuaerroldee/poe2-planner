@@ -1,9 +1,10 @@
-import { existsSync, mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Trade2Client } from "../../src/core/trade";
+import { resolvePob2Runtime } from "../../src/main/pob2/installation";
 import { openPlannerWorkspace, resolveUserDataDir } from "../../src/main/workspace";
 import { WORKSPACE_SCHEMA_SQL } from "../../src/main/workspace/schema";
 import {
@@ -1481,5 +1482,36 @@ it("keeps the approved PoB2 installation until Setup saves the newly picked path
     expect(ws.readChosenPob2Installation()).toEqual(other);
   } finally {
     ws.close();
+  }
+});
+
+it("approves PoB2 paths saved before native selection once, after validating them", async () => {
+  const folder = createTempUserDataDir();
+  writeFileSync(path.join(folder, "HeadlessWrapper.lua"), "");
+  writeFileSync(path.join(folder, "luajit"), "", { mode: 0o755 });
+  const saved = { pob2Directory: folder + path.sep, luaJitPath: path.join(folder, "luajit") };
+  const canonical = { pob2Directory: realpathSync(folder), luaJitPath: realpathSync(saved.luaJitPath) };
+
+  const ws = openPlannerWorkspace({ userDataDir: createTempUserDataDir() });
+  try {
+    const profileId = (await ws.getWorkspaceState()).activeProfileId;
+    ws.writeSetup(profileId, "Standard", { ...saved, credentials: {} });
+    await ws.adoptSavedPob2Installation();
+    expect(ws.readChosenPob2Installation()).toEqual(canonical);
+    await expect(resolvePob2Runtime(ws.readSetup().settings, ws.readChosenPob2Installation()))
+      .resolves.toMatchObject({ executable: canonical.luaJitPath });
+  } finally {
+    ws.close();
+  }
+
+  const fresh = openPlannerWorkspace({ userDataDir: createTempUserDataDir() });
+  try {
+    const profileId = (await fresh.getWorkspaceState()).activeProfileId;
+    await fresh.adoptSavedPob2Installation();
+    fresh.writeSetup(profileId, "Standard", { ...saved, credentials: {} });
+    await fresh.adoptSavedPob2Installation();
+    expect(fresh.readChosenPob2Installation()).toBeNull();
+  } finally {
+    fresh.close();
   }
 });

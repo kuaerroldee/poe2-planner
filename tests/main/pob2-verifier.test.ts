@@ -1,4 +1,7 @@
+import { spawnSync } from "node:child_process";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
+import path from "node:path";
 import { expect, it, vi } from "vitest";
 import { runPob2Process } from "../../src/main/pob2/process";
 import { createFinalistVerifier } from "../../src/main/pob2/verifier";
@@ -72,4 +75,43 @@ it("drops verification if the selected runtime changes while the child is runnin
   });
   await expect(verifier.verify({ profileId: "profile", snapshotId: "snapshot", upgradeKey: "gear:Ring 2" }))
     .resolves.toMatchObject({ status: "stale" });
+});
+
+const luaJit = process.env.LUAJIT ?? "luajit";
+const hasLuaJit = spawnSync(luaJit, ["-v"]).status === 0;
+
+function headlessStub(baseline: string, candidate: string) {
+  return `
+    local function output(fields)
+      for _, stat in ipairs({ "TotalEHP", "FireResist", "ColdResist", "LightningResist", "ChaosResist", "Str", "Dex", "Int", "Spirit" }) do
+        fields[stat] = 0
+      end
+      return fields
+    end
+    build = {
+      targetVersion = "0_1",
+      itemsTab = { slots = { ["Ring 2"] = {} }, IsItemValidForSlot = function() return true end },
+      calcsTab = { GetMiscCalculator = function()
+        return function() return output(${candidate}) end, output(${baseline})
+      end }
+    }
+    __mainObject__ = { main = { mode = "BUILD", modes = { BUILD = build } } }
+    function loadBuildFromXML() end
+    function new() return { Item = function() return { base = {} } end } end
+  `;
+}
+
+it.skipIf(!hasLuaJit).each([
+  ["a minion build with no player DPS", "{ Minion = { CombinedDPS = 1000 } }", "{ Minion = { CombinedDPS = 1250 } }", 250],
+  ["player and minion damage", "{ CombinedDPS = 100, Minion = { CombinedDPS = 1000 } }", "{ CombinedDPS = 90, Minion = { CombinedDPS = 1250 } }", 240],
+  ["Full DPS, which already includes minions", "{ FullDPS = 500, Minion = { CombinedDPS = 400 } }", "{ FullDPS = 650, Minion = { CombinedDPS = 550 } }", 150]
+])("reports the DPS delta for %s", async (_label, baseline, candidate, dps) => {
+  const cwd = await mkdtemp(path.join(tmpdir(), "planner-pob2-stub-"));
+  try {
+    await writeFile(path.join(cwd, "HeadlessWrapper.lua"), headlessStub(baseline, candidate));
+    await expect(runPob2Process({ ...runtime, executable: luaJit, cwd }, { ...input, items: ["ring"] }))
+      .resolves.toMatchObject([{ dps, ehp: 0 }]);
+  } finally {
+    await rm(cwd, { recursive: true, force: true });
+  }
 });

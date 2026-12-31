@@ -44,6 +44,7 @@ import {
 import type { Pob2Installation } from "../../shared/setup-api";
 import type { VerifyFinalistsInput } from "../../shared/pob2-verifier-api";
 import type { FinalistSource } from "../pob2/verifier";
+import { canonicalInstallation } from "../pob2/installation";
 import type { StoredSetup } from "../setup/service";
 import type {
   CreateProfileInput,
@@ -77,6 +78,7 @@ export interface OpenPlannerWorkspaceOptions {
 export interface PlannerWorkspace extends PlannerApi {
   readChosenPob2Installation(): Pob2Installation | null;
   choosePob2Installation(paths: Pob2Installation): void;
+  adoptSavedPob2Installation(): Promise<void>;
   isCurrentVerification(input: VerifyFinalistsInput): boolean;
   readFinalistSource(input: VerifyFinalistsInput): FinalistSource | null;
   getLiveWatchPlan(): { targets: SlotWatch[]; settings: LiveAlertSettings };
@@ -899,6 +901,17 @@ export function openPlannerWorkspace(options: OpenPlannerWorkspaceOptions): Plan
 
     choosePob2Installation(paths) {
       pendingPob2Installation = paths;
+    },
+
+    async adoptSavedPob2Installation() {
+      if (getAppState("native_pob2_installation") !== null) return;
+      const stored = getAppState("setup_settings");
+      const settings = stored === null ? null : JSON.parse(stored) as StoredSetup;
+      const paths = settings && await canonicalInstallation(settings).catch(() => null);
+      runInTransaction(db, () => {
+        if (paths) setAppState("setup_settings", JSON.stringify({ ...settings, ...paths }));
+        setAppState("native_pob2_installation", JSON.stringify(paths));
+      });
     },
 
     isCurrentVerification,

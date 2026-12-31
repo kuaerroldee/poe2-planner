@@ -6,7 +6,7 @@ POE2Planner is a local-first desktop planner for Path of Exile 2. It aims to hel
 
 ## Current status
 
-**Issue #6 merged in [PR #18](https://github.com/kuaerroldee/poe2-planner/pull/18) at `c1ffab6`.** Issue #7 is next on `feat/7-headless-pob2-verifier`, pending agreement on interfaces and test seams. Route its PR creation through `/no-mistakes` with `--closes 7` after implementation and review.
+**Issue #6 merged in [PR #18](https://github.com/kuaerroldee/poe2-planner/pull/18) at `c1ffab6`.** Issue #7 is implemented on `feat/7-headless-pob2-verifier` and in validation. Route its PR creation through `/no-mistakes` with `--closes 7`.
 
 **[PR #16](https://github.com/kuaerroldee/poe2-planner/pull/16) merged into `main` at `06e0b40`, closing Issue #5.** **[PR #15](https://github.com/kuaerroldee/poe2-planner/pull/15) merged at `570b919`, closing Issue #4.** **[PR #13](https://github.com/kuaerroldee/poe2-planner/pull/13) merged at `bdad083` and [PR #14](https://github.com/kuaerroldee/poe2-planner/pull/14) aligned Issues #4/#5 and `AGENTS.md` at `f49bbfd`.**
 
@@ -150,6 +150,7 @@ Implemented on `feat/6-live-search-alerts` from `main` at `7587c54`, after appro
 Implemented on `feat/7-headless-pob2-verifier` from `c1ffab6` after approval of the subprocess, state and listing seams. The explicit Verify finalists action checks up to 12 ranked listings against the imported Snapshot. Setup uses native pickers for the trusted PoB2 source folder and LuaJIT executable. The main process runs a bounded Lua bridge and caches successful results for the current app session by Snapshot, slot, item text and runtime. Trade and the listing drawer show verified deltas separately from estimates. Each listing also offers Copy Item for PoB2.
 
 - Standards and Spec review led to binary request framing for CRLF Snapshots, native module lookup rooted at the selected checkout, atomic installation approval on Setup save, better cache invalidation, catalyst quality preservation, and rejection of Snapshots that PoB2 could not load.
+- Pipeline review aligned the Copy item text with PoB2's Trade importer (marked-up property names, jewel sockets, granted skills and flagged modifiers) and counted minion DPS. The runtime fingerprint now covers only the LuaJIT executable, wrapper, manifest and Git revision, so restart the app after editing PoB2 Lua files by hand. Paths saved in Setup before this feature are validated and approved once at startup.
 - `npm run typecheck`, `npm test` (16 suites, 152 tests), and `npm run build` passed. Linux smoke tests used PoB2 v0.28.0 with the LuaJIT runtime from upstream's test image. The direct subprocess verified a CRLF Snapshot and rejected an unsupported tree. A built Electron run exercised Setup approval, imported Snapshot and Target Build, a simulated Trade2 listing and the real PoB2 calculation. Native Windows and macOS runtimes were not exercised.
 
 ## App decisions to preserve

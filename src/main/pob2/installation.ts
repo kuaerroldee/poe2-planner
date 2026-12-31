@@ -1,5 +1,5 @@
 import { constants } from "node:fs";
-import { access, lstat, readFile, readdir, realpath, stat } from "node:fs/promises";
+import { access, readFile, realpath, stat } from "node:fs/promises";
 import path from "node:path";
 import { createHash } from "node:crypto";
 import type { Pob2Installation, SetupCheckResult } from "../../shared/setup-api";
@@ -73,34 +73,15 @@ export async function resolvePob2Runtime(
     path.join(root, "lua", "?", "init.lua")
   ]).join(";");
   const nativeExtension = process.platform === "win32" ? "dll" : "so";
-  const nativeRoots = [...roots.flatMap((root) => [
+  const luaCPath = roots.flatMap((root) => [
     path.join(root, "runtime", "lua"), path.join(root, "runtime"), path.join(root, "lua")
-  ])];
-  const luaCPath = nativeRoots.map((root) => path.join(root, `?.${nativeExtension}`)).join(";");
-  const files = [current.luaJitPath, wrapper, path.join(cwd, "Launch.lua"), path.join(cwd, "GameVersions.lua"),
-    path.join(cwd, "Modules", "Calcs.lua"), path.join(cwd, "Data", "ModCache.lua"),
-    ...roots.map((root) => path.join(root, "manifest.xml")),
-    ...nativeRoots.map((root) => path.join(root, `lua-utf8.${nativeExtension}`))];
-  // Include local data or calculator edits that do not change the checkout's Git revision.
-  const directoryState: Array<[string, number, number, number]> = [];
-  const sourceDirs = ["Modules", "Classes", "Data", "TreeData"].map((dir) => path.join(cwd, dir));
-  for (const dir of sourceDirs) {
-    const paths = (await readdir(dir, { recursive: true, withFileTypes: true }).catch(() => []))
-      .filter((entry) => (entry.isFile() || entry.isSymbolicLink()) && /\.(?:lua|bin)$/i.test(entry.name))
-      .map((entry) => path.join(entry.parentPath, entry.name)).sort();
-    for (let index = 0; index < paths.length; index += 64) {
-      const entries = await Promise.all(paths.slice(index, index + 64).map(async (file) => {
-        const info = await lstat(file).catch(() => null);
-        return [file, info?.size ?? 0, info?.mtimeMs ?? 0, info?.ctimeMs ?? 0] as [string, number, number, number];
-      }));
-      directoryState.push(...entries);
-    }
-  }
+  ]).map((root) => path.join(root, `?.${nativeExtension}`)).join(";");
+  const files = [current.luaJitPath, wrapper, ...roots.map((root) => path.join(root, "manifest.xml"))];
   const identities = await Promise.all(files.map(async (file) => {
     const info = await stat(file).catch(() => null);
     return [file, info?.size, info?.mtimeMs, info?.ctimeMs];
   }));
   const revisions = await Promise.all(roots.map(gitRevision));
-  const fingerprint = createHash("sha256").update(JSON.stringify([identities, revisions, directoryState])).digest("hex");
+  const fingerprint = createHash("sha256").update(JSON.stringify([identities, revisions])).digest("hex");
   return { executable: current.luaJitPath, cwd, luaPath, luaCPath, fingerprint };
 }

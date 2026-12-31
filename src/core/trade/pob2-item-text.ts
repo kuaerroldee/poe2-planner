@@ -6,6 +6,8 @@ const PROPERTY_NAMES: Record<string, string> = {
   Radius: "Radius", "Limited to": "Limited to", "Runic Ward": "Runic Ward", "Block chance": "Block Chance"
 };
 
+const MOD_FLAGS = ["fractured", "crafted", "desecrated", "mutated"];
+
 const list = (value: unknown): unknown[] => Array.isArray(value) ? value : [];
 const record = (value: unknown): Record<string, unknown> | null =>
   value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : null;
@@ -15,6 +17,10 @@ function line(value: unknown): string {
     ? value.replace(/<<[^>]*>>/g, "").replace(/[\r\n\x00-\x1f]/g, " ").trim()
     : "";
 }
+
+const firstValue = (fields: Record<string, unknown> | null) => line(list(list(fields?.values)[0])[0]);
+
+const unmarked = (text: string) => text.replace(/\[([^|\]]+)\]/g, "$1").replace(/\[[^|\]]+\|([^\]]+)\]/g, "$1");
 
 export function formatTradeItemForPob2(item: Record<string, unknown>): string | null {
   const declared = line(item.rarity).toUpperCase();
@@ -34,9 +40,9 @@ export function formatTradeItemForPob2(item: Record<string, unknown>): string | 
   }
   for (const property of list(item.properties)) {
     const fields = record(property);
-    const name = typeof fields?.name === "string" ? fields.name : "";
+    const name = unmarked(line(fields?.name));
     const key = PROPERTY_NAMES[name];
-    const value = line(list(list(fields?.values)[0])[0]);
+    const value = firstValue(fields);
     if (!value) continue;
     if (/^Quality \([A-Za-z ]+ Modifiers\)$/.test(name)) {
       lines.push(`${name}: ${value}`);
@@ -50,13 +56,25 @@ export function formatTradeItemForPob2(item: Record<string, unknown>): string | 
       lines.push(`${key}: ${value}`);
     }
   }
-  const sockets = list(item.sockets).map((socket) => record(socket)?.sColour === "J" ? "J" : "S");
+  const sockets = list(item.sockets).map((socket) => record(socket)?.type === "jewel" ? "J" : "S");
   if (sockets.length && sockets.length <= 12) lines.push(`Sockets: ${sockets.join(" ")}`);
 
-  const mods = (field: string, tag = "") => list(item[field])
-    .flatMap((entry) => typeof entry === "string" ? entry.split(/\r?\n/).map(line).filter(Boolean) : [])
-    .map((value) => tag + value);
-  const implicit = [...mods("enchantMods", "{enchant}"), ...mods("runeMods", "{enchant}{rune}"), ...mods("implicitMods")];
+  const mods = (field: string, tag = "") => list(item[field]).flatMap((entry) => {
+    const detail = record(entry);
+    const text = detail ? detail.description : entry;
+    if (typeof text !== "string") return [];
+    const flags = record(detail?.flags);
+    const tags = tag + MOD_FLAGS.filter((flag) => flags?.[flag]).map((flag) => `{${flag}}`).join("");
+    return text.split(/\r?\n/).map(line).filter(Boolean).map((value) => tags + value);
+  });
+  const grantedSkills = list(item.grantedSkills).flatMap((skill) => {
+    const fields = record(skill);
+    const name = line(fields?.name);
+    const value = firstValue(fields);
+    return name && value ? [`${name}: ${value}`] : [];
+  });
+  const implicit = [...mods("enchantMods", "{enchant}"), ...mods("runeMods", "{enchant}{rune}"), ...mods("implicitMods"),
+    ...grantedSkills];
   lines.push(`Implicits: ${implicit.length}`, ...implicit, ...mods("explicitMods"),
     ...mods("fracturedMods", "{fractured}"), ...mods("desecratedMods", "{desecrated}"), ...mods("craftedMods", "{crafted}"));
   if (item.mirrored === true) lines.push("Mirrored");
