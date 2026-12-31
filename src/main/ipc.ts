@@ -257,6 +257,9 @@ function assertPasteItemInput(value: unknown): PasteItemInput {
       throw new TypeError("targetUpgradeKey must be a string.");
     }
     const trimmed = candidate.targetUpgradeKey.trim();
+    if (trimmed.length > MAX_TITLE_LENGTH) {
+      throw new RangeError(`targetUpgradeKey cannot exceed ${MAX_TITLE_LENGTH} characters.`);
+    }
     if (trimmed) {
       targetUpgradeKey = trimmed;
     }

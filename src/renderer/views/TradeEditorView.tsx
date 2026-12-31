@@ -20,7 +20,8 @@ import {
 } from "../../shared/constants";
 import type { SnapshotSummary } from "../../shared/planner-api";
 import { Icon } from "../icons";
-import { ListingOfferCard, buildOfferPreviewLines } from "./ListingDrawer";
+import { formatUpgradeSlotLabel } from "../ui-helpers";
+import { OfferSelectionPanel } from "./ListingDrawer";
 
 export interface TradeEditorViewProps {
   upgradePlan: UpgradePlan | null;
@@ -86,13 +87,8 @@ export function TradeEditorView({
   );
   const isPurchasedSelected = Boolean(selectedKey && (equippedSelected || collectedSelected));
 
-  const formatSlotLabel = (key: string) => {
-    if (key.startsWith("jewel:")) return `Jewel (Node ${key.slice("jewel:".length)})`;
-    return key.includes(":") ? key.slice(key.indexOf(":") + 1) : key;
-  };
-
   if (isPurchasedSelected) {
-    const label = formatSlotLabel(selectedKey);
+    const label = formatUpgradeSlotLabel(selectedKey);
     const showInPicker = !searchableItems.some((entry) => entry.key === selectedKey);
     return (
       <>
@@ -769,57 +765,18 @@ export function TradeEditorView({
               </button>
             </div>
           ) : (
-            (() => {
-              const activeOffer =
-                results.find((offer) => offer.id === selectedOfferId) ?? results[0] ?? null;
-              const previewLines = activeOffer
-                ? buildOfferPreviewLines(activeOffer, activeItem.key, snapshot)
-                : [];
-              return (
-                <>
-                  {results.map((offer) => (
-                    <ListingOfferCard
-                      key={offer.id}
-                      offer={offer}
-                      filter={filter}
-                      selectionName="listing-page"
-                      selected={activeOffer?.id === offer.id}
-                      onSelect={setSelectedOfferId}
-                    />
-                  ))}
-                  {activeOffer ? (
-                    <>
-                      <h3>With {activeOffer.name}</h3>
-                      {activeItem.bundleId ? (
-                        <p className="muted">
-                          These gains apply when you equip the full set.
-                        </p>
-                      ) : null}
-                      {previewLines.length > 0 ? (
-                        <dl className="fields">
-                          {previewLines.map((line) => (
-                            <div key={line.label}>
-                              <dt>{line.label}</dt>
-                              <dd>{line.value}</dd>
-                            </div>
-                          ))}
-                        </dl>
-                      ) : null}
-                      <div className="panel-bottom">
-                        <button
-                          type="button"
-                          className="action"
-                          disabled={busy}
-                          onClick={() => onMarkBought(activeItem.key, activeOffer.id)}
-                        >
-                          Mark {activeOffer.name} bought <Icon name="check" />
-                        </button>
-                      </div>
-                    </>
-                  ) : null}
-                </>
-              );
-            })()
+            <OfferSelectionPanel
+              offers={results}
+              filter={filter}
+              upgradeKey={activeItem.key}
+              snapshot={snapshot}
+              selectionName="listing-page"
+              selectedOfferId={selectedOfferId}
+              onSelectOffer={setSelectedOfferId}
+              isBundleMember={Boolean(activeItem.bundleId)}
+              busy={busy}
+              onMarkBought={onMarkBought}
+            />
           )}
         </section>
       </div>

@@ -1175,7 +1175,7 @@ export function openPlannerWorkspace(options: OpenPlannerWorkspaceOptions): Plan
         payload: {
           name: offer.name,
           baseType: offer.baseType,
-          rarity: "Rare",
+          rarity: "",
           rawText: buildOfferRawText(offer),
           costEx: normalizedCostEx,
           source: "trade-listing",
@@ -1316,6 +1316,14 @@ export function openPlannerWorkspace(options: OpenPlannerWorkspaceOptions): Plan
       }
 
       const planState = readProfilePlanState(profileId);
+      const blockingBundle = planState.upgradePlan?.milestoneBundles.find(
+        (b) => b.status !== "complete" && b.members.some((m) => m.upgradeKey === upgradeKey)
+      );
+      if (blockingBundle) {
+        throw new Error(
+          `Apply ${blockingBundle.name} together rather than marking ${upgradeKey} complete individually.`
+        );
+      }
       const item = planState.upgradePlan?.queue.find((entry) => entry.key === upgradeKey);
       const label = item ? `${item.title} complete` : `${upgradeKey} complete`;
 

@@ -1,4 +1,5 @@
 import { useEffect, useId, useMemo, useRef, useState, type FormEvent } from "react";
+// Direct module import avoids pulling node:zlib from src/core/pob/codec.ts into Vite's browser bundle.
 import { parsePastedItem } from "../core/pob/paste-item";
 import type { LocalOverlaySummary, UpgradePlan } from "../core/pob";
 import type {
@@ -8,7 +9,7 @@ import type {
   TargetBuildSummary
 } from "../shared/planner-api";
 import { ModalDialog } from "./ModalDialog";
-import { handleTabListKeyDown } from "./ui-helpers";
+import { formatUpgradeSlotLabel, handleTabListKeyDown } from "./ui-helpers";
 
 export type SyncModalTab = "snapshot" | "paste" | "target";
 
@@ -31,14 +32,6 @@ export interface SyncModalProps {
 }
 
 const SYNC_TABS: readonly SyncModalTab[] = ["snapshot", "paste", "target"];
-
-function labelForUpgradeKey(key: string): string {
-  const idx = key.indexOf(":");
-  if (idx < 0) return key;
-  const prefix = key.slice(0, idx);
-  const rest = key.slice(idx + 1);
-  return prefix === "jewel" ? `Jewel (Node ${rest})` : rest;
-}
 
 export function SyncModal({
   open,
@@ -470,7 +463,7 @@ export function SyncModal({
               >
                 {pasteCandidateKeys.map((key) => (
                   <option key={key} value={key}>
-                    {labelForUpgradeKey(key)}
+                    {formatUpgradeSlotLabel(key)}
                   </option>
                 ))}
               </select>

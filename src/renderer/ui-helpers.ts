@@ -2,6 +2,14 @@ import type { KeyboardEvent } from "react";
 
 export { isSafeHttpUrl } from "../shared/constants";
 
+export function formatUpgradeSlotLabel(key: string): string {
+  const idx = key.indexOf(":");
+  if (idx < 0) return key;
+  const prefix = key.slice(0, idx);
+  const rest = key.slice(idx + 1);
+  return prefix === "jewel" ? `Jewel (Node ${rest})` : rest;
+}
+
 export function handleTabListKeyDown<T extends string>(
   event: KeyboardEvent<HTMLElement>,
   values: readonly T[],

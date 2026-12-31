@@ -993,7 +993,7 @@ describe("openPlannerWorkspace", () => {
     await ws1.searchSlotListings(profileId, "gear:Ring 1", true);
     await ws1.searchSlotListings(profileId, "gear:Body Armour", true);
 
-    // 1. Standalone Mark Bought updates vitals and clears Ring 1 deficits immediately
+    // 1. Standalone Mark Bought updates vitals, clears Ring 1 deficits, and lowers remaining slots' Trade2 floors
     const afterRing = await ws1.markListingBought(profileId, {
       upgradeKey: "gear:Ring 1",
       offerId: "viper"
@@ -1002,6 +1002,11 @@ describe("openPlannerWorkspace", () => {
     expect(afterRing.activeSnapshot?.vitals.resistances.fire).toBe(75);
     expect(afterRing.activeSnapshot?.vitals.attributes.str).toBeGreaterThanOrEqual(114);
     expect(afterRing.upgradePlan?.hardDeficits.some((d) => d.id === "resist-fire")).toBe(false);
+    expect(afterRing.slotFilters["gear:Amulet"]?.minStats.fire ?? 0).toBe(0);
+    expect(afterRing.upgradePlan?.queue.some((q) => q.key === "gear:Ring 1")).toBe(false);
+
+    // Individual completeUpgradeStep refuses members of an incomplete bundle
+    await expect(ws1.completeUpgradeStep(profileId, "passives:tree")).rejects.toThrow(/together/i);
 
     // 2. Marking a bundle member bought collects it WITHOUT changing Spirit
     const afterCollectArmour = await ws1.markListingBought(profileId, {

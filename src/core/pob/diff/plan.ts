@@ -200,11 +200,20 @@ function evaluateBundles(
     const projectedPrerequisitesMet = unmetPostSwap.length === 0;
 
     const allCollectibleReady = members
-      .filter((m) => !m.upgradeKey.startsWith("passives:"))
+      .filter((m) =>
+        m.upgradeKey.startsWith("gear:") ||
+        m.upgradeKey.startsWith("jewel:") ||
+        m.upgradeKey.startsWith("flask-charm:")
+      )
       .every((m) => m.satisfied || Boolean(m.collected));
 
     const missingNonPassive = members.filter(
-      (m) => !m.satisfied && !m.collected && !m.upgradeKey.startsWith("passives:")
+      (m) =>
+        !m.satisfied &&
+        !m.collected &&
+        (m.upgradeKey.startsWith("gear:") ||
+          m.upgradeKey.startsWith("jewel:") ||
+          m.upgradeKey.startsWith("flask-charm:"))
     );
     let remainingCostEx: number | null = 0;
     if (missingNonPassive.length > 0) {

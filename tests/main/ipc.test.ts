@@ -177,6 +177,12 @@ describe("registerPlannerIpcHandlers", () => {
       handlers.get(IPC_CHANNELS.pasteItem)!(null, "p1", { rawText: "x".repeat(50_001) })
     ).toThrow(RangeError);
     expect(() =>
+      handlers.get(IPC_CHANNELS.pasteItem)!(null, "p1", {
+        rawText: "Item Class: Rings\nRarity: Rare\nViper Band\nRuby Ring",
+        targetUpgradeKey: "x".repeat(201)
+      })
+    ).toThrow(RangeError);
+    expect(() =>
       handlers.get(IPC_CHANNELS.applyMilestoneBundle)!(null, "p1", "")
     ).toThrow(TypeError);
 

@@ -474,19 +474,36 @@ export function App({ api, now = () => new Date() }: AppProps) {
     setView("trade");
   };
 
-  const handleMarkBought = async (upgradeKey: string, offerId: string) => {
+  const runOverlayAction = async (
+    action: (profileId: string) => Promise<WorkspaceState>,
+    errorFallback: string,
+    onSuccess?: (nextState: WorkspaceState) => void
+  ) => {
     if (!state) return;
     const seq = selectSeqRef.current;
     const startedFilterSeq = filterSeqRef.current;
     setOverlayBusy(true);
     setActionError(null);
     try {
-      const nextState = await api.markListingBought(state.activeProfileId, {
-        upgradeKey,
-        offerId
-      });
+      const nextState = await action(state.activeProfileId);
       if (seq === selectSeqRef.current) {
         applyNonFilterState(nextState, startedFilterSeq);
+        onSuccess?.(nextState);
+      }
+    } catch (err: unknown) {
+      if (seq === selectSeqRef.current) {
+        setActionError(err instanceof Error ? err.message : errorFallback);
+      }
+    } finally {
+      setOverlayBusy(false);
+    }
+  };
+
+  const handleMarkBought = async (upgradeKey: string, offerId: string) => {
+    await runOverlayAction(
+      (profileId) => api.markListingBought(profileId, { upgradeKey, offerId }),
+      "Failed to record purchase.",
+      (nextState) => {
         const collectedPiece = nextState.localOverlay.collectedByKey[upgradeKey];
         if (collectedPiece) {
           setDrawerMode("bundle");
@@ -497,13 +514,7 @@ export function App({ api, now = () => new Date() }: AppProps) {
           handleCloseDrawer();
         }
       }
-    } catch (err: unknown) {
-      if (seq === selectSeqRef.current) {
-        setActionError(err instanceof Error ? err.message : "Failed to record purchase.");
-      }
-    } finally {
-      setOverlayBusy(false);
-    }
+    );
   };
 
   const handlePasteItem = async (
@@ -533,86 +544,34 @@ export function App({ api, now = () => new Date() }: AppProps) {
   };
 
   const handleCompleteStep = async (upgradeKey: string) => {
-    if (!state) return;
-    const seq = selectSeqRef.current;
-    const startedFilterSeq = filterSeqRef.current;
-    setOverlayBusy(true);
-    setActionError(null);
-    try {
-      const nextState = await api.completeUpgradeStep(state.activeProfileId, upgradeKey);
-      if (seq === selectSeqRef.current) {
-        applyNonFilterState(nextState, startedFilterSeq);
-        handleCloseDrawer();
-      }
-    } catch (err: unknown) {
-      if (seq === selectSeqRef.current) {
-        setActionError(err instanceof Error ? err.message : "Failed to mark step complete.");
-      }
-    } finally {
-      setOverlayBusy(false);
-    }
+    await runOverlayAction(
+      (profileId) => api.completeUpgradeStep(profileId, upgradeKey),
+      "Failed to mark step complete.",
+      () => handleCloseDrawer()
+    );
   };
 
   const handleApplyBundle = async (bundleId: string) => {
-    if (!state) return;
-    const seq = selectSeqRef.current;
-    const startedFilterSeq = filterSeqRef.current;
-    setOverlayBusy(true);
-    setActionError(null);
-    try {
-      const nextState = await api.applyMilestoneBundle(state.activeProfileId, bundleId);
-      if (seq === selectSeqRef.current) {
-        applyNonFilterState(nextState, startedFilterSeq);
-        handleCloseDrawer();
-      }
-    } catch (err: unknown) {
-      if (seq === selectSeqRef.current) {
-        setActionError(err instanceof Error ? err.message : "Failed to apply Milestone Bundle.");
-      }
-    } finally {
-      setOverlayBusy(false);
-    }
+    await runOverlayAction(
+      (profileId) => api.applyMilestoneBundle(profileId, bundleId),
+      "Failed to apply Milestone Bundle.",
+      () => handleCloseDrawer()
+    );
   };
 
   const handleUndoLast = async () => {
-    if (!state) return;
-    const seq = selectSeqRef.current;
-    const startedFilterSeq = filterSeqRef.current;
-    setOverlayBusy(true);
-    setActionError(null);
-    try {
-      const nextState = await api.undoLastLocalChange(state.activeProfileId);
-      if (seq === selectSeqRef.current) {
-        applyNonFilterState(nextState, startedFilterSeq);
-      }
-    } catch (err: unknown) {
-      if (seq === selectSeqRef.current) {
-        setActionError(err instanceof Error ? err.message : "Failed to undo local change.");
-      }
-    } finally {
-      setOverlayBusy(false);
-    }
+    await runOverlayAction(
+      (profileId) => api.undoLastLocalChange(profileId),
+      "Failed to undo local change."
+    );
   };
 
   const handleRevertLocal = async () => {
-    if (!state) return;
-    const seq = selectSeqRef.current;
-    const startedFilterSeq = filterSeqRef.current;
-    setOverlayBusy(true);
-    setActionError(null);
-    try {
-      const nextState = await api.revertLocalChanges(state.activeProfileId);
-      if (seq === selectSeqRef.current) {
-        applyNonFilterState(nextState, startedFilterSeq);
-        handleCloseDrawer();
-      }
-    } catch (err: unknown) {
-      if (seq === selectSeqRef.current) {
-        setActionError(err instanceof Error ? err.message : "Failed to revert local changes.");
-      }
-    } finally {
-      setOverlayBusy(false);
-    }
+    await runOverlayAction(
+      (profileId) => api.revertLocalChanges(profileId),
+      "Failed to revert local changes.",
+      () => handleCloseDrawer()
+    );
   };
 
   void tick;

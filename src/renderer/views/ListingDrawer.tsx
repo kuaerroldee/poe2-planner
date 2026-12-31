@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef, useState } from "react";
+// Direct module imports avoid pulling node:zlib from src/core/pob/codec.ts into Vite's browser bundle.
 import { buildOfferRawText } from "../../core/pob/overlay";
 import type { MilestoneBundleStatus, UpgradeQueueItem } from "../../core/pob";
 import { extractOverlayItemStats } from "../../core/pob/diff/stats";
@@ -191,6 +192,27 @@ export function ListingOfferCard({
     </>
   );
 
+  const actionsRow = (
+    <div className="listing-actions">
+      {isSafeHttpUrl(offer.tradeUrl) ? (
+        <a
+          href={offer.tradeUrl}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="btn btn-sm"
+        >
+          Open on Trade2 <Icon name="external" />
+        </a>
+      ) : null}
+      {offer.whisper ? (
+        <button type="button" className="btn btn-sm" onClick={() => void handleCopyWhisper()}>
+          <Icon name={copied ? "check" : "copy"} />
+          {copied ? "Copied" : "Copy Whisper"}
+        </button>
+      ) : null}
+    </div>
+  );
+
   return (
     <article className={`listing-card${selected ? " selected" : ""}`}>
       {selectionName && onSelect ? (
@@ -205,49 +227,100 @@ export function ListingOfferCard({
             />
             {bodyContent}
           </label>
-          <div className="listing-actions">
-            {isSafeHttpUrl(offer.tradeUrl) ? (
-              <a
-                href={offer.tradeUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="btn btn-sm"
-              >
-                Open on Trade2 <Icon name="external" />
-              </a>
-            ) : null}
-            {offer.whisper ? (
-              <button type="button" className="btn btn-sm" onClick={() => void handleCopyWhisper()}>
-                <Icon name={copied ? "check" : "copy"} />
-                {copied ? "Copied" : "Copy Whisper"}
-              </button>
-            ) : null}
-          </div>
+          {actionsRow}
         </div>
       ) : (
         <>
           {bodyContent}
-          <div className="listing-actions">
-            {isSafeHttpUrl(offer.tradeUrl) ? (
-              <a
-                href={offer.tradeUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="btn btn-sm"
-              >
-                Open on Trade2 <Icon name="external" />
-              </a>
-            ) : null}
-            {offer.whisper ? (
-              <button type="button" className="btn btn-sm" onClick={() => void handleCopyWhisper()}>
-                <Icon name={copied ? "check" : "copy"} />
-                {copied ? "Copied" : "Copy Whisper"}
-              </button>
-            ) : null}
-          </div>
+          {actionsRow}
         </>
       )}
     </article>
+  );
+}
+
+export function OfferSelectionPanel({
+  offers,
+  filter,
+  upgradeKey,
+  snapshot,
+  selectionName,
+  selectedOfferId,
+  onSelectOffer,
+  isBundleMember,
+  busy,
+  onMarkBought,
+  showDisclaimer = false
+}: {
+  offers: TradeListingOffer[];
+  filter: SlotFilterConfig | null;
+  upgradeKey: string;
+  snapshot: SnapshotSummary | null;
+  selectionName: string;
+  selectedOfferId: string;
+  onSelectOffer: (offerId: string) => void;
+  isBundleMember: boolean;
+  busy: boolean;
+  onMarkBought: (upgradeKey: string, offerId: string) => void;
+  showDisclaimer?: boolean;
+}) {
+  const activeOffer = offers.find((o) => o.id === selectedOfferId) ?? offers[0] ?? null;
+  const previewLines = activeOffer
+    ? buildOfferPreviewLines(activeOffer, upgradeKey, snapshot)
+    : [];
+
+  return (
+    <>
+      {offers.map((offer) => (
+        <ListingOfferCard
+          key={offer.id}
+          offer={offer}
+          filter={filter}
+          selectionName={selectionName}
+          selected={activeOffer?.id === offer.id}
+          onSelect={onSelectOffer}
+        />
+      ))}
+      {activeOffer ? (
+        <>
+          <h3>
+            With {activeOffer.name} <span className="muted">(local estimate)</span>
+          </h3>
+          {isBundleMember ? (
+            <p className="muted">
+              These gains apply when you equip the full set. Marking bought adds it to your
+              collected pieces without changing stats yet.
+            </p>
+          ) : null}
+          {previewLines.length > 0 ? (
+            <dl className="fields">
+              {previewLines.map((line) => (
+                <div key={line.label}>
+                  <dt>{line.label}</dt>
+                  <dd>{line.value}</dd>
+                </div>
+              ))}
+            </dl>
+          ) : null}
+          <div className="panel-bottom">
+            <button
+              type="button"
+              className="action"
+              disabled={busy}
+              onClick={() => onMarkBought(upgradeKey, activeOffer.id)}
+            >
+              Mark {activeOffer.name} bought <Icon name="check" />
+            </button>
+          </div>
+          {showDisclaimer ? (
+            <p className="callout muted">
+              Recording a purchase only updates this local plan. It won&apos;t buy or equip
+              anything in the game.
+            </p>
+          ) : null}
+        </>
+      ) : null}
+    </>
   );
 }
 
@@ -276,7 +349,6 @@ export function ListingDrawer({
   const [selectedOfferId, setSelectedOfferId] = useState<string>("");
 
   const offers = searchResult?.rankedOffers ?? [];
-  const activeOffer = offers.find((o) => o.id === selectedOfferId) ?? offers[0] ?? null;
 
   useEffect(() => {
     setSelectedOfferId("");
@@ -321,9 +393,6 @@ export function ListingDrawer({
         ? `${item.slot} listings`
         : item.title
       : "Details";
-
-  const previewLines =
-    isGear && item && activeOffer ? buildOfferPreviewLines(activeOffer, item.key, snapshot) : [];
 
   return (
     <dialog ref={dialogRef} className="drawer-dialog" aria-labelledby={titleId}>
@@ -464,53 +533,19 @@ export function ListingDrawer({
                   listings in Trade.
                 </p>
               ) : (
-                <>
-                  {offers.map((offer) => (
-                    <ListingOfferCard
-                      key={offer.id}
-                      offer={offer}
-                      filter={filter}
-                      selectionName="listing-drawer"
-                      selected={activeOffer?.id === offer.id}
-                      onSelect={setSelectedOfferId}
-                    />
-                  ))}
-                  {activeOffer ? (
-                    <>
-                      <h3>With {activeOffer.name}</h3>
-                      {item.bundleId ? (
-                        <p className="muted">
-                          These gains apply when you equip the full set. Marking bought adds it to
-                          your collected pieces without changing stats yet.
-                        </p>
-                      ) : null}
-                      {previewLines.length > 0 ? (
-                        <dl className="fields">
-                          {previewLines.map((line) => (
-                            <div key={line.label}>
-                              <dt>{line.label}</dt>
-                              <dd>{line.value}</dd>
-                            </div>
-                          ))}
-                        </dl>
-                      ) : null}
-                      <div className="panel-bottom">
-                        <button
-                          type="button"
-                          className="action"
-                          disabled={busy}
-                          onClick={() => onMarkBought(item.key, activeOffer.id)}
-                        >
-                          Mark {activeOffer.name} bought <Icon name="check" />
-                        </button>
-                      </div>
-                      <p className="callout muted">
-                        Recording a purchase only updates this local plan. It won&apos;t buy or
-                        equip anything in the game.
-                      </p>
-                    </>
-                  ) : null}
-                </>
+                <OfferSelectionPanel
+                  offers={offers}
+                  filter={filter}
+                  upgradeKey={item.key}
+                  snapshot={snapshot}
+                  selectionName="listing-drawer"
+                  selectedOfferId={selectedOfferId}
+                  onSelectOffer={setSelectedOfferId}
+                  isBundleMember={Boolean(item.bundleId)}
+                  busy={busy}
+                  onMarkBought={onMarkBought}
+                  showDisclaimer
+                />
               )}
             </>
           ) : (

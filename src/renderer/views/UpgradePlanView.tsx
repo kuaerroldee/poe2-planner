@@ -166,6 +166,13 @@ export function UpgradePlanView({
               recEntry.bundle.remainingCostEx !== undefined &&
               recEntry.bundle.remainingCostEx > 0 ? (
                 <strong>{formatExPrice(recEntry.bundle.remainingCostEx)} left</strong>
+              ) : recEntry.bundle.remainingCostEx === null ? (
+                <span className="muted">
+                  Prices pending
+                  {recEntry.bundle.passiveRespecGold
+                    ? ` · ${formatGold(recEntry.bundle.passiveRespecGold)}`
+                    : ""}
+                </span>
               ) : recEntry.bundle.passiveRespecGold ? (
                 <strong>{formatGold(recEntry.bundle.passiveRespecGold)}</strong>
               ) : (
@@ -328,10 +335,12 @@ export function UpgradePlanView({
                       </span>
                       {bundle.canApplyTogether ? (
                         <span className="gain numeric">Ready</span>
-                      ) : (
+                      ) : bundle.unmetPrerequisites.length > 0 ? (
                         <span className="lock">
                           <Icon name="lock" /> Locked
                         </span>
+                      ) : (
+                        <span className="muted numeric">Collecting</span>
                       )}
                       <span className="numeric">{costLabel}</span>
                       <Icon name="next" />

@@ -577,9 +577,10 @@ dialog.planner-dialog::backdrop { background: #05070bc4 }
   gap: 8px 14px;
   margin: 0 0 18px;
   padding: 10px 14px;
-  border: 1px solid #6b5839;
-  border-radius: 8px;
-  background: #201c16;
+  border: 1px solid var(--line);
+  border-left: 3px solid var(--gold);
+  border-radius: 7px;
+  background: var(--panel);
   color: var(--gold);
   font-size: 0.92rem;
 }
@@ -597,7 +598,7 @@ dialog.planner-dialog::backdrop { background: #05070bc4 }
   padding: 12px 14px;
   margin-bottom: 14px;
   border: 1px solid var(--line);
-  border-radius: 8px;
+  border-radius: 7px;
   background: var(--base);
 }
 .paste-preview small { display: block; color: var(--muted); margin-top: 4px }
