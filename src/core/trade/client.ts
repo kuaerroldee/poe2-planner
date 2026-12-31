@@ -51,10 +51,12 @@ export function normalizeCurrencyKey(currency: string): string {
 export function normalizePriceToExalted(
   amount: number | null,
   currency: string,
-  rates: EconomyRatesSnapshot | null
+  rates: EconomyRatesSnapshot | null,
+  allowExaltedWithoutRates = false
 ): number | null {
-  if (!rates || amount === null || !Number.isFinite(amount) || amount <= 0) return null;
+  if (amount === null || !Number.isFinite(amount) || amount <= 0) return null;
   const key = normalizeCurrencyKey(currency);
+  if (!rates) return allowExaltedWithoutRates && key === "exalted" ? roundNumber(amount) : null;
   const direct = rates.ratesInExalted[key] ?? rates.ratesInExalted[currency.trim().toLowerCase()];
   if (typeof direct !== "number" || !Number.isFinite(direct) || direct <= 0) {
     return null;

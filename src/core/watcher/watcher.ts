@@ -10,7 +10,7 @@ export interface WatchTarget {
 export interface LiveSocketEvents {
   open(): void;
   items(ids: string[]): void;
-  end(httpStatus?: number): void;
+  end(httpStatus?: number, retryDelayMs?: number): void;
 }
 
 export interface WatchStatus {
@@ -20,6 +20,7 @@ export interface WatchStatus {
 
 interface WatchDependencies<T extends WatchTarget> {
   search(target: T, signal: AbortSignal): Promise<string>;
+  beforeConnect?(signal: AbortSignal): Promise<void>;
   connect(target: T, searchId: string, session: string, events: LiveSocketEvents): () => void;
   onItems(target: T, searchId: string, ids: string[], signal: AbortSignal): void | Promise<void>;
   onStatus(): void;
@@ -70,7 +71,7 @@ export function createLiveWatcher<T extends WatchTarget>(deps: WatchDependencies
     const controller = stream.controller = new AbortController();
     const { signal } = controller;
 
-    function end(httpStatus?: number) {
+    function end(httpStatus?: number, retryDelayMs = 0) {
       if (signal.aborted) return;
       if (httpStatus === 401 || httpStatus === 403) {
         expired = true;
@@ -78,7 +79,7 @@ export function createLiveWatcher<T extends WatchTarget>(deps: WatchDependencies
       } else {
         disconnect(stream);
         if (httpStatus === 400 || httpStatus === 404) stream.searchId = undefined;
-        const delay = Math.min(60_000, 1000 * 2 ** Math.min(stream.attempts++, 6));
+        const delay = Math.max(retryDelayMs, Math.min(60_000, 1000 * 2 ** Math.min(stream.attempts++, 6)));
         stream.retry = setTimeout(() => void start(stream, credential), delay);
       }
       deps.onStatus();
@@ -108,6 +109,8 @@ export function createLiveWatcher<T extends WatchTarget>(deps: WatchDependencies
         }, 150);
       }
 
+      if (deps.beforeConnect) await deps.beforeConnect(signal);
+      if (signal.aborted) return;
       const close = deps.connect(stream.target, searchId, credential, {
         open() {
           if (signal.aborted) return;

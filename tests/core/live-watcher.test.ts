@@ -72,3 +72,25 @@ it("backs off a failing stream and ignores results from retired watches", async 
   expect(onItems).toHaveBeenCalledTimes(1);
   watcher.stop();
 });
+
+it("defers reconnect until the server-supplied retry delay has elapsed", async () => {
+  vi.useFakeTimers();
+  const sockets: LiveSocketEvents[] = [];
+  const watcher = createLiveWatcher({
+    search: async () => "search-id",
+    connect: (_target, _search, _secret, events) => {
+      sockets.push(events);
+      return () => {};
+    },
+    onItems: vi.fn(),
+    onStatus: vi.fn()
+  });
+  watcher.reconcile([makeTarget(1)], 6, "fixture-session");
+  await vi.advanceTimersByTimeAsync(0);
+  sockets[0]!.end(429, 60_000);
+  await vi.advanceTimersByTimeAsync(59_999);
+  expect(sockets).toHaveLength(1);
+  await vi.advanceTimersByTimeAsync(1);
+  expect(sockets).toHaveLength(2);
+  watcher.stop();
+});

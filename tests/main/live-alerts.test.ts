@@ -1,7 +1,7 @@
 import { EventEmitter } from "node:events";
 import { expect, it, vi } from "vitest";
 import { connectTradeLiveSocket } from "../../src/main/live-alerts/socket";
-import { sendDiscordAlert } from "../../src/main/live-alerts/discord";
+import { createDiscordAlertDispatcher, sendDiscordAlert } from "../../src/main/live-alerts/discord";
 import { registerLiveAlertsIpcHandlers } from "../../src/main/ipc";
 import { LIVE_ALERTS_CHANNELS, type LiveAlert, type LiveAlertsApi } from "../../src/shared/live-alerts-api";
 
@@ -39,8 +39,8 @@ it.each([401, 403])("handles Trade2 HTTP %i with a fixed TLS host and no cookie 
   socket.emit("message", Buffer.from('{"new":["good-id","/bad-id",123]}'), false);
   expect(open).toHaveBeenCalledOnce();
   expect(items).toHaveBeenCalledWith(["good-id"]);
-  socket.emit("unexpected-response", {}, { statusCode: status, destroy: vi.fn() });
-  expect(end).toHaveBeenCalledWith(status);
+  socket.emit("unexpected-response", {}, { statusCode: status, headers: {}, destroy: vi.fn() });
+  expect(end).toHaveBeenCalledWith(status, undefined);
   stop();
   expect(socket.terminate).toHaveBeenCalledOnce();
 });
@@ -77,4 +77,28 @@ it("enforces the Live Search cap and app document boundary in IPC", () => {
   expect(() => save(appDocument, { maxWatches: 2.5, chime: true })).toThrow("whole number");
   save(appDocument, { maxWatches: 12, chime: true });
   expect(api.saveLiveAlertSettings).toHaveBeenCalledWith({ maxWatches: 12, chime: true });
+});
+
+it("serializes Discord alerts and retries a definitive 429 before sending the next embed", async () => {
+  const base = {
+    slot: "Ring 1",
+    statChanges: ["+35 Life"],
+    offer: { name: "First ring", baseType: "Ruby Ring", normalizedPriceEx: 10, score: 25, inPerson: false,
+      tradeUrl: "https://www.pathofexile.com/trade2/search/poe2/Standard/abc", modLines: ["+50 to maximum Life"],
+      dpsDelta: null, ehpDelta: null }
+  } as LiveAlert;
+  const request = vi.fn<typeof fetch>()
+    .mockResolvedValueOnce(new Response(null, { status: 429, headers: { "Retry-After": "0" } }))
+    .mockImplementation(async () => new Response(null, { status: 204 }));
+  const controller = new AbortController();
+  const dispatch = createDiscordAlertDispatcher(
+    () => "https://discord.com/api/webhooks/1234/fixture-token", controller.signal, request
+  );
+  dispatch(base);
+  dispatch({ ...base, offer: { ...base.offer, name: "Second ring" } });
+  await vi.waitFor(() => expect(request).toHaveBeenCalledTimes(3));
+  const embeds = request.mock.calls.map(([, options]) => JSON.parse(String(options?.body)).embeds[0]);
+  expect(embeds.map((embed) => embed.title)).toEqual(["Ring 1 · First ring", "Ring 1 · First ring", "Ring 1 · Second ring"]);
+  expect(embeds[0].fields).toContainEqual({ name: "Item stat changes (estimated)", value: "+35 Life", inline: false });
+  controller.abort();
 });

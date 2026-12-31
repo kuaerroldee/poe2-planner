@@ -1270,14 +1270,7 @@ describe("openPlannerWorkspace", () => {
 it("persists live alert deduplication and seller cooldown and pauses a bought slot across Snapshots", async () => {
   const userDataDir = createTempUserDataDir();
   let now = Date.parse("2026-12-31T00:00:00Z");
-  const tradeClient = {
-    syncCatalog: async () => ({ leagues: [], stats: [], itemBases: [], fetchedAt: new Date(now).toISOString() }),
-    syncEconomyRates: async (league: string) => ({
-      league, fetchedAt: new Date(now).toISOString(), exaltedPerDivine: 80,
-      ratesInExalted: { exalted: 1 }, itemPricesInExalted: {}
-    })
-  } as unknown as Trade2Client;
-  const open = () => openPlannerWorkspace({ userDataDir, clock: () => new Date(now), tradeClient });
+  const open = () => openPlannerWorkspace({ userDataDir, clock: () => new Date(now) });
   let ws = open();
   try {
     const profileId = (await ws.getWorkspaceState()).activeProfileId;
@@ -1291,7 +1284,6 @@ it("persists live alert deduplication and seller cooldown and pauses a bought sl
     await ws.saveSlotFilter(profileId, {
       ...target.state.slotFilters[key]!, watchEnabled: true, minScore: 10, maxPriceEx: 30
     });
-    await ws.refreshMarketData(profileId, true);
     ws.saveLiveAlertSettings({ maxWatches: 8, chime: true });
     const firstWatch = ws.getLiveWatchPlan().targets[0]!;
     expect(firstWatch.key).toBe(key);
@@ -1305,6 +1297,7 @@ it("persists live alert deduplication and seller cooldown and pauses a bought sl
     };
     const [alert] = ws.recordLiveOffers(firstWatch, [offer, { ...offer, id: "seller-repeat" }]);
     expect(alert?.offer.id).toBe("listing-1");
+    expect(alert?.statChanges).toContain("+35 Life");
     expect(ws.readLiveAlerts().unreadCount).toBe(1);
     ws.dismissLiveAlert(alert!.id);
     ws.close();
@@ -1324,6 +1317,14 @@ it("persists live alert deduplication and seller cooldown and pauses a bought sl
     expect(ws.readLiveAlerts().pausedKeys).toContain(key);
     ws.resumeLiveWatch(key);
     expect(ws.getLiveWatchPlan().targets.map((watch) => watch.key)).toEqual([key]);
+    const bodyKey = "gear:Body Armour";
+    const body = (await ws.getWorkspaceState()).slotFilters[bodyKey]!;
+    await ws.saveSlotFilter(profileId, { ...body, watchEnabled: true, maxPriceEx: 30 });
+    const before = ws.getLiveWatchPlan().targets.find((watch) => watch.key === key)!;
+    await ws.importSnapshot(profileId, snapshot.replace("+45 to maximum Life", "+49 to maximum Life"));
+    expect(ws.readLiveAlerts().pausedKeys).toEqual([key]);
+    expect(ws.getLiveWatchPlan().targets.map((watch) => watch.key)).toEqual([bodyKey]);
+    expect(ws.recordLiveOffers(before, [{ ...offer, id: "old-snapshot", seller: "late-seller" }])).toEqual([]);
   } finally {
     ws.close();
   }

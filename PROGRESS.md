@@ -26,9 +26,8 @@ The [product scope](docs/poe2-build-planner-design.md) and [original prototype](
 
 | Remaining issue | Open blockers |
 | --- | --- |
-| [#3, Setup Wizard, OS-encrypted credentials and connection tests](https://github.com/kuaerroldee/poe2-planner/issues/3) | none (PR pending) |
-| [#6, Live Search, alerts and Discord](https://github.com/kuaerroldee/poe2-planner/issues/6) | #3 (PR pending) |
-| [#7, optional headless PoB2 verification and copy fallback](https://github.com/kuaerroldee/poe2-planner/issues/7) | #3 (PR pending) |
+| [#6, Live Search, alerts and Discord](https://github.com/kuaerroldee/poe2-planner/issues/6) | none |
+| [#7, optional headless PoB2 verification and copy fallback](https://github.com/kuaerroldee/poe2-planner/issues/7) | none |
 | [#8, secret-free Guide Preset export and import](https://github.com/kuaerroldee/poe2-planner/issues/8) | none |
 | [#9, packaging, system tray and friend installation](https://github.com/kuaerroldee/poe2-planner/issues/9) | #6, #7, #8 |
 
@@ -141,7 +140,9 @@ Implemented on `feat/6-live-search-alerts` from `main` at `7587c54`, after appro
 
 - Live Search runs in Electron's main process, uses the Setup Wizard session and the Trade2 rate limiter, and pauses on HTTP 401/403 until the credential changes. It enforces a configurable ceiling of 6 watches by default and 12 at most.
 - SQLite v5 persists alert history, listing deduplication, the 60-second seller cooldown, and watch pauses after purchases or equipped-slot changes in a superseding Snapshot. Alerts reuse the Acceptable Item filters and require a price below budget and weighted points above the alert floor.
-- The bell opens a right-hand Live Alerts drawer with unread count, watch limit, optional chime, and purchase and dismissal actions. Discord embeds use the configured webhook when available. Focused tests, typechecking and the production build passed before Standards and Spec review.
+- The bell opens a right-hand Live Alerts drawer with unread count, watch limit, optional chime, and purchase and dismissal actions. The cheapest alert for each slot appears first, with other matches available underneath. Discord embeds include normalized price, trade method, estimated equipment stat changes, and the Trade2 link.
+- Standards and Spec review led to respecting WebSocket retry headers and Discord 429 delays, exposing estimated stat changes, accepting Exalted listings without economy rates, and improving drawer focus and purchase feedback. Watches follow the active profile. A superseding Snapshot pauses repaired slots while unaffected watches reconcile normally.
+- `npm run typecheck`, `npm test` (14 suites, 126 tests), and `npm run build` passed. An isolated Electron smoke test at 960 × 620 covered drawer launch, setup guidance when credentials are unavailable, changing the cap, and focus restoration. Authenticated WebSocket and Discord delivery behavior was verified with mocked transports.
 
 ## App decisions to preserve
 

@@ -675,7 +675,7 @@ export function TradeEditorView({
             <>
               {filter.rankingMode !== "score" ? (
                 <label className="option">
-                  Minimum points for Live Alerts
+                  Minimum points (Live Alerts and points-based sorting)
                   <input type="number" min={0} max={MAX_FILTER_STAT_VALUE} step="any"
                     value={filter.minScore || ""}
                     onChange={(event) => {

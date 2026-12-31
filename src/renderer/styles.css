@@ -756,3 +756,5 @@ dialog.alerts-dialog .modal-body { max-height: none; }
 .live-alert-list h3 { margin-block: 3px; }
 .live-alert-list details { margin-top: 8px; }
 .live-alert-list a.quiet { display: inline-flex; align-items: center; gap: 6px; text-decoration: none; }
+.live-alert-card .art { width: 36px; height: 42px; object-fit: contain; }
+.live-alert-card + .live-alert-card { margin-top: 12px; }

@@ -21,6 +21,7 @@ CREATE TABLE IF NOT EXISTS live_alert_history (
   seller_key TEXT NOT NULL,
   created_ms INTEGER NOT NULL,
   offer_json TEXT NOT NULL,
+  stat_changes_json TEXT NOT NULL,
   unread INTEGER NOT NULL DEFAULT 1,
   dismissed INTEGER NOT NULL DEFAULT 0,
   UNIQUE (profile_id, league, listing_id)
@@ -48,13 +49,15 @@ interface AlertRow {
   created_ms: number;
   unread: number;
   offer_json: string;
+  stat_changes_json: string;
 }
 
 function rowToAlert(row: AlertRow): LiveAlert {
   return {
     id: row.id, upgradeKey: row.upgrade_key, slot: row.slot,
     createdAt: new Date(row.created_ms).toISOString(), unread: Boolean(row.unread),
-    offer: JSON.parse(row.offer_json) as TradeListingOffer
+    offer: JSON.parse(row.offer_json) as TradeListingOffer,
+    statChanges: JSON.parse(row.stat_changes_json) as string[]
   };
 }
 
@@ -74,26 +77,26 @@ export function createLiveAlertStore(db: DatabaseSync, clock: () => Date) {
         .all(profileId) as Array<{ upgrade_key: string }>;
       return rows.map((row) => row.upgrade_key);
     },
-    record(scope: LiveAlertScope, key: string, slot: string, offer: TradeListingOffer): LiveAlert | null {
+    record(scope: LiveAlertScope, key: string, slot: string, offer: TradeListingOffer, statChanges: string[]): LiveAlert | null {
       const id = randomUUID();
       const now = clock();
       const seller = offer.seller.trim().toLowerCase();
       const result = db.prepare(`
         INSERT INTO live_alert_history
-          (id, profile_id, league, snapshot_id, upgrade_key, slot, listing_id, seller_key, created_ms, offer_json)
-        SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
+          (id, profile_id, league, snapshot_id, upgrade_key, slot, listing_id, seller_key, created_ms, offer_json, stat_changes_json)
+        SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
         WHERE NOT EXISTS (
           SELECT 1 FROM live_alert_history
           WHERE profile_id = ? AND league = ? AND seller_key = ? AND created_ms > ?
         )
         ON CONFLICT(profile_id, league, listing_id) DO NOTHING
-      `).run(id, ...scopeValues(scope), key, slot, offer.id, seller, now.getTime(), JSON.stringify(offer),
+      `).run(id, ...scopeValues(scope), key, slot, offer.id, seller, now.getTime(), JSON.stringify(offer), JSON.stringify(statChanges),
         scope.profileId, scope.league, seller, now.getTime() - SELLER_COOLDOWN_MS);
-      return result.changes ? { id, upgradeKey: key, slot, createdAt: now.toISOString(), unread: true, offer } : null;
+      return result.changes ? { id, upgradeKey: key, slot, createdAt: now.toISOString(), unread: true, offer, statChanges } : null;
     },
     read(scope: LiveAlertScope) {
       const rows = db.prepare(`
-        SELECT id, upgrade_key, slot, created_ms, unread, offer_json FROM live_alert_history
+        SELECT id, upgrade_key, slot, created_ms, unread, offer_json, stat_changes_json FROM live_alert_history
         WHERE profile_id = ? AND league = ? AND snapshot_id = ? AND dismissed = 0
         ORDER BY created_ms DESC, rowid DESC LIMIT ?
       `).all(...scopeValues(scope), MAX_VISIBLE_ALERTS) as unknown as AlertRow[];
@@ -105,7 +108,7 @@ export function createLiveAlertStore(db: DatabaseSync, clock: () => Date) {
     },
     find(scope: LiveAlertScope, id: string) {
       const row = db.prepare(`
-        SELECT id, upgrade_key, slot, created_ms, unread, offer_json FROM live_alert_history
+        SELECT id, upgrade_key, slot, created_ms, unread, offer_json, stat_changes_json FROM live_alert_history
         WHERE profile_id = ? AND league = ? AND snapshot_id = ? AND id = ? AND dismissed = 0
       `).get(...scopeValues(scope), id) as AlertRow | undefined;
       return row ? rowToAlert(row) : null;

@@ -134,7 +134,7 @@ void app.whenReady().then(() => {
     return event.sender === mainWindow?.webContents &&
       frame !== null && frame === event.sender.mainFrame && isPlannerUrl(frame.url);
   };
-  liveAlerts = createLiveAlertsService(workspace, tradeClient, setup.readCredential, (update) => {
+  liveAlerts = createLiveAlertsService(workspace, tradeClient, tradeRateLimiter, setup.readCredential, (update) => {
     const contents = mainWindow?.webContents;
     if (contents && !contents.isDestroyed() && isPlannerUrl(contents.getURL())) {
       contents.send(LIVE_ALERTS_CHANNELS.update, update);

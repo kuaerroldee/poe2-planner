@@ -70,7 +70,7 @@ export function parseRateLimitState(headerValue: string | null): RateLimitStateE
   return entries;
 }
 
-function parseRetryAfterMs(headerValue: string | null, nowMs: number): number | null {
+export function parseRetryAfterMs(headerValue: string | null, nowMs: number): number | null {
   if (!headerValue) return null;
   const trimmed = headerValue.trim();
   if (!trimmed) return null;
@@ -109,13 +109,13 @@ export class TradeRateLimiter {
   async schedule(scope: string, task: () => Promise<Response>): Promise<Response> {
     const run = async (): Promise<Response> => {
       for (let attempt = 0; ; attempt += 1) {
-        const waitMs = this.computeRequiredWaitMs(scope);
+        const waitMs = this.requiredDelayMs(scope);
         if (waitMs > 0) {
           await this.sleep(waitMs);
         }
 
         const response = await task();
-        this.recordHeaders(scope, response.headers);
+        this.observeHeaders(scope, response.headers);
 
         if (response.status !== 429) {
           return response;
@@ -146,7 +146,7 @@ export class TradeRateLimiter {
     return resultPromise;
   }
 
-  private computeRequiredWaitMs(scope: string): number {
+  requiredDelayMs(scope: string): number {
     const nowMs = this.clock();
     let maxWaitMs = 0;
 
@@ -177,7 +177,7 @@ export class TradeRateLimiter {
     return maxWaitMs;
   }
 
-  private recordHeaders(scope: string, headers: Headers): void {
+  observeHeaders(scope: string, headers: Headers): void {
     const nowMs = this.clock();
     for (const ruleName of RULE_NAMES) {
       const policy = parseRateLimitPolicy(headers.get(`X-Rate-Limit-${ruleName}`));

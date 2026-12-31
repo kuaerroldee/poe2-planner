@@ -1,3 +1,5 @@
+import { extractOverlayItemStats } from "../pob/diff/stats";
+import { buildOfferRawText } from "../pob/overlay";
 import { computeWeightedScore, matching } from "../trade/scoring";
 import type { SlotFilterConfig, SlotTradeDefaults, TradeListingOffer } from "../trade/types";
 
@@ -12,7 +14,23 @@ export function eligibleLiveOffer(
   return score > filter.minScore ? { ...eligible, score } : null;
 }
 
-export function formatDiscordAlert(slotLabel: string, offer: TradeListingOffer) {
+const STAT_CHANGES = [
+  ["life", "Life", ""], ["energyShield", "Energy Shield", ""], ["spirit", "Spirit", ""],
+  ["fireResist", "Fire resistance", "%"], ["coldResist", "Cold resistance", "%"],
+  ["lightningResist", "Lightning resistance", "%"], ["chaosResist", "Chaos resistance", "%"],
+  ["str", "Strength", ""], ["dex", "Dexterity", ""], ["int", "Intelligence", ""]
+] as const;
+
+export function estimateAlertStatChanges(equippedText: string | undefined, offer: TradeListingOffer): string[] {
+  const equipped = extractOverlayItemStats(equippedText ?? "");
+  const candidate = extractOverlayItemStats(buildOfferRawText(offer));
+  return STAT_CHANGES.flatMap(([key, label, unit]) => {
+    const delta = candidate[key] - equipped[key];
+    return delta ? [`${delta > 0 ? "+" : ""}${delta}${unit} ${label}`] : [];
+  });
+}
+
+export function formatDiscordAlert(slotLabel: string, offer: TradeListingOffer, statChanges: string[] = []) {
   const fields = [
     { name: "Normalized price", value: `${offer.normalizedPriceEx} ex`, inline: true },
     { name: "Trade method", value: offer.inPerson ? "In Person" : "Instant Buyout", inline: true },
@@ -23,6 +41,9 @@ export function formatDiscordAlert(slotLabel: string, offer: TradeListingOffer) 
   }
   if (offer.ehpDelta !== null) {
     fields.push({ name: "EHP change", value: String(offer.ehpDelta), inline: true });
+  }
+  if (statChanges.length) {
+    fields.push({ name: "Item stat changes (estimated)", value: statChanges.join("\n").slice(0, 1024), inline: false });
   }
   return {
     allowed_mentions: { parse: [] },

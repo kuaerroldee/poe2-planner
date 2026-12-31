@@ -1315,7 +1315,7 @@ it("shows arriving Live Alerts and records a purchased alert through the existin
     state = {
       ...state, unreadCount: 1,
       alerts: [{ id: "live-1", upgradeKey: "gear:Ring 2", slot: "Ring 2",
-        createdAt: new Date().toISOString(), unread: true, offer: result.offers[0]! }]
+        createdAt: new Date().toISOString(), unread: true, statChanges: [], offer: result.offers[0]! }]
     };
     receive?.({ state, deliveredAlertId: "live-1" });
   });

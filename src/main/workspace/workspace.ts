@@ -58,7 +58,7 @@ import type {
   TargetBuildSummary,
   WorkspaceState
 } from "../../shared/planner-api";
-import { eligibleLiveOffer } from "../../core/watcher/alerts";
+import { eligibleLiveOffer, estimateAlertStatChanges } from "../../core/watcher/alerts";
 import { DEFAULT_WATCH_CAP, MAX_WATCH_CAP } from "../../core/watcher/watcher";
 import type { LiveAlert, LiveAlertSettings, LiveAlertsState } from "../../shared/live-alerts-api";
 import { createLiveAlertStore } from "./live-store";
@@ -809,12 +809,15 @@ export function openPlannerWorkspace(options: OpenPlannerWorkspaceOptions): Plan
     return targets;
   };
 
-  function markOfferBought(profileId: string, snapshotId: string, upgradeKey: string, offer: TradeListingOffer) {
+  function markOfferBought(
+    profileId: string, snapshotId: string, upgradeKey: string, offer: TradeListingOffer, fromLiveAlert = false
+  ) {
     const planState = readProfilePlanState(profileId);
     const normalizedCostEx = normalizePriceToExalted(
       offer.priceAmount,
       offer.priceCurrency,
-      planState.economyRates
+      planState.economyRates,
+      fromLiveAlert
     );
     const activeBundle =
       planState.upgradePlan?.milestoneBundles.find(
@@ -892,12 +895,17 @@ export function openPlannerWorkspace(options: OpenPlannerWorkspaceOptions): Plan
       const item = plan.queue.find((entry) => entry.key === watch.key)!;
       const defaults = deriveSlotTradeDefaults(item, plan.hardDeficits);
       const filter = planState.effectiveFilters[item.key]!;
+      const equippedText = planState.effectiveSnapshot ? snapshotSlotText(planState.effectiveSnapshot, item.key) : undefined;
       return offers.flatMap((offer) => {
         const eligible = eligibleLiveOffer({
           ...offer,
-          normalizedPriceEx: normalizePriceToExalted(offer.priceAmount, offer.priceCurrency, planState.economyRates)
+          normalizedPriceEx: normalizePriceToExalted(offer.priceAmount, offer.priceCurrency, planState.economyRates, true)
         }, defaults, filter);
-        const alert = eligible?.seller.trim() ? liveAlerts.record(scope, item.key, item.slot, eligible) : null;
+        if (!eligible?.seller.trim()) return [];
+        const statChanges = estimateAlertStatChanges(
+          equippedText, eligible
+        );
+        const alert = liveAlerts.record(scope, item.key, item.slot, eligible, statChanges);
         return alert ? [alert] : [];
       });
     },
@@ -937,7 +945,7 @@ export function openPlannerWorkspace(options: OpenPlannerWorkspaceOptions): Plan
       if (!plan?.queue.some((item) => item.key === alert.upgradeKey && !item.collected)) {
         throw new Error("This slot is no longer waiting for an upgrade.");
       }
-      return markOfferBought(scope.profileId, scope.snapshotId, alert.upgradeKey, alert.offer);
+      return markOfferBought(scope.profileId, scope.snapshotId, alert.upgradeKey, alert.offer, true);
     },
 
     refreshSetupLeagues() {

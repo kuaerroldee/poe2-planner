@@ -1,7 +1,8 @@
-import { useId, useState } from "react";
+import { useId, useRef, useState } from "react";
 import { MAX_WATCH_CAP } from "../../core/watcher/watcher";
-import type { LiveAlertsApi, LiveAlertsState } from "../../shared/live-alerts-api";
+import type { LiveAlert, LiveAlertsApi, LiveAlertsState } from "../../shared/live-alerts-api";
 import { ModalDialog } from "../ModalDialog";
+import { resolveItemArt } from "../item-art";
 import { Icon } from "../icons";
 
 export function playAlertChime(): void {
@@ -38,6 +39,7 @@ export function LiveAlertsDrawer({
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
   const [error, setError] = useState(false);
+  const watchSummary = useRef<HTMLParagraphElement>(null);
 
   async function run(action: () => Promise<unknown>, success = "") {
     setBusy(true);
@@ -54,12 +56,61 @@ export function LiveAlertsDrawer({
     }
   }
 
+  const bySlot = new Map<string, LiveAlert[]>();
+  for (const alert of state?.alerts ?? []) {
+    const group = bySlot.get(alert.upgradeKey);
+    if (group) group.push(alert);
+    else bySlot.set(alert.upgradeKey, [alert]);
+  }
+  for (const matches of bySlot.values()) {
+    matches.sort((a, b) => (a.offer.normalizedPriceEx ?? Infinity) - (b.offer.normalizedPriceEx ?? Infinity));
+  }
+
+  function renderAlert({ id, slot, offer, statChanges }: LiveAlert) {
+    const art = resolveItemArt(offer.baseType, offer.iconUrl);
+    return (
+      <article key={id} className="live-alert-card">
+        <div className="line">
+          {art ? <img className={art.className} src={art.src} alt="" /> : null}
+          <div>
+            <p className="muted">{slot} · {offer.inPerson ? "In Person" : "Instant Buyout"}</p>
+            <h3>{offer.name}</h3>
+          </div>
+        </div>
+        <p>{offer.normalizedPriceEx} ex · {offer.score} estimated points</p>
+        {offer.modLines.length || statChanges.length ? <details><summary>Item modifiers</summary>
+          <ul>{offer.modLines.map((mod, index) => <li key={index}>{mod}</li>)}</ul>
+          {statChanges.length ? <p>Estimated change: {statChanges.join(", ")}</p> : null}
+        </details> : null}
+        <div className="listing-actions">
+          <a className="quiet" href={offer.tradeUrl} target="_blank" rel="noreferrer">
+            <Icon name="external" /> Open on Trade2
+          </a>
+          {offer.whisper ? <button className="quiet" type="button" disabled={busy}
+            onClick={() => void run(async () => navigator.clipboard.writeText(offer.whisper), "Whisper copied.")}>
+            Copy Whisper
+          </button> : null}
+          <button className="quiet" type="button" disabled={busy}
+            onClick={() => void run(async () => {
+              await onBought(id);
+              watchSummary.current?.focus();
+            })}>Mark Bought</button>
+          <button className="quiet" type="button" disabled={busy}
+            onClick={() => void run(async () => {
+              await api.dismissLiveAlert(id);
+              watchSummary.current?.focus();
+            })}>Dismiss</button>
+        </div>
+      </article>
+    );
+  }
+
   return (
     <ModalDialog open={open} titleId={titleId} title="Live Alerts" drawer onClose={onClose}>
       {state ? (
         <>
           <div className="alerts-settings">
-            <p data-initial-focus tabIndex={-1}>{state.activeCount} of {state.settings.maxWatches} watches active</p>
+            <p ref={watchSummary} data-initial-focus tabIndex={-1}>{state.activeCount} of {state.settings.maxWatches} watches active</p>
             <label className="option">
               Watch limit
               <select className="input" value={state.settings.maxWatches} disabled={busy}
@@ -92,29 +143,15 @@ export function LiveAlertsDrawer({
           {message ? <p role={error ? "alert" : "status"}>{message}</p> : null}
           {state.alerts.length ? (
             <ol className="live-alert-list">
-              {state.alerts.map(({ id, slot, offer }) => (
-                <li key={id}>
-                  <p className="muted">{slot} · {offer.inPerson ? "In Person" : "Instant Buyout"}</p>
-                  <h3>{offer.name}</h3>
-                  <p>{offer.normalizedPriceEx} ex · {offer.score} estimated points</p>
-                  {offer.modLines.length ? <details><summary>Item modifiers</summary>
-                    <ul>{offer.modLines.map((mod, index) => <li key={index}>{mod}</li>)}</ul>
+              {[...bySlot].map(([key, [best, ...others]]) => best ? (
+                <li key={key}>
+                  {renderAlert(best)}
+                  {others.length ? <details>
+                    <summary>{others.length} more {best.slot} {others.length === 1 ? "match" : "matches"}</summary>
+                    {others.map(renderAlert)}
                   </details> : null}
-                  <div className="listing-actions">
-                    <a className="quiet" href={offer.tradeUrl} target="_blank" rel="noreferrer">
-                      <Icon name="external" /> Open on Trade2
-                    </a>
-                    {offer.whisper ? <button className="quiet" type="button" disabled={busy}
-                      onClick={() => void run(async () => navigator.clipboard.writeText(offer.whisper), "Whisper copied.")}>
-                      Copy Whisper
-                    </button> : null}
-                    <button className="quiet" type="button" disabled={busy}
-                      onClick={() => void run(() => onBought(id))}>Mark Bought</button>
-                    <button className="quiet" type="button" disabled={busy}
-                      onClick={() => void run(() => api.dismissLiveAlert(id))}>Dismiss</button>
-                  </div>
                 </li>
-              ))}
+              ) : null)}
             </ol>
           ) : <p className="muted">No new matches for your watches.</p>}
         </>

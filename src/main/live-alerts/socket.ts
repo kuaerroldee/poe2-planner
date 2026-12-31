@@ -1,3 +1,4 @@
+import type { IncomingMessage } from "node:http";
 import WebSocket from "ws";
 import { TRADE2_ORIGIN } from "../../core/trade/client";
 import type { LiveSocketEvents, WatchTarget } from "../../core/watcher/watcher";
@@ -6,7 +7,8 @@ const TRADE_LIVE_ORIGIN = "wss://www.pathofexile.com";
 const BROWSER_USER_AGENT = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36";
 
 export function connectTradeLiveSocket(
-  target: WatchTarget, searchId: string, credential: string, events: LiveSocketEvents
+  target: WatchTarget, searchId: string, credential: string, events: LiveSocketEvents,
+  observe?: (headers: Headers, status: number) => number
 ): () => void {
   const pathname = `/api/trade2/live/poe2/${encodeURIComponent(target.league)}/${encodeURIComponent(searchId)}`;
   const socket = new WebSocket(TRADE_LIVE_ORIGIN + pathname, {
@@ -17,10 +19,19 @@ export function connectTradeLiveSocket(
     maxPayload: 128 * 1024,
     perMessageDeflate: false
   });
+  const observeResponse = (response: IncomingMessage) => {
+    const headers = new Headers();
+    for (const [key, value] of Object.entries(response.headers)) {
+      if (value !== undefined) headers.set(key, Array.isArray(value) ? value.join(",") : value);
+    }
+    return observe?.(headers, response.statusCode ?? 0);
+  };
+  socket.on("upgrade", observeResponse);
   socket.on("open", events.open);
   socket.on("unexpected-response", (_request, response) => {
+    const delay = observeResponse(response);
     response.destroy();
-    events.end(response.statusCode);
+    events.end(response.statusCode, delay);
   });
   socket.on("error", () => events.end());
   socket.on("close", () => events.end());

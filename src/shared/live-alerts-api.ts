@@ -22,6 +22,7 @@ export interface LiveAlert {
   slot: string;
   createdAt: string;
   unread: boolean;
+  statChanges: string[];
   offer: TradeListingOffer;
 }
 

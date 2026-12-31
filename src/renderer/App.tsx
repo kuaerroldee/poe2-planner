@@ -548,7 +548,8 @@ export function App({ api, setupApi, liveAlertsApi, now = () => new Date() }: Ap
   const runOverlayAction = async (
     action: (profileId: string) => Promise<WorkspaceState>,
     errorFallback: string,
-    onSuccess?: (nextState: WorkspaceState) => void
+    onSuccess?: (nextState: WorkspaceState) => void,
+    reportErrorInDrawer = false
   ) => {
     if (!state) return;
     const seq = selectSeqRef.current;
@@ -562,6 +563,7 @@ export function App({ api, setupApi, liveAlertsApi, now = () => new Date() }: Ap
         onSuccess?.(nextState);
       }
     } catch (err: unknown) {
+      if (reportErrorInDrawer) throw err;
       if (seq === selectSeqRef.current) {
         setActionError(err instanceof Error ? err.message : errorFallback);
       }
@@ -1015,7 +1017,7 @@ export function App({ api, setupApi, liveAlertsApi, now = () => new Date() }: Ap
             closeLiveAlerts();
             void openSetup();
           }}
-          onBought={(id) => runOverlayAction(() => liveAlertsApi.markLiveAlertBought(id), "Failed to record purchase.")}
+          onBought={(id) => runOverlayAction(() => liveAlertsApi.markLiveAlertBought(id), "Failed to record purchase.", undefined, true)}
         />
       ) : null}
 
