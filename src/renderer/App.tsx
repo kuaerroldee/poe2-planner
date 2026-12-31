@@ -9,6 +9,8 @@ import type {
   SaveTargetBuildInput,
   WorkspaceState
 } from "../shared/planner-api";
+import type { SetupApi, SetupState } from "../shared/setup-api";
+import { SetupWizard } from "./SetupWizard";
 import { formatSnapshotAge } from "./format";
 import { BrandMark, Icon } from "./icons";
 import { MilestoneBundleModal } from "./MilestoneBundleModal";
@@ -23,6 +25,7 @@ import { UpgradePlanView } from "./views/UpgradePlanView";
 
 export interface AppProps {
   api: PlannerApi;
+  setupApi?: SetupApi;
   now?: () => Date;
 }
 
@@ -30,10 +33,13 @@ type ActiveView = "plan" | "trade" | "character" | "guide";
 
 const AGE_REFRESH_INTERVAL_MS = 30_000;
 
-export function App({ api, now = () => new Date() }: AppProps) {
+export function App({ api, setupApi, now = () => new Date() }: AppProps) {
   const [state, setState] = useState<WorkspaceState | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
+  const [setupState, setSetupState] = useState<SetupState | null>(null);
+  const [setupOpen, setSetupOpen] = useState(false);
+  const setupSeenRef = useRef(false);
   const [tick, setTick] = useState(0);
   const [view, setView] = useState<ActiveView>("plan");
   const [tradeKey, setTradeKey] = useState<string>("");
@@ -140,6 +146,34 @@ export function App({ api, now = () => new Date() }: AppProps) {
     },
     [api]
   );
+
+  const catalogFetchedAt = state?.catalogStatus?.fetchedAt;
+  useEffect(() => {
+    if (!setupApi) return;
+    let active = true;
+    void setupApi.getSetupState().then((settings) => {
+      if (!active) return;
+      setSetupState(settings);
+      if (!setupSeenRef.current && !settings.complete) setSetupOpen(true);
+      setupSeenRef.current = true;
+    }).catch(() => {
+      // The Setup button can retry if the first request fails.
+    });
+    return () => { active = false; };
+  }, [catalogFetchedAt, setupApi]);
+
+  const closeSetup = useCallback(() => setSetupOpen(false), []);
+
+  async function openSetup() {
+    if (!setupApi) return;
+    try {
+      setSetupState(await setupApi.getSetupState());
+      setupSeenRef.current = true;
+      setSetupOpen(true);
+    } catch {
+      setActionError("Could not open Setup. Try again.");
+    }
+  }
 
   const [syncOpen, setSyncOpen] = useState(false);
   const [syncTab, setSyncTab] = useState<SyncModalTab>("snapshot");
@@ -655,6 +689,8 @@ export function App({ api, now = () => new Date() }: AppProps) {
             >
               <Icon name="sync" />
             </button>
+            {setupApi ? <button type="button" className="quiet" disabled={loading || !state}
+              onClick={() => void openSetup()}>Setup</button> : null}
             <span className="header-profile">
               <select
                 className="profile-select"
@@ -916,6 +952,29 @@ export function App({ api, now = () => new Date() }: AppProps) {
         onCompleteStep={(key) => void handleCompleteStep(key)}
         onApplyBundle={(bundleId) => void handleApplyBundle(bundleId)}
       />
+
+      {setupApi && setupOpen && setupState && activeProfile ? (
+        <SetupWizard
+          api={setupApi}
+          initial={setupState}
+          profileId={activeProfile.id}
+          initialLeague={activeProfile.league}
+          onClose={closeSetup}
+          onSaved={(nextState) => {
+            applyProfileSwitch(nextState);
+            closeSetup();
+            if (nextState.profiles.find((profile) => profile.id === activeProfile.id)?.league !== activeProfile.league) {
+              const seq = selectSeqRef.current;
+              const filterSeq = filterSeqRef.current;
+              void api.refreshMarketData(activeProfile.id, false).then((refreshed) => {
+                if (seq === selectSeqRef.current) applyNonFilterState(refreshed, filterSeq);
+              }).catch(() => {
+                // The selected league stays available offline.
+              });
+            }
+          }}
+        />
+      ) : null}
 
       <SyncModal
         open={syncOpen}

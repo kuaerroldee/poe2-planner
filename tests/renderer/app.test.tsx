@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import type { SetupApi } from "../../src/shared/setup-api";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -1147,5 +1148,56 @@ describe("App (Redesigned Upgrade plan + Trade editor)", () => {
         within(screen.getByRole("main")).queryByText(/unverified local change/i)
       ).not.toBeInTheDocument();
     });
+  });
+});
+
+describe("Setup Wizard", () => {
+  it("opens on first run, masks optional drafts, and lets players skip and reopen Setup", async () => {
+    const user = userEvent.setup();
+    const { ws } = createTestWorkspace(() => new Date());
+    const setup: SetupApi = {
+      getSetupState: vi.fn<SetupApi["getSetupState"]>(async () => ({
+        complete: false,
+        secureStorage: true,
+        leagues: ["Standard"],
+        pob2Directory: "",
+        luaJitPath: "",
+        credentials: { poeSession: "missing", discordWebhook: "missing" }
+      })),
+      saveSetup: vi.fn(() => ws.getWorkspaceState()),
+      verifyPob2Installation: vi.fn(),
+      testTradeConnection: vi.fn<SetupApi["testTradeConnection"]>(async () => ({ status: "ok", message: "Trade2 accepted your session." })),
+      sendDiscordTest: vi.fn()
+    };
+    render(<App api={ws} setupApi={setup} />);
+
+    const wizard = await screen.findByRole("dialog", { name: "Setup Wizard" });
+    const step = within(wizard);
+    const league = step.getByLabelText("Active PoE 2 Trade league");
+    await user.clear(league);
+    await user.type(league, "Standard");
+    await user.click(step.getByRole("button", { name: "Next" }));
+    const cookie = step.getByLabelText("POESESSID");
+    expect(cookie).toHaveAttribute("type", "password");
+    await user.type(cookie, "fixture-session");
+    await user.click(step.getByRole("button", { name: "Show POESESSID" }));
+    expect(cookie).toHaveAttribute("type", "text");
+    await user.click(step.getByRole("button", { name: "Hide POESESSID" }));
+    expect(cookie).toHaveAttribute("type", "password");
+    await user.click(step.getByRole("button", { name: "Test Connection" }));
+    expect(await step.findByText("Trade2 accepted your session.")).toBeVisible();
+    expect(setup.testTradeConnection).toHaveBeenCalledWith("fixture-session");
+    await user.click(step.getByRole("button", { name: "Skip for now" }));
+    expect(step.getByLabelText("Discord webhook URL")).toHaveAttribute("type", "password");
+    await user.click(step.getByRole("button", { name: "Back" }));
+    expect(cookie).toHaveValue("");
+    await user.click(step.getByRole("button", { name: "Next" }));
+    await user.click(step.getByRole("button", { name: "Done" }));
+    expect(setup.saveSetup).toHaveBeenCalledWith({
+      profileId: (await ws.getWorkspaceState()).activeProfileId,
+      league: "Standard", pob2Directory: "", luaJitPath: ""
+    });
+    await user.click(screen.getByRole("button", { name: "Setup" }));
+    expect(await screen.findByRole("dialog", { name: "Setup Wizard" })).toBeVisible();
   });
 });

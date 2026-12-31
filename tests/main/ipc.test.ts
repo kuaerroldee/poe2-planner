@@ -1,5 +1,6 @@
+import { SETUP_CHANNELS, type SetupApi } from "../../src/shared/setup-api";
 import { describe, expect, it, vi } from "vitest";
-import { registerPlannerIpcHandlers } from "../../src/main/ipc";
+import { registerPlannerIpcHandlers, registerSetupIpcHandlers } from "../../src/main/ipc";
 import { MAX_POB2_INPUT_BYTES } from "../../src/shared/constants";
 import { IPC_CHANNELS } from "../../src/shared/ipc-channels";
 import type { PlannerApi, WorkspaceState } from "../../src/shared/planner-api";
@@ -332,5 +333,33 @@ describe("registerPlannerIpcHandlers", () => {
         watchEnabled: false
       })
     ).toThrow(TypeError);
+  });
+});
+
+describe("registerSetupIpcHandlers", () => {
+  it("validates secret updates and rejects requests from outside the app document", async () => {
+    const handlers = new Map<string, (event: unknown, ...args: unknown[]) => unknown>();
+    const ipcMain = {
+      handle: (channel: string, listener: (event: unknown, ...args: unknown[]) => unknown) => {
+        handlers.set(channel, listener);
+      }
+    };
+    const api: SetupApi = {
+      getSetupState: vi.fn(),
+      saveSetup: vi.fn(),
+      verifyPob2Installation: vi.fn(),
+      testTradeConnection: vi.fn(),
+      sendDiscordTest: vi.fn()
+    };
+    const appDocument = {};
+    registerSetupIpcHandlers(ipcMain as never, api, (event) => event === appDocument);
+    expect([...handlers.keys()].sort()).toEqual(Object.values(SETUP_CHANNELS).sort());
+    const save = handlers.get(SETUP_CHANNELS.saveSetup)!;
+    const input = { profileId: "p1", league: "Standard", pob2Directory: "", luaJitPath: "", poeSession: null };
+    expect(() => save(null, input)).toThrow("Setup is available only from the planner window");
+    expect(() => save(appDocument, { ...input, discordWebhook: "x".repeat(513) })).toThrow("512");
+    await save(appDocument, input);
+    expect(api.saveSetup).toHaveBeenCalledWith(input);
+    expect(() => handlers.get(SETUP_CHANNELS.testTradeConnection)!(appDocument, {})).toThrow("must be a string");
   });
 });

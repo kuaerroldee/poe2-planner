@@ -41,6 +41,7 @@ import {
   SLOT_SEARCH_TTL_MS,
   TRADE_CATALOG_TTL_MS
 } from "../../shared/constants";
+import type { StoredSetup } from "../setup/service";
 import type {
   CreateProfileInput,
   ImportSnapshotResult,
@@ -66,6 +67,8 @@ export interface OpenPlannerWorkspaceOptions {
 }
 
 export interface PlannerWorkspace extends PlannerApi {
+  readSetup(): { settings: StoredSetup | null; leagues: string[] };
+  writeSetup(profileId: string, league: string, settings: StoredSetup): WorkspaceState;
   close(): void;
 }
 
@@ -608,7 +611,7 @@ export function openPlannerWorkspace(options: OpenPlannerWorkspaceOptions): Plan
 
     const economyRates = readEconomyRates(league);
     const storedFilters = readSlotFilters(profileId);
-    const rawSlotResults = readRawSlotResults(profileId);
+    const rawSlotResults = readRawSlotResults(profileId).filter((row) => row.league === league);
 
     const basePlan =
       effectiveSnapshot && parsedTarget
@@ -749,6 +752,30 @@ export function openPlannerWorkspace(options: OpenPlannerWorkspaceOptions): Plan
   };
 
   return {
+    readSetup() {
+      const stored = getAppState("setup_settings");
+      return {
+        settings: stored === null ? null : JSON.parse(stored) as StoredSetup,
+        leagues: readCatalog()?.leagues ?? []
+      };
+    },
+
+    writeSetup(profileId, league, settings) {
+      assertProfileExists(profileId);
+      if (!league) throw new Error("League name is required.");
+      runInTransaction(db, () => {
+        const profile = db.prepare("SELECT league FROM profiles WHERE id = ?")
+          .get(profileId) as { league: string };
+        if (profile.league !== league) {
+          db.prepare("UPDATE profiles SET league = ?, updated_at = ? WHERE id = ?")
+            .run(league, clock().toISOString(), profileId);
+          db.prepare("DELETE FROM slot_trade_results_cache WHERE profile_id = ?").run(profileId);
+        }
+        setAppState("setup_settings", JSON.stringify(settings));
+      });
+      return readWorkspaceState();
+    },
+
     async getWorkspaceState(): Promise<WorkspaceState> {
       return readWorkspaceState();
     },
@@ -1046,6 +1073,9 @@ export function openPlannerWorkspace(options: OpenPlannerWorkspaceOptions): Plan
         catalog
       );
       const raw = await tradeClient.searchSlot(league, payload, rates);
+      const current = db.prepare("SELECT league FROM profiles WHERE id = ?")
+        .get(profileId) as { league: string };
+      if (current.league !== league) return readWorkspaceState();
       const allWarnings = [...queryWarnings, ...raw.warnings];
 
       db.prepare(

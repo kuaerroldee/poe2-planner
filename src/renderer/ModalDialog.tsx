@@ -7,6 +7,7 @@ export interface ModalDialogProps {
   onClose: () => void;
   children: ReactNode;
   footer?: ReactNode;
+  lockClose?: boolean;
 }
 
 function isOutsideDialog(event: PointerEvent, dialog: HTMLDialogElement): boolean {
@@ -25,7 +26,8 @@ export function ModalDialog({
   title,
   onClose,
   children,
-  footer
+  footer,
+  lockClose = false
 }: ModalDialogProps) {
   const dialogRef = useRef<HTMLDialogElement>(null);
 
@@ -65,7 +67,7 @@ export function ModalDialog({
       pressedOutside = isOutsideDialog(event, dialog);
     };
     const handlePointerUp = (event: PointerEvent) => {
-      if (pressedOutside && isOutsideDialog(event, dialog)) {
+      if (!lockClose && pressedOutside && isOutsideDialog(event, dialog)) {
         dialog.close();
       }
       pressedOutside = false;
@@ -78,14 +80,15 @@ export function ModalDialog({
       dialog.removeEventListener("pointerdown", handlePointerDown);
       dialog.removeEventListener("pointerup", handlePointerUp);
     };
-  }, [onClose]);
+  }, [lockClose, onClose]);
 
   return (
     <dialog
       ref={dialogRef}
       className="planner-dialog"
       aria-labelledby={titleId}
-      {...({ closedby: "any" } as Record<string, string>)}
+      {...({ closedby: lockClose ? "none" : "any" } as Record<string, string>)}
+      onCancel={(event) => { if (lockClose) event.preventDefault(); }}
     >
       <div className="modal-head">
         <h2 id={titleId}>{title}</h2>
@@ -93,6 +96,7 @@ export function ModalDialog({
           type="button"
           className="btn btn-ghost btn-icon"
           aria-label={`Close ${title}`}
+          disabled={lockClose}
           onClick={() => dialogRef.current?.close()}
         >
           <svg

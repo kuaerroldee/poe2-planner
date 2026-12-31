@@ -671,3 +671,52 @@ footer button:hover { color: var(--gold) }
   dialog.drawer-dialog[open] { animation: none }
   button { transition: none }
 }
+
+.setup-steps {
+  display: flex;
+  gap: 8px;
+  margin: 0 0 16px;
+  padding: 0;
+  list-style: none;
+}
+.setup-steps li {
+  flex: 1;
+  padding: 6px 0;
+  color: var(--muted);
+  border-bottom: 2px solid var(--line);
+}
+.setup-steps [aria-current="step"] { color: var(--gold); border-color: var(--gold) }
+.setup-heading { margin-bottom: 12px }
+.setup-fields { min-width: 0; margin: 0; padding: 0; border: 0 }
+.setup-fields section > p,
+.setup-fields .setup-result { margin-bottom: 12px }
+.setup-fields .setup-result { margin-top: 10px }
+.setup-guide {
+  margin: 12px 0;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: var(--panel);
+}
+.setup-guide summary { cursor: pointer; color: var(--ink); font-weight: 500 }
+.setup-guide[open] summary { margin-bottom: 10px }
+.setup-guide ol { padding-inline-start: 22px }
+.setup-guide li + li { margin-top: 6px }
+.setup-illustration {
+  margin: 14px 0 0;
+  background: var(--base);
+  border: 1px solid var(--edge);
+  border-radius: 7px;
+  overflow: hidden;
+}
+.setup-illustration figcaption {
+  padding: 6px 10px;
+  border-bottom: 1px solid var(--line);
+  color: var(--gold);
+}
+.setup-diagram { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)) }
+.setup-diagram div { padding: 7px 10px; overflow-wrap: anywhere }
+.setup-diagram div + div { border-inline-start: 1px solid var(--line) }
+.setup-input-row { display: flex; gap: 8px }
+.setup-input-row .input { min-width: 0; flex: 1 }
+.setup-remove { display: flex; gap: 8px; margin-bottom: 12px; align-items: center }

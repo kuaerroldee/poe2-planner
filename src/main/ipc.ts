@@ -1,4 +1,5 @@
-import type { IpcMain } from "electron";
+import type { IpcMain, IpcMainInvokeEvent } from "electron";
+import { SETUP_CHANNELS, type Pob2Installation, type SetupApi } from "../shared/setup-api";
 import type { MilestoneBundlePrerequisites } from "../core/pob";
 import type {
   SlotFilterConfig,
@@ -380,5 +381,46 @@ export function registerPlannerIpcHandlers(
   );
   ipcMain.handle(IPC_CHANNELS.revertLocalChanges, (_event, profileId: unknown) =>
     workspace.revertLocalChanges(assertNonEmptyString(profileId, "Profile ID"))
+  );
+}
+
+function assertInstallation(input: Record<string, unknown>): Pob2Installation {
+  return {
+    pob2Directory: assertString(input.pob2Directory, "PoB2 directory", 4096).trim(),
+    luaJitPath: assertString(input.luaJitPath, "LuaJIT path", 4096).trim()
+  };
+}
+
+export function registerSetupIpcHandlers(
+  ipcMain: Pick<IpcMain, "handle">,
+  setup: SetupApi,
+  isPlannerDocument: (event: IpcMainInvokeEvent) => boolean
+): void {
+  function handle(channel: string, action: (input: unknown) => unknown): void {
+    ipcMain.handle(channel, (event, input: unknown) => {
+      if (!isPlannerDocument(event)) throw new Error("Setup is available only from the planner window.");
+      return action(input);
+    });
+  }
+
+  handle(SETUP_CHANNELS.getSetupState, () => setup.getSetupState());
+  handle(SETUP_CHANNELS.saveSetup, (value) => {
+    const input = assertObject(value, "Setup input");
+    return setup.saveSetup({
+      ...assertInstallation(input),
+      profileId: assertNonEmptyString(input.profileId, "Profile ID"),
+      league: assertNonEmptyString(input.league, "League name"),
+      poeSession: input.poeSession == null ? input.poeSession : assertString(input.poeSession, "POESESSID", 256),
+      discordWebhook: input.discordWebhook == null ? input.discordWebhook : assertString(input.discordWebhook, "Discord webhook", 512)
+    });
+  });
+  handle(SETUP_CHANNELS.verifyPob2Installation, (value) =>
+    setup.verifyPob2Installation(assertInstallation(assertObject(value, "PoB2 installation")))
+  );
+  handle(SETUP_CHANNELS.testTradeConnection, (value) =>
+    setup.testTradeConnection(value === undefined ? undefined : assertString(value, "POESESSID", 256))
+  );
+  handle(SETUP_CHANNELS.sendDiscordTest, (value) =>
+    setup.sendDiscordTest(value === undefined ? undefined : assertString(value, "Discord webhook", 512))
   );
 }
