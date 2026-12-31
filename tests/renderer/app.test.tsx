@@ -2,9 +2,10 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { act, cleanup, render, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import type { Trade2Client, TradeListingOffer } from "../../src/core/trade";
 import { openPlannerWorkspace, type PlannerWorkspace } from "../../src/main/workspace";
 import { App } from "../../src/renderer/App";
 import {
@@ -17,12 +18,198 @@ import {
 
 const cleanups: Array<() => void> = [];
 
-function createTestWorkspace(now: () => Date, existingDir?: string): {
+function createMockTradeClient(now: () => Date, offersOverride?: Record<string, TradeListingOffer[]>): {
+  client: Trade2Client;
+  searchSlot: ReturnType<typeof vi.fn>;
+  syncEconomyRates: ReturnType<typeof vi.fn>;
+} {
+  const defaultRingOffers: TradeListingOffer[] = [
+    {
+      id: "viper",
+      name: "Viper Band",
+      baseType: "Ruby Ring",
+      itemLevel: 81,
+      corrupted: false,
+      inPerson: false,
+      seller: "s1",
+      priceAmount: 28,
+      priceCurrency: "exalted",
+      normalizedPriceEx: 28,
+      openSockets: 0,
+      iconUrl: null,
+      mods: { fire: 24, str: 16, life: 62, chaos: 19 },
+      modLines: ["+24% to Fire Resistance", "+16 to Strength", "+62 to maximum Life"],
+      dpsDelta: 6100,
+      ehpDelta: 4320,
+      whisper: "@s1 Hi, I want to buy Viper Band for 28 exalted",
+      tradeUrl: "https://www.pathofexile.com/trade2/search/poe2/Dawn%20of%20the%20Hunt/ring-q"
+    },
+    {
+      id: "dusk",
+      name: "Dusk Loop",
+      baseType: "Prismatic Ring",
+      itemLevel: 83,
+      corrupted: false,
+      inPerson: false,
+      seller: "s2",
+      priceAmount: 38,
+      priceCurrency: "exalted",
+      normalizedPriceEx: 38,
+      openSockets: 0,
+      iconUrl: null,
+      mods: { fire: 21, str: 14, es: 54, cold: 10, lightning: 10 },
+      modLines: ["+21% to Fire Resistance", "+14 to Strength", "+54 to maximum Energy Shield"],
+      dpsDelta: 7400,
+      ehpDelta: 3980,
+      whisper: "@s2 Hi, I want to buy Dusk Loop for 38 exalted",
+      tradeUrl: "https://www.pathofexile.com/trade2/search/poe2/Dawn%20of%20the%20Hunt/ring-q"
+    },
+    {
+      id: "gloom",
+      name: "Gloom Twirl",
+      baseType: "Ruby Ring",
+      itemLevel: 80,
+      corrupted: false,
+      inPerson: true,
+      seller: "s3",
+      priceAmount: 20,
+      priceCurrency: "exalted",
+      normalizedPriceEx: 20,
+      openSockets: 0,
+      iconUrl: null,
+      mods: { fire: 22, str: 12, life: 71 },
+      modLines: ["+22% to Fire Resistance", "+12 to Strength", "+71 to maximum Life"],
+      dpsDelta: 4800,
+      ehpDelta: 4410,
+      whisper: "@s3 Hi, I want to buy Gloom Twirl for 20 exalted",
+      tradeUrl: "https://www.pathofexile.com/trade2/search/poe2/Dawn%20of%20the%20Hunt/ring-q"
+    }
+  ];
+
+  const defaultArmourOffers: TradeListingOffer[] = [
+    {
+      id: "mirage",
+      name: "Mirage Shroud",
+      baseType: "Sleek Jacket",
+      itemLevel: 81,
+      corrupted: false,
+      inPerson: false,
+      seller: "a1",
+      priceAmount: 245,
+      priceCurrency: "exalted",
+      normalizedPriceEx: 245,
+      openSockets: 2,
+      iconUrl: null,
+      mods: { spirit: 52, evasion: 1180, es: 340, fire: 24 },
+      modLines: ["+52 to Spirit", "+1180 to Evasion Rating", "+340 to maximum Energy Shield"],
+      dpsDelta: 2550,
+      ehpDelta: 6340,
+      whisper: "@a1 Mirage Shroud",
+      tradeUrl: "https://www.pathofexile.com/trade2/search/poe2/Dawn%20of%20the%20Hunt/armour-q"
+    },
+    {
+      id: "blight",
+      name: "Blight Coat",
+      baseType: "Sleek Jacket",
+      itemLevel: 83,
+      corrupted: false,
+      inPerson: true,
+      seller: "a2",
+      priceAmount: 185,
+      priceCurrency: "exalted",
+      normalizedPriceEx: 185,
+      openSockets: 2,
+      iconUrl: null,
+      mods: { spirit: 54, evasion: 1220, es: 365, cold: 28 },
+      modLines: ["+54 to Spirit", "+1220 to Evasion Rating", "+365 to maximum Energy Shield"],
+      dpsDelta: 2600,
+      ehpDelta: 6600,
+      whisper: "@a2 Blight Coat",
+      tradeUrl: "https://www.pathofexile.com/trade2/search/poe2/Dawn%20of%20the%20Hunt/armour-q"
+    },
+    {
+      id: "dread",
+      name: "Dread Veil",
+      baseType: "Sleek Jacket",
+      itemLevel: 84,
+      corrupted: false,
+      inPerson: false,
+      seller: "a3",
+      priceAmount: 285,
+      priceCurrency: "exalted",
+      normalizedPriceEx: 285,
+      openSockets: 1,
+      iconUrl: null,
+      mods: { spirit: 56, evasion: 1080, es: 390, fire: 18 },
+      modLines: ["+56 to Spirit", "+1080 to Evasion Rating", "+390 to maximum Energy Shield"],
+      dpsDelta: 2790,
+      ehpDelta: 6950,
+      whisper: "@a3 Dread Veil",
+      tradeUrl: "https://www.pathofexile.com/trade2/search/poe2/Dawn%20of%20the%20Hunt/armour-q"
+    }
+  ];
+
+  const syncEconomyRates = vi.fn(async (league: string) => ({
+    league,
+    fetchedAt: now().toISOString(),
+    exaltedPerDivine: 85,
+    ratesInExalted: { exalted: 1, ex: 1, divine: 85, div: 85, chaos: 3.5 },
+    itemPricesInExalted: {
+      "Greater Jeweller's Orb": 38,
+      "Diluted Liquid Ire": 11,
+      "Concentrated Liquid Suffering": 9,
+      "Liquid Paranoia": 8,
+      "Desert Rune": 2
+    }
+  }));
+
+  const searchSlot = vi.fn(async (_league: string, payload: { query: { filters?: { type_filters?: { filters?: { category?: { option?: string } } } } } }) => {
+    const category = payload.query.filters?.type_filters?.filters?.category?.option;
+    const offers =
+      category === "armour.chest"
+        ? (offersOverride?.["gear:Body Armour"] ?? defaultArmourOffers)
+        : (offersOverride?.["gear:Ring 1"] ?? defaultRingOffers);
+    return {
+      searchId: category === "armour.chest" ? "armour-q" : "ring-q",
+      tradeUrl: `https://www.pathofexile.com/trade2/search/poe2/Dawn%20of%20the%20Hunt/${category === "armour.chest" ? "armour-q" : "ring-q"}`,
+      fetchedAt: now().toISOString(),
+      warnings: [],
+      offers
+    };
+  });
+
+  const client = {
+    syncCatalog: vi.fn(async () => ({
+      fetchedAt: now().toISOString(),
+      leagues: ["Dawn of the Hunt", "Standard"],
+      stats: [
+        { id: "explicit.stat_fire", text: "+#% to Fire Resistance", type: "explicit" },
+        { id: "explicit.stat_str", text: "+# to Strength", type: "explicit" },
+        { id: "explicit.stat_spirit", text: "+# to Spirit", type: "explicit" }
+      ],
+      itemBases: ["Ruby Ring", "Prismatic Ring", "Sleek Jacket"]
+    })),
+    syncEconomyRates,
+    searchSlot
+  } as unknown as Trade2Client;
+
+  return { client, searchSlot, syncEconomyRates };
+}
+
+function createTestWorkspace(
+  now: () => Date,
+  existingDir?: string,
+  tradeClient?: Trade2Client
+): {
   ws: PlannerWorkspace;
   dir: string;
 } {
   const dir = existingDir ?? mkdtempSync(path.join(tmpdir(), "poe2planner-ui-test-"));
-  const ws = openPlannerWorkspace({ userDataDir: dir, clock: now });
+  const ws = openPlannerWorkspace({
+    userDataDir: dir,
+    clock: now,
+    tradeClient: tradeClient ?? createMockTradeClient(now).client
+  });
   if (!existingDir) {
     cleanups.push(() => {
       ws.close();
@@ -56,35 +243,36 @@ afterEach(() => {
   }
 });
 
-describe("App", () => {
-  it("renders the top header bar, 5-vital strip, and empty state when no Snapshot exists", async () => {
+describe("App (Redesigned Upgrade plan + Trade editor)", () => {
+  it("renders the redesigned top navigation, empty state, and live Divine-to-Exalted rate", async () => {
     const now = new Date("2026-12-30T01:18:00.000Z");
     const { ws } = createTestWorkspace(() => now);
 
     render(<App api={ws} now={() => now} />);
 
     expect(await screen.findByText("No Snapshot yet")).toBeInTheDocument();
-    expect(screen.getByText("POE2Planner")).toBeInTheDocument();
-    expect(screen.getByLabelText("Active character profile and league")).toHaveDisplayValue(
-      "Main Character · Dawn of the Hunt"
+    expect(screen.getByText("PoE 2 Planner")).toBeInTheDocument();
+    const nav = screen.getByRole("navigation", { name: "Planner views" });
+    expect(within(nav).getByRole("button", { name: "Upgrade plan" })).toHaveAttribute(
+      "aria-current",
+      "page"
     );
-    expect(screen.getByRole("button", { name: "New Profile" })).toBeInTheDocument();
-    expect(screen.getAllByRole("button", { name: "Sync PoB2" }).length).toBeGreaterThanOrEqual(1);
-
-    const vitals = screen.getByRole("region", { name: "Character vitals" });
-    expect(vitals).toHaveTextContent("DPS");
-    expect(vitals).toHaveTextContent("Effective HP");
-    expect(vitals).toHaveTextContent("Resistances");
-    expect(vitals).toHaveTextContent("Attributes");
-    expect(vitals).toHaveTextContent("Spirit");
+    expect(within(nav).getByRole("button", { name: "Trade" })).toBeInTheDocument();
+    expect(within(nav).getByRole("button", { name: "Character" })).toBeInTheDocument();
+    expect(within(nav).getByRole("button", { name: "Guide" })).toBeInTheDocument();
+    expect(await screen.findByText("1 Div = 85 ex")).toBeInTheDocument();
   });
 
-  it("hydrates vitals directly from a pre-existing persisted Snapshot and advances age on timer", async () => {
+  it("hydrates a persisted Snapshot, updates age on timer, and displays full requirements in Character view", async () => {
     const dir = mkdtempSync(path.join(tmpdir(), "poe2planner-ui-persist-"));
     cleanups.push(() => rmSync(dir, { recursive: true, force: true }));
 
     let currentTime = new Date("2026-12-30T01:00:00.000Z");
-    const initialWs = openPlannerWorkspace({ userDataDir: dir, clock: () => currentTime });
+    const initialWs = openPlannerWorkspace({
+      userDataDir: dir,
+      clock: () => currentTime,
+      tradeClient: createMockTradeClient(() => currentTime).client
+    });
     const profileId = (await initialWs.getWorkspaceState()).activeProfileId;
     await initialWs.importSnapshot(profileId, createSamplePob2Xml());
     initialWs.close();
@@ -94,67 +282,29 @@ describe("App", () => {
     const { ws } = createTestWorkspace(() => currentTime, dir);
     render(<App api={ws} now={() => currentTime} />);
 
-    const vitals = screen.getByRole("region", { name: "Character vitals" });
     await act(async () => {
       await Promise.resolve();
     });
-    expect(within(vitals).getByText("142.8k")).toBeInTheDocument();
-    expect(within(vitals).getByText("Snapshot just now")).toBeInTheDocument();
+    expect(screen.getByText(/Snapshot just now/)).toBeInTheDocument();
 
     currentTime = new Date("2026-12-30T01:02:00.000Z");
     await act(async () => {
       vi.advanceTimersByTime(60_000);
     });
-    expect(within(vitals).getByText("Snapshot 2m ago")).toBeInTheDocument();
-  });
+    expect(screen.getByText(/Snapshot 2m ago/)).toBeInTheDocument();
 
-  it("imports a valid PoB2 share code and updates the 5-vital strip, deficits, Snapshot age, and overview", async () => {
-    const user = userEvent.setup();
-    const currentTime = new Date("2026-12-30T01:00:00.000Z");
-    const { ws } = createTestWorkspace(() => currentTime);
-
-    render(<App api={ws} now={() => currentTime} />);
-    await screen.findByText("No Snapshot yet");
-
-    await importSnapshotViaModal(user, encodePob2ShareCode(createSamplePob2Xml()));
-
-    const vitals = screen.getByRole("region", { name: "Character vitals" });
-    expect(await within(vitals).findByText("142.8k")).toBeInTheDocument();
-    expect(within(vitals).getByText("28.5k")).toBeInTheDocument();
-    expect(within(vitals).getByText("64% (-11%)").closest(".stat-pair")).toHaveClass("deficit");
-    expect(within(vitals).getAllByText("75%")).toHaveLength(2);
-    expect(within(vitals).getByText("25% (-25%)").closest(".stat-pair")).toHaveClass("caution");
-    expect(within(vitals).getByText("94/96").closest(".stat-pair")).toHaveClass("deficit");
-    expect(within(vitals).getByText("185")).toBeInTheDocument();
-    expect(within(vitals).getByText("142")).toBeInTheDocument();
-    expect(within(vitals).getByText("130")).toBeInTheDocument();
-    expect(within(vitals).getByText("30")).toBeInTheDocument();
-    expect(within(vitals).getByText("Snapshot just now")).toBeInTheDocument();
-
-    expect(screen.getByText(/Lv 88 Shadow · Infiltrator/)).toBeInTheDocument();
+    // Open Character view
+    await act(async () => {
+      screen.getByRole("button", { name: "Character" }).click();
+    });
+    expect(screen.getByRole("heading", { name: "Requirements" })).toBeInTheDocument();
+    expect(screen.getByText("142,800")).toBeInTheDocument();
+    expect(screen.getByText("64% / 75%")).toBeInTheDocument();
     expect(screen.getByText("Tempest Edge")).toBeInTheDocument();
     expect(screen.getByText(/Concentrated Effect \(disabled\)/)).toBeInTheDocument();
-    expect(screen.getByText("Viper Heart")).toBeInTheDocument();
-    expect(screen.getByText("Build notes")).toBeInTheDocument();
   });
 
-  it("imports raw PathOfBuilding2 XML through the Sync modal", async () => {
-    const user = userEvent.setup();
-    const now = new Date("2026-12-30T01:00:00.000Z");
-    const { ws } = createTestWorkspace(() => now);
-
-    render(<App api={ws} now={() => now} />);
-    await screen.findByText("No Snapshot yet");
-
-    await importSnapshotViaModal(user, createAltProfilePob2Xml());
-
-    const vitals = screen.getByRole("region", { name: "Character vitals" });
-    expect(await within(vitals).findByText("68.2k")).toBeInTheDocument();
-    expect(within(vitals).getByText("-5").closest(".stat-pair")).toHaveClass("deficit");
-    expect(screen.getByText(/Lv 76 Monk · Invoker/)).toBeInTheDocument();
-  });
-
-  it("creates a second profile, validates blank names, and switches vitals and Snapshot age independently", async () => {
+  it("imports valid share codes and raw XML, rejects invalid imports without losing state, and isolates profiles", async () => {
     const user = userEvent.setup();
     let currentTime = new Date("2026-12-30T01:00:00.000Z");
     const { ws } = createTestWorkspace(() => currentTime);
@@ -162,76 +312,51 @@ describe("App", () => {
     render(<App api={ws} now={() => currentTime} />);
     await screen.findByText("No Snapshot yet");
 
-    await importSnapshotViaModal(user, createSamplePob2Xml());
-    const vitals = screen.getByRole("region", { name: "Character vitals" });
-    expect(await within(vitals).findByText("142.8k")).toBeInTheDocument();
+    await importSnapshotViaModal(user, encodePob2ShareCode(createSamplePob2Xml()));
+    expect(await screen.findByText(/Snapshot just now/)).toBeInTheDocument();
 
-    currentTime = new Date("2026-12-30T01:18:00.000Z");
-    await user.click(screen.getByRole("button", { name: "New Profile" }));
-    const profileDialog = screen.getByRole("dialog", { name: "Create Profile" });
-    expect(within(profileDialog).getByLabelText("Profile name")).toHaveFocus();
-    await user.click(within(profileDialog).getByRole("button", { name: "Create Profile" }));
-    expect(await within(profileDialog).findByRole("alert")).toHaveTextContent(/name/i);
-
-    await user.type(within(profileDialog).getByLabelText("Profile name"), "KaelStorm");
-    const leagueInput = within(profileDialog).getByLabelText("League");
-    await user.clear(leagueInput);
-    await user.type(leagueInput, "Standard");
-    await user.click(within(profileDialog).getByRole("button", { name: "Create Profile" }));
-
-    expect(await within(vitals).findByText("No Snapshot yet")).toBeInTheDocument();
-    expect(screen.getByLabelText("Active character profile and league")).toHaveDisplayValue(
-      "KaelStorm · Standard"
-    );
-
-    await importSnapshotViaModal(user, createAltProfilePob2Xml());
-    expect(await within(vitals).findByText("68.2k")).toBeInTheDocument();
-    expect(within(vitals).getByText("Snapshot just now")).toBeInTheDocument();
-
-    const select = screen.getByLabelText("Active character profile and league");
-    await user.selectOptions(select, "Main Character · Dawn of the Hunt");
-
-    expect(await within(vitals).findByText("142.8k")).toBeInTheDocument();
-    expect(within(vitals).getByText("Snapshot 18m ago")).toBeInTheDocument();
-  });
-
-  it("shows an inline validation error for invalid imports without clearing existing vitals", async () => {
-    const user = userEvent.setup();
-    const now = new Date("2026-12-30T01:00:00.000Z");
-    const { ws } = createTestWorkspace(() => now);
-
-    render(<App api={ws} now={() => now} />);
-    await screen.findByText("No Snapshot yet");
-
-    await importSnapshotViaModal(user, createSamplePob2Xml());
-    const vitals = screen.getByRole("region", { name: "Character vitals" });
-    expect(await within(vitals).findByText("142.8k")).toBeInTheDocument();
-
+    // Invalid import leaves existing Snapshot intact
     const syncDialog = await importSnapshotViaModal(user, "!!!corrupted-share-code!!!");
     expect(await within(syncDialog).findByRole("alert")).toHaveTextContent(/share code/i);
     expect(syncDialog).toHaveAttribute("open");
-    expect(within(vitals).getByText("142.8k")).toBeInTheDocument();
+    await user.click(within(syncDialog).getByRole("button", { name: "Cancel" }));
 
-    const stored = await ws.getWorkspaceState();
-    expect(stored.snapshotHistory).toHaveLength(1);
-    expect(stored.activeSnapshot?.vitals.dps).toBe(142800);
+    // Create second profile
+    currentTime = new Date("2026-12-30T01:18:00.000Z");
+    await user.click(screen.getByRole("button", { name: "New Profile" }));
+    const profileDialog = screen.getByRole("dialog", { name: "Create Profile" });
+    await user.click(within(profileDialog).getByRole("button", { name: "Create Profile" }));
+    expect(await within(profileDialog).findByRole("alert")).toHaveTextContent(/name/i);
+    await user.type(within(profileDialog).getByLabelText("Profile name"), "KaelStorm");
+    await user.click(within(profileDialog).getByRole("button", { name: "Create Profile" }));
+
+    expect(await screen.findByText("No Snapshot yet")).toBeInTheDocument();
+    await importSnapshotViaModal(user, createAltProfilePob2Xml());
+    await user.click(screen.getByRole("button", { name: "Character" }));
+    expect(await screen.findByText(/68,200/)).toBeInTheDocument();
+
+    // Switch back to Main Character
+    await user.selectOptions(
+      screen.getByLabelText("Active character profile and league"),
+      "Main Character · Dawn of the Hunt"
+    );
+    expect(await screen.findByText(/142,800/)).toBeInTheDocument();
+    expect(screen.getAllByText(/Snapshot 18m ago/).length).toBeGreaterThanOrEqual(1);
   });
 
-  it("loads a hybrid Target Build, rejects invalid Target exports without losing saved state, and opens Guide notes from the queue header", async () => {
+  it("loads a hybrid Target Build, displays Guide notes & Milestone Bundle locking in Guide view, and unlocks when Spirit rises", async () => {
     const user = userEvent.setup();
     const now = new Date("2026-12-30T01:00:00.000Z");
     const { ws } = createTestWorkspace(() => now);
+    const profileId = (await ws.getWorkspaceState()).activeProfileId;
+
+    await ws.importSnapshot(
+      profileId,
+      createDiffSnapshotPob2Xml({ spirit: 130, fireResist: 75, chaosResist: 50, str: 120, reqStr: 114 })
+    );
 
     render(<App api={ws} now={() => now} />);
-    await screen.findByText("No Snapshot yet");
-
-    await importSnapshotViaModal(user, createDiffSnapshotPob2Xml());
-    expect(await screen.findByText("Load Target Build")).toBeInTheDocument();
-
-    // Open Sync modal and switch to Target Build & Notes tab
-    await user.click(screen.getAllByRole("button", { name: "Sync PoB2" })[0]!);
-    const syncDialog = screen.getByRole("dialog", { name: "Sync PoB2 Snapshot" });
-    await user.click(within(syncDialog).getByRole("tab", { name: "Target Build & Notes" }));
+    await user.click(await screen.findByRole("button", { name: "Load Target Build" }));
 
     const targetDialog = screen.getByRole("dialog", { name: "Target Build & Notes" });
     const targetInput = within(targetDialog).getByLabelText("Target Build PoB2 share code or XML");
@@ -247,169 +372,196 @@ describe("App", () => {
     );
     await user.click(within(targetDialog).getByRole("button", { name: "Save Target Build" }));
 
-    // Upgrade Queue renders with Target metadata, clickable Guide URL, and Guide notes trigger
-    expect(await screen.findByRole("heading", { name: "Upgrade Queue" })).toBeInTheDocument();
-    expect(within(screen.getByRole("main")).getByText("Target: Peuget2 Immortal Whirling Blades")).toBeInTheDocument();
+    // Upgrade plan leads with the next safe upgrade and Up next queue
+    expect(await screen.findByRole("heading", { name: "Next upgrade" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Up next" })).toBeInTheDocument();
+
+    // Open Guide view to manage Target Build notes and Milestone Bundles
+    await user.click(screen.getByRole("button", { name: "Guide" }));
+    expect(await screen.findByText("Peuget2 Immortal Whirling Blades")).toBeInTheDocument();
     expect(
-      within(screen.getByRole("main")).getByRole("link", { name: "https://poe.ninja/poe2/pob/31d08" })
+      screen.getByRole("link", { name: "https://poe.ninja/poe2/pob/31d08" })
     ).toHaveAttribute("href", "https://poe.ninja/poe2/pob/31d08");
-
-    await user.click(screen.getByRole("button", { name: "Guide notes" }));
-    const notesDialog = screen.getByRole("dialog", { name: "Guide Notes" });
-    expect(notesDialog).toHaveTextContent(
-      "Equip Spirit chest + amulet + recoup jewel together at 160 Spirit."
-    );
-    expect(within(notesDialog).getByRole("link", { name: "https://poe.ninja/poe2/pob/31d08" })).toHaveAttribute(
-      "href",
-      "https://poe.ninja/poe2/pob/31d08"
-    );
-    await user.click(within(notesDialog).getByRole("button", { name: "Close" }));
-
-    // Invalid Target Build keeps saved Target intact
-    await user.click(screen.getAllByRole("button", { name: "Sync PoB2" })[0]!);
-    const reopenDialog = screen.getByRole("dialog", { name: "Sync PoB2 Snapshot" });
-    await user.click(within(reopenDialog).getByRole("tab", { name: "Target Build & Notes" }));
-    const badInput = within(reopenDialog).getByLabelText("Target Build PoB2 share code or XML");
-    await user.clear(badInput);
-    await user.click(badInput);
-    await user.paste("!!!bad-target!!!");
-    await user.click(within(reopenDialog).getByRole("button", { name: "Save Target Build" }));
-    expect(await within(reopenDialog).findByRole("alert")).toHaveTextContent(/share code/i);
-
-    const state = await ws.getWorkspaceState();
-    expect(state.activeTargetBuild?.title).toBe("Peuget2 Immortal Whirling Blades");
-  });
-
-  it("shows a saved Target Build before any Snapshot is imported", async () => {
-    const now = new Date("2026-12-30T01:00:00.000Z");
-    const { ws } = createTestWorkspace(() => now);
-    const profileId = (await ws.getWorkspaceState()).activeProfileId;
-
-    await ws.saveTargetBuild(profileId, {
-      rawInput: createTargetBuildPob2Xml(),
-      guideUrl: "https://poe.ninja/poe2/pob/31d08",
-      guideNotes: "Pre-import notes"
-    });
-
-    render(<App api={ws} now={() => now} />);
-    expect(await screen.findByText(/Target saved: Peuget2 Immortal Whirling Blades/)).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Guide notes" })).toBeInTheDocument();
-  });
-
-  it("creates a Milestone Bundle that gates locked pieces below general upgrades and unlocks when a higher-Spirit Snapshot is imported", async () => {
-    const user = userEvent.setup();
-    const now = new Date("2026-12-30T01:00:00.000Z");
-    const { ws } = createTestWorkspace(() => now);
-    const profileId = (await ws.getWorkspaceState()).activeProfileId;
-
-    await ws.importSnapshot(profileId, createDiffSnapshotPob2Xml({ spirit: 130, fireResist: 75, chaosResist: 50, str: 120, reqStr: 114 }));
-    await ws.saveTargetBuild(profileId, {
-      rawInput: createTargetBuildPob2Xml(),
-      guideUrl: "https://poe.ninja/poe2/pob/31d08",
-      guideNotes: "Immortal swap notes"
-    });
-
-    render(<App api={ws} now={() => now} />);
-    await screen.findByRole("heading", { name: "Upgrade Queue" });
+    expect(
+      within(screen.getByRole("main")).getByText(
+        /Equip Spirit chest \+ amulet \+ recoup jewel together at 160 Spirit\./
+      )
+    ).toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: "+ Milestone Bundle" }));
     const bundleDialog = screen.getByRole("dialog", { name: "Create Milestone Bundle" });
     await user.type(within(bundleDialog).getByLabelText("Bundle name"), "Immortal Defensive Swap");
     await user.type(within(bundleDialog).getByLabelText("Min Spirit"), "160");
     await user.click(within(bundleDialog).getByLabelText(/Body Armour — Immortal Shroud/i));
-    await user.click(within(bundleDialog).getByLabelText(/Amulet — Solar Pendant/i));
     await user.click(within(bundleDialog).getByLabelText(/Jewel \(Node 26725\)/i));
     await user.click(within(bundleDialog).getByRole("button", { name: "Save Bundle" }));
 
-    const bundleSection = await screen.findByRole("region", { name: "Milestone Bundles" });
-    expect(within(bundleSection).getByText("Immortal Defensive Swap")).toBeInTheDocument();
-    expect(within(bundleSection).getByText(/Locked · 0\/3 matched/)).toBeInTheDocument();
-    expect(within(bundleSection).getByText(/Requires: Spirit 130\/160/)).toBeInTheDocument();
+    expect(await screen.findByText(/Locked · 0\/2 matched/)).toBeInTheDocument();
 
-    const getQueueTitles = () =>
-      screen.getAllByTestId("queue-item-title").map((el) => el.textContent ?? "");
-
-    const lockedOrder = getQueueTitles();
-    const weaponIdxLocked = lockedOrder.findIndex((t) => t.includes("Weapon 1 — Nightfall Fang"));
-    const jewelIdxLocked = lockedOrder.findIndex((t) => t.includes("Jewel (Node 26725)"));
-    expect(jewelIdxLocked).toBeGreaterThan(weaponIdxLocked);
-
-    // Import Snapshot with 160 Spirit to unlock bundle
+    // Import higher-Spirit Snapshot to unlock bundle
     await importSnapshotViaModal(
       user,
-      createDiffSnapshotPob2Xml({ spirit: 160, spiritUnreserved: 15, fireResist: 75, chaosResist: 50, str: 120, reqStr: 114 })
+      createDiffSnapshotPob2Xml({
+        spirit: 160,
+        spiritUnreserved: 15,
+        fireResist: 75,
+        chaosResist: 50,
+        str: 120,
+        reqStr: 114
+      })
     );
-
-    expect(await within(bundleSection).findByText(/Ready · 0\/3 matched/)).toBeInTheDocument();
-    const readyOrder = getQueueTitles();
-    const weaponIdxReady = readyOrder.findIndex((t) => t.includes("Weapon 1 — Nightfall Fang"));
-    const jewelIdxReady = readyOrder.findIndex((t) => t.includes("Jewel (Node 26725)"));
-    expect(jewelIdxReady).toBeLessThan(weaponIdxReady);
+    expect(await screen.findByText(/Ready · 0\/2 matched/)).toBeInTheDocument();
   });
 
-  it("filters Upgrade Queue by category tabs with live counts and keyboard arrows, and expands rows on click", async () => {
+  it("opens ListingDrawer on View listings, copies whisper, shows non-gear View steps with poe.ninja materials, and jumps to Trade editor", async () => {
     const user = userEvent.setup();
     const now = new Date("2026-12-30T01:00:00.000Z");
-    const { ws } = createTestWorkspace(() => now);
+    const mock = createMockTradeClient(() => now);
+    const { ws } = createTestWorkspace(() => now, undefined, mock.client);
     const profileId = (await ws.getWorkspaceState()).activeProfileId;
 
-    await ws.importSnapshot(profileId, createDiffSnapshotPob2Xml());
+    await ws.importSnapshot(
+      profileId,
+      createDiffSnapshotPob2Xml({ fireResist: 64, chaosResist: 50, str: 112, reqStr: 114 })
+    );
+    await ws.saveTargetBuild(profileId, {
+      rawInput: createTargetBuildPob2Xml(),
+      guideUrl: "https://poe.ninja/poe2/pob/31d08",
+      guideNotes: ""
+    });
+    await ws.refreshMarketData(profileId, true);
+
+    render(<App api={ws} now={() => now} />);
+    await screen.findByRole("heading", { name: "Next upgrade" });
+
+    // Open Ring 1 listings from Up next (Amulet and Ring 1 both tie as cap-fix; Amulet sorts first alphabetically).
+    await user.click(screen.getByRole("button", { name: /Ring 1 —/i }));
+    const drawer = await screen.findByRole("dialog");
+    expect(await within(drawer).findByText("Viper Band")).toBeInTheDocument();
+    expect(within(drawer).getByText("Dusk Loop")).toBeInTheDocument();
+    expect(within(drawer).getAllByRole("link", { name: /Open on Trade2/i })[0]!).toHaveAttribute(
+      "href",
+      "https://www.pathofexile.com/trade2/search/poe2/Dawn%20of%20the%20Hunt/ring-q"
+    );
+
+    await user.click(within(drawer).getAllByRole("button", { name: "Copy Whisper" })[0]!);
+    expect(await within(drawer).findByRole("button", { name: "Copied" })).toBeInTheDocument();
+
+    // Jump straight from drawer to Trade editor for the same slot
+    await user.click(within(drawer).getByRole("button", { name: /Edit search filters/i }));
+    expect(await screen.findByRole("heading", { name: "Trade search" })).toBeInTheDocument();
+
+    // Switch back to Upgrade plan and open View steps for Subterfuge Mask anoint
+    await user.click(screen.getByRole("button", { name: "Upgrade plan" }));
+    await user.selectOptions(screen.getByLabelText("Filter remaining upgrades"), "anoint");
+    await user.click(screen.getByRole("button", { name: /Amulet Anoint — Subterfuge Mask/i }));
+    const stepsDrawer = await screen.findByRole("dialog");
+    expect(within(stepsDrawer).getByText("Diluted Liquid Ire")).toBeInTheDocument();
+    expect(within(stepsDrawer).getByText("11 ex")).toBeInTheDocument();
+    expect(within(stepsDrawer).getByText("28 ex")).toBeInTheDocument();
+  });
+
+  it("drives Trade editor Show first, Prioritize stats reorder, Set points per stat + Minimum points, Include In-Person, and watch-preserving Reset filters", async () => {
+    const user = userEvent.setup();
+    const now = new Date("2026-12-30T01:00:00.000Z");
+    const mock = createMockTradeClient(() => now);
+    const { ws } = createTestWorkspace(() => now, undefined, mock.client);
+    const profileId = (await ws.getWorkspaceState()).activeProfileId;
+
+    await ws.importSnapshot(
+      profileId,
+      createDiffSnapshotPob2Xml({ fireResist: 64, chaosResist: 50, str: 112, reqStr: 114 })
+    );
     await ws.saveTargetBuild(profileId, {
       rawInput: createTargetBuildPob2Xml(),
       guideUrl: "",
       guideNotes: ""
     });
+    await ws.refreshMarketData(profileId, true);
+    await ws.searchSlotListings(profileId, "gear:Ring 1", true);
 
     render(<App api={ws} now={() => now} />);
-    await screen.findByRole("heading", { name: "Upgrade Queue" });
+    await user.click(await screen.findByRole("button", { name: "Trade" }));
+    expect(await screen.findByRole("heading", { name: "Trade search" })).toBeInTheDocument();
 
-    const tablist = screen.getByRole("tablist", { name: "Filter upgrades by category" });
-    const allTab = within(tablist).getByRole("tab", { name: /All/ });
-    const gearTab = within(tablist).getByRole("tab", { name: /Gear/ });
-    const gemsTab = within(tablist).getByRole("tab", { name: /Gems/ });
-    const anointTab = within(tablist).getByRole("tab", { name: /Anoint & Jewels/ });
-    const passivesTab = within(tablist).getByRole("tab", { name: /Passives/ });
+    const getOfferNames = () =>
+      screen.getAllByTestId("trade-offer-name").map((el) => el.textContent ?? "");
 
-    // Independent expected counts from createDiffSnapshotPob2Xml vs createTargetBuildPob2Xml:
-    // gear (4 equipment + 1 charm + 1 rune = 6), gems (1 links + 3 gem = 4),
-    // anoint & jewels (1 anoint + 1 jewel = 2), passives (1 tree = 1), total = 13.
-    expect(allTab).toHaveTextContent("13");
-    expect(gearTab).toHaveTextContent("6");
-    expect(gemsTab).toHaveTextContent("4");
-    expect(anointTab).toHaveTextContent("2");
-    expect(passivesTab).toHaveTextContent("1");
+    expect(getOfferNames()).toEqual(["Viper Band", "Dusk Loop"]);
 
-    // Arrow key navigation moves selection across tabs
-    allTab.focus();
-    await user.keyboard("{ArrowRight}");
-    expect(gearTab).toHaveAttribute("aria-selected", "true");
+    // Show first -> Most Energy Shield
+    const resultsSection = screen.getByRole("region", { name: /results$/i });
+    await user.selectOptions(screen.getByLabelText("Show first"), "es");
+    expect(getOfferNames()).toEqual(["Dusk Loop", "Viper Band"]);
+    expect(within(resultsSection).getByText(/\+54 Energy Shield.*10 ex more/i)).toBeInTheDocument();
 
-    await user.click(gemsTab);
-    expect(gemsTab).toHaveAttribute("aria-selected", "true");
-    const panel = screen.getByRole("tabpanel", { name: /Gems/ });
-    const gemTitles = within(panel)
-      .getAllByTestId("queue-item-title")
-      .map((el) => el.textContent ?? "");
-    expect(gemTitles).toHaveLength(4);
-    expect(gemTitles.some((t) => t.includes("Whirling Blades"))).toBe(true);
+    // Tick Prioritize stats -> disables Show first & Set points per stat, starts with [es, life]
+    await user.click(screen.getByLabelText("Prioritize stats"));
+    expect(screen.getByLabelText("Show first")).toBeDisabled();
+    expect(screen.getByLabelText("Set points per stat")).toBeDisabled();
+    expect(getOfferNames()).toEqual(["Dusk Loop", "Viper Band"]);
 
-    // Click row summary to expand detailed diff breakdown
-    const linkRowTitle = within(panel).getByText(/Whirling Blades — Upgrade to 5-link/);
-    const detailsEl = linkRowTitle.closest("details")!;
-    expect(detailsEl).not.toHaveAttribute("open");
-    await user.click(linkRowTitle);
-    expect(detailsEl).toHaveAttribute("open");
-    expect(
-      within(detailsEl).getByText(/Add sockets on Whirling Blades using Greater Jeweller's Orb/)
-    ).toBeInTheDocument();
+    // Move Life up above Energy Shield -> Viper Band leads
+    await user.click(screen.getByRole("button", { name: "Move Life up" }));
+    expect(getOfferNames()).toEqual(["Viper Band", "Dusk Loop"]);
+
+    // Untick Prioritize stats -> restores Show first (Most ES -> Dusk Loop)
+    await user.click(screen.getByLabelText("Prioritize stats"));
+    expect(screen.getByLabelText("Show first")).not.toBeDisabled();
+    expect(getOfferNames()).toEqual(["Dusk Loop", "Viper Band"]);
+
+    // Tick Set points per stat -> Viper Band (90) > Dusk Loop (72)
+    await user.click(screen.getByLabelText("Set points per stat"));
+    expect(getOfferNames()).toEqual(["Viper Band", "Dusk Loop"]);
+
+    // Raise Energy Shield weight from 0.5 to 1 -> Dusk Loop leads (99 vs 90)
+    const esSlider = screen.getByLabelText("Points per Energy Shield");
+    fireEvent.change(esSlider, { target: { value: "1" } });
+    expect(await screen.findByText(/Energy Shield/i, { selector: "label" })).toBeInTheDocument();
+    await vi.waitFor(() => {
+      expect(getOfferNames()).toEqual(["Dusk Loop", "Viper Band"]);
+    });
+
+    // Minimum points 98 -> only Dusk Loop qualifies
+    const minPoints = screen.getByLabelText("Minimum points");
+    await user.clear(minPoints);
+    await user.type(minPoints, "98");
+    await vi.waitFor(() => {
+      expect(getOfferNames()).toEqual(["Dusk Loop"]);
+    });
+
+    // Unticking Set points per stat restores both offers
+    await user.click(screen.getByLabelText("Set points per stat"));
+    await vi.waitFor(() => {
+      expect(getOfferNames()).toEqual(["Dusk Loop", "Viper Band"]);
+    });
+
+    // Enable Watch, then Reset filters -> Watch stays checked, sort resets to price
+    const watchBox = screen.getByLabelText(/Watch Ring 1/i);
+    await user.click(watchBox);
+    expect(watchBox).toBeChecked();
+
+    await user.click(screen.getByRole("button", { name: "Reset filters" }));
+    expect(await screen.findByLabelText("Show first")).toHaveValue("price");
+    expect(screen.getByLabelText(/Watch Ring 1/i)).toBeChecked();
+
+    // Switch to Body Armour, search Trade2, include In-Person, then Prioritize stats [es, evasion, fire] -> 40 ex more than Mirage Shroud
+    await user.selectOptions(screen.getByLabelText("Slot"), "gear:Body Armour");
+    await user.click(screen.getByRole("button", { name: "Search Trade2" }));
+    expect(await screen.findByText("Mirage Shroud")).toBeInTheDocument();
+    await user.click(screen.getByLabelText("Include In-Person listings"));
+    await user.click(screen.getByLabelText("Prioritize stats"));
+    await user.selectOptions(screen.getByLabelText("Add priority"), "fire");
+    expect(getOfferNames()).toEqual(["Dread Veil", "Mirage Shroud", "Blight Coat"]);
+    const armourResults = screen.getByRole("region", { name: /Body Armour results$/i });
+    expect(within(armourResults).getByText(/Energy Shield breaks the tie.*40 ex more/i)).toBeInTheDocument();
   });
 
   it("ignores a stale in-flight profile switch that resolves after creating a new profile", async () => {
     const user = userEvent.setup();
     const now = new Date("2026-12-30T01:00:00.000Z");
     const { ws } = createTestWorkspace(() => now);
-    const initialState = await ws.getWorkspaceState();
-    const mainProfileId = initialState.activeProfileId;
+    const mainProfileId = (await ws.getWorkspaceState()).activeProfileId;
     const withAlt = await ws.createProfile({ name: "Stale Target", league: "Standard" });
     const staleProfileId = withAlt.activeProfileId;
     await ws.selectProfile(mainProfileId);
@@ -429,8 +581,6 @@ describe("App", () => {
 
     render(<App api={wrappedApi} now={() => now} />);
     const select = await screen.findByLabelText("Active character profile and league");
-    expect(select).toHaveDisplayValue("Main Character · Dawn of the Hunt");
-
     await user.selectOptions(select, "Stale Target · Standard");
 
     await user.click(screen.getByRole("button", { name: "New Profile" }));
@@ -448,5 +598,437 @@ describe("App", () => {
     expect(screen.getByLabelText("Active character profile and league")).toHaveDisplayValue(
       "Fresh Profile · Dawn of the Hunt"
     );
+  });
+
+  it("does not report Copied when clipboard writeText rejects or is unavailable", async () => {
+    const user = userEvent.setup();
+    const now = new Date("2026-12-30T01:00:00.000Z");
+    const mock = createMockTradeClient(() => now);
+    const { ws } = createTestWorkspace(() => now, undefined, mock.client);
+    const profileId = (await ws.getWorkspaceState()).activeProfileId;
+
+    await ws.importSnapshot(
+      profileId,
+      createDiffSnapshotPob2Xml({ fireResist: 64, chaosResist: 50, str: 112, reqStr: 114 })
+    );
+    await ws.saveTargetBuild(profileId, {
+      rawInput: createTargetBuildPob2Xml(),
+      guideUrl: "",
+      guideNotes: ""
+    });
+    await ws.refreshMarketData(profileId, true);
+
+    render(<App api={ws} now={() => now} />);
+    await screen.findByRole("heading", { name: "Next upgrade" });
+
+    const writeTextSpy = vi
+      .spyOn(navigator.clipboard, "writeText")
+      .mockRejectedValueOnce(new Error("Clipboard denied"));
+
+    await user.click(screen.getByRole("button", { name: /Ring 1 —/i }));
+    const drawer = await screen.findByRole("dialog");
+    expect(await within(drawer).findByText("Viper Band")).toBeInTheDocument();
+
+    await user.click(within(drawer).getAllByRole("button", { name: "Copy Whisper" })[0]!);
+    expect(writeTextSpy).toHaveBeenCalledTimes(1);
+    expect(within(drawer).queryByRole("button", { name: "Copied" })).not.toBeInTheDocument();
+    expect(within(drawer).getAllByRole("button", { name: "Copy Whisper" }).length).toBeGreaterThan(0);
+    writeTextSpy.mockRestore();
+  });
+
+  it("preserves rapid sequential filter edits and clamps out-of-range numeric inputs to IPC bounds", async () => {
+    const user = userEvent.setup();
+    const now = new Date("2026-12-30T01:00:00.000Z");
+    const mock = createMockTradeClient(() => now);
+    const { ws } = createTestWorkspace(() => now, undefined, mock.client);
+    const profileId = (await ws.getWorkspaceState()).activeProfileId;
+
+    await ws.importSnapshot(
+      profileId,
+      createDiffSnapshotPob2Xml({ fireResist: 64, chaosResist: 50, str: 112, reqStr: 114 })
+    );
+    await ws.saveTargetBuild(profileId, {
+      rawInput: createTargetBuildPob2Xml(),
+      guideUrl: "",
+      guideNotes: ""
+    });
+    await ws.refreshMarketData(profileId, true);
+    await ws.searchSlotListings(profileId, "gear:Ring 1", true);
+
+    const savedPayloads: Array<{ includeInPerson: boolean; showFirst: string; minItemLevel: number; maxPriceEx: number | null }> = [];
+    const wrappedApi = {
+      ...ws,
+      saveSlotFilter: async (pid: string, filter: Parameters<typeof ws.saveSlotFilter>[1]) => {
+        savedPayloads.push({
+          includeInPerson: filter.includeInPerson,
+          showFirst: filter.showFirst,
+          minItemLevel: filter.minItemLevel,
+          maxPriceEx: filter.maxPriceEx
+        });
+        return ws.saveSlotFilter(pid, filter);
+      }
+    };
+
+    render(<App api={wrappedApi} now={() => now} />);
+    await user.click(await screen.findByRole("button", { name: "Trade" }));
+    expect(await screen.findByRole("heading", { name: "Trade search" })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByLabelText("Include In-Person listings"));
+    fireEvent.change(screen.getByLabelText("Show first"), { target: { value: "es" } });
+
+    await vi.waitFor(() => {
+      expect(savedPayloads.length).toBe(2);
+    });
+    expect(savedPayloads[1]).toMatchObject({ includeInPerson: true, showFirst: "es" });
+    expect(screen.getByLabelText("Include In-Person listings")).toBeChecked();
+    expect(screen.getByLabelText("Show first")).toHaveValue("es");
+
+    fireEvent.change(screen.getByLabelText("Minimum item level"), { target: { value: "999" } });
+    fireEvent.change(screen.getByLabelText("Max price in ex"), { target: { value: "99999999" } });
+
+    await vi.waitFor(() => {
+      expect(savedPayloads.length).toBe(4);
+    });
+    expect(savedPayloads[3]).toMatchObject({ minItemLevel: 100, maxPriceEx: 1_000_000 });
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("ignores stale search errors and late finally clearing after switching slots", async () => {
+    const user = userEvent.setup();
+    const now = new Date("2026-12-30T01:00:00.000Z");
+    const mock = createMockTradeClient(() => now);
+    const { ws } = createTestWorkspace(() => now, undefined, mock.client);
+    const profileId = (await ws.getWorkspaceState()).activeProfileId;
+
+    await ws.importSnapshot(
+      profileId,
+      createDiffSnapshotPob2Xml({ fireResist: 64, chaosResist: 50, str: 112, reqStr: 114 })
+    );
+    await ws.saveTargetBuild(profileId, {
+      rawInput: createTargetBuildPob2Xml(),
+      guideUrl: "",
+      guideNotes: ""
+    });
+    await ws.refreshMarketData(profileId, true);
+
+    let rejectFirst!: (err: Error) => void;
+    let resolveSecond!: (state: Awaited<ReturnType<typeof ws.searchSlotListings>>) => void;
+    let callCount = 0;
+    const wrappedApi = {
+      ...ws,
+      searchSlotListings: (pid: string, key: string, force?: boolean) => {
+        callCount += 1;
+        if (callCount === 1) {
+          return new Promise<Awaited<ReturnType<typeof ws.searchSlotListings>>>((_res, rej) => {
+            rejectFirst = rej;
+          });
+        }
+        return new Promise<Awaited<ReturnType<typeof ws.searchSlotListings>>>((res) => {
+          resolveSecond = res;
+          void pid;
+          void key;
+          void force;
+        });
+      }
+    };
+
+    render(<App api={wrappedApi} now={() => now} />);
+    await user.click(await screen.findByRole("button", { name: "Trade" }));
+    await user.click(screen.getByRole("button", { name: "Search Trade2" }));
+    expect(await screen.findByRole("button", { name: "Searching…" })).toBeDisabled();
+
+    await user.selectOptions(screen.getByLabelText("Slot"), "gear:Body Armour");
+    await user.click(screen.getByRole("button", { name: "Search Trade2" }));
+    expect(screen.getByRole("button", { name: "Searching…" })).toBeDisabled();
+
+    await act(async () => {
+      rejectFirst(new Error("Old slot search failed"));
+      await Promise.resolve();
+    });
+    expect(screen.queryByText("Old slot search failed")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Searching…" })).toBeDisabled();
+
+    const bodyState = await ws.searchSlotListings(profileId, "gear:Body Armour", true);
+    await act(async () => {
+      resolveSecond(bodyState);
+      await Promise.resolve();
+    });
+    expect(screen.getByRole("button", { name: "Search Trade2" })).toBeEnabled();
+  });
+
+  it("exposes editor order-note without aria-hidden as status for narrow-screen parity", async () => {
+    const user = userEvent.setup();
+    const now = new Date("2026-12-30T01:00:00.000Z");
+    const mock = createMockTradeClient(() => now);
+    const { ws } = createTestWorkspace(() => now, undefined, mock.client);
+    const profileId = (await ws.getWorkspaceState()).activeProfileId;
+
+    await ws.importSnapshot(
+      profileId,
+      createDiffSnapshotPob2Xml({ fireResist: 64, chaosResist: 50, str: 112, reqStr: 114 })
+    );
+    await ws.saveTargetBuild(profileId, {
+      rawInput: createTargetBuildPob2Xml(),
+      guideUrl: "",
+      guideNotes: ""
+    });
+    await ws.refreshMarketData(profileId, true);
+    await ws.searchSlotListings(profileId, "gear:Ring 1", true);
+
+    render(<App api={ws} now={() => now} />);
+    await user.click(await screen.findByRole("button", { name: "Trade" }));
+    await user.selectOptions(screen.getByLabelText("Show first"), "es");
+
+    const editorSection = screen.getByRole("region", { name: /search filters$/i });
+    const editorNote = within(editorSection).getByRole("status");
+    expect(editorNote).toHaveTextContent(/\+54 Energy Shield.*10 ex more/i);
+    expect(editorNote).not.toHaveAttribute("aria-hidden");
+  });
+
+  it("computes drag-reorder drop index from actual row midpoints when rows have variable heights", async () => {
+    const user = userEvent.setup();
+    const now = new Date("2026-12-30T01:00:00.000Z");
+    const mock = createMockTradeClient(() => now);
+    const { ws } = createTestWorkspace(() => now, undefined, mock.client);
+    const profileId = (await ws.getWorkspaceState()).activeProfileId;
+
+    await ws.importSnapshot(
+      profileId,
+      createDiffSnapshotPob2Xml({ fireResist: 64, chaosResist: 50, str: 112, reqStr: 114 })
+    );
+    await ws.saveTargetBuild(profileId, {
+      rawInput: createTargetBuildPob2Xml(),
+      guideUrl: "",
+      guideNotes: ""
+    });
+    await ws.refreshMarketData(profileId, true);
+    await ws.searchSlotListings(profileId, "gear:Ring 1", true);
+
+    render(<App api={ws} now={() => now} />);
+    await user.click(await screen.findByRole("button", { name: "Trade" }));
+    await user.click(screen.getByLabelText("Prioritize stats"));
+    await user.selectOptions(screen.getByLabelText("Add priority"), "fire");
+
+    const list = screen.getByRole("list", { name: "Stat priorities" });
+    const rows = [...list.querySelectorAll<HTMLDivElement>(".priority-row")];
+    expect(rows).toHaveLength(3);
+
+    const rectMock = (top: number, height: number): DOMRect =>
+      ({
+        top,
+        bottom: top + height,
+        left: 0,
+        right: 200,
+        width: 200,
+        height,
+        x: 0,
+        y: top,
+        toJSON: () => ({})
+      }) as DOMRect;
+
+    vi.spyOn(list, "getBoundingClientRect").mockReturnValue(rectMock(0, 180));
+    vi.spyOn(rows[0]!, "getBoundingClientRect").mockReturnValue(rectMock(0, 40));
+    vi.spyOn(rows[1]!, "getBoundingClientRect").mockReturnValue(rectMock(40, 100));
+    vi.spyOn(rows[2]!, "getBoundingClientRect").mockReturnValue(rectMock(140, 40));
+
+    // With uniform rowHeight=40, clientY=85 would map to index 2; using row midpoints (20, 90, 160), 85 maps to index 1.
+    fireEvent.pointerDown(rows[0]!, { button: 0, isPrimary: true, pointerId: 1, clientX: 50, clientY: 20 });
+    fireEvent.pointerMove(document, { pointerId: 1, clientX: 50, clientY: 85 });
+    fireEvent.pointerUp(document, { pointerId: 1, clientX: 50, clientY: 85 });
+
+    await vi.waitFor(() => {
+      const updated = [...list.querySelectorAll<HTMLDivElement>(".priority-row span")].map(
+        (el) => el.textContent
+      );
+      expect(updated).toEqual(["Life", "Energy Shield", "Fire resistance"]);
+    });
+  });
+
+  it("keeps filtered trade offers and upgradePlan prices when an earlier non-filter response resolves late", async () => {
+    const user = userEvent.setup();
+    const now = new Date("2026-12-30T01:00:00.000Z");
+    const mock = createMockTradeClient(() => now);
+    const { ws } = createTestWorkspace(() => now, undefined, mock.client);
+    const profileId = (await ws.getWorkspaceState()).activeProfileId;
+
+    await ws.importSnapshot(
+      profileId,
+      createDiffSnapshotPob2Xml({ fireResist: 64, chaosResist: 50, str: 112, reqStr: 114 })
+    );
+    await ws.saveTargetBuild(profileId, {
+      rawInput: createTargetBuildPob2Xml(),
+      guideUrl: "",
+      guideNotes: ""
+    });
+    await ws.refreshMarketData(profileId, true);
+    await ws.searchSlotListings(profileId, "gear:Ring 1", true);
+
+    let resolveStaleSearch!: () => void;
+    const wrappedApi = {
+      ...ws,
+      searchSlotListings: async (pid: string, key: string, force?: boolean) => {
+        const snapshot = await ws.searchSlotListings(pid, key, force);
+        return new Promise<Awaited<ReturnType<typeof ws.searchSlotListings>>>((resolve) => {
+          resolveStaleSearch = () => resolve(snapshot);
+        });
+      }
+    };
+
+    render(<App api={wrappedApi} now={() => now} />);
+    await user.click(await screen.findByRole("button", { name: "Trade" }));
+    expect(screen.getAllByTestId("trade-offer-name").map((el) => el.textContent)).toEqual([
+      "Viper Band",
+      "Dusk Loop"
+    ]);
+
+    await user.click(screen.getByRole("button", { name: "Search Trade2" }));
+    await vi.waitFor(() => {
+      expect(typeof resolveStaleSearch).toBe("function");
+    });
+
+    fireEvent.change(screen.getByLabelText("Max price in ex"), { target: { value: "25" } });
+    await vi.waitFor(() => {
+      expect(screen.queryAllByTestId("trade-offer-name")).toEqual([]);
+    });
+
+    await act(async () => {
+      resolveStaleSearch();
+      await Promise.resolve();
+    });
+    await vi.waitFor(() => {
+      expect(screen.getByLabelText("Max price in ex")).toHaveValue(25);
+      expect(screen.queryAllByTestId("trade-offer-name")).toEqual([]);
+    });
+
+    await user.click(screen.getByRole("button", { name: "Upgrade plan" }));
+    const ringRow = await screen.findByRole("button", { name: /Ring 1 —/i });
+    expect(within(ringRow).queryByText("28 ex")).not.toBeInTheDocument();
+  });
+
+  it("retains the active profile confirmed filter for rollback when switching profiles fails", async () => {
+    const user = userEvent.setup();
+    const now = new Date("2026-12-30T01:00:00.000Z");
+    const mock = createMockTradeClient(() => now);
+    const { ws } = createTestWorkspace(() => now, undefined, mock.client);
+    const profileId = (await ws.getWorkspaceState()).activeProfileId;
+
+    await ws.importSnapshot(
+      profileId,
+      createDiffSnapshotPob2Xml({ fireResist: 64, chaosResist: 50, str: 112, reqStr: 114 })
+    );
+    await ws.saveTargetBuild(profileId, {
+      rawInput: createTargetBuildPob2Xml(),
+      guideUrl: "",
+      guideNotes: ""
+    });
+    await ws.refreshMarketData(profileId, true);
+    const initial = await ws.searchSlotListings(profileId, "gear:Ring 1", true);
+    await ws.saveSlotFilter(profileId, {
+      ...initial.slotFilters["gear:Ring 1"]!,
+      showFirst: "es"
+    });
+    await ws.createProfile({ name: "Alt Profile", league: "Standard" });
+    await ws.selectProfile(profileId);
+
+    const wrappedApi = {
+      ...ws,
+      selectProfile: async () => {
+        throw new Error("Switch failed");
+      },
+      saveSlotFilter: async () => {
+        throw new Error("Save failed");
+      }
+    };
+
+    render(<App api={wrappedApi} now={() => now} />);
+    await user.click(await screen.findByRole("button", { name: "Trade" }));
+    expect(screen.getByLabelText("Show first")).toHaveValue("es");
+
+    await user.selectOptions(
+      screen.getByLabelText("Active character profile and league"),
+      "Alt Profile · Standard"
+    );
+    expect(await screen.findByText("Switch failed")).toBeInTheDocument();
+
+    fireEvent.change(screen.getByLabelText("Show first"), { target: { value: "life" } });
+    expect(await screen.findByText("Save failed")).toBeInTheDocument();
+    await vi.waitFor(() => {
+      expect(screen.getByLabelText("Show first")).toHaveValue("es");
+    });
+  });
+
+  it("allows typing multi-digit minimums above a required floor without coercing mid-typing", async () => {
+    const user = userEvent.setup();
+    const now = new Date("2026-12-30T01:00:00.000Z");
+    const mock = createMockTradeClient(() => now);
+    const { ws } = createTestWorkspace(() => now, undefined, mock.client);
+    const profileId = (await ws.getWorkspaceState()).activeProfileId;
+
+    await ws.importSnapshot(
+      profileId,
+      createDiffSnapshotPob2Xml({ fireResist: 64, chaosResist: 50, str: 112, reqStr: 114 })
+    );
+    await ws.saveTargetBuild(profileId, {
+      rawInput: createTargetBuildPob2Xml(),
+      guideUrl: "",
+      guideNotes: ""
+    });
+    await ws.refreshMarketData(profileId, true);
+
+    render(<App api={ws} now={() => now} />);
+    await user.click(await screen.findByRole("button", { name: "Trade" }));
+    await user.selectOptions(screen.getByLabelText("Slot"), "gear:Ring 1");
+
+    const fireInput = screen.getByLabelText("Minimum Fire resistance %");
+    expect(fireInput).toHaveValue(11);
+
+    fireEvent.change(fireInput, { target: { value: "" } });
+    expect(fireInput).toHaveValue(null);
+
+    fireEvent.change(fireInput, { target: { value: "2" } });
+    expect(fireInput).toHaveValue(2);
+
+    fireEvent.change(fireInput, { target: { value: "24" } });
+    expect(fireInput).toHaveValue(24);
+    fireEvent.blur(fireInput);
+    expect(fireInput).toHaveValue(24);
+
+    fireEvent.change(fireInput, { target: { value: "" } });
+    fireEvent.blur(fireInput);
+    await vi.waitFor(() => {
+      expect(fireInput).toHaveValue(11);
+    });
+  });
+
+  it("resets the scoring worked example stat when switching to a slot without that stat", async () => {
+    const user = userEvent.setup();
+    const now = new Date("2026-12-30T01:00:00.000Z");
+    const mock = createMockTradeClient(() => now);
+    const { ws } = createTestWorkspace(() => now, undefined, mock.client);
+    const profileId = (await ws.getWorkspaceState()).activeProfileId;
+
+    await ws.importSnapshot(
+      profileId,
+      createDiffSnapshotPob2Xml({ fireResist: 64, chaosResist: 50, str: 112, reqStr: 114 })
+    );
+    await ws.saveTargetBuild(profileId, {
+      rawInput: createTargetBuildPob2Xml(),
+      guideUrl: "",
+      guideNotes: ""
+    });
+    await ws.refreshMarketData(profileId, true);
+
+    render(<App api={ws} now={() => now} />);
+    await user.click(await screen.findByRole("button", { name: "Trade" }));
+    await user.selectOptions(screen.getByLabelText("Slot"), "gear:Ring 1");
+    await user.click(screen.getByLabelText("Set points per stat"));
+
+    fireEvent.change(screen.getByLabelText("Points per Strength"), { target: { value: "2" } });
+    expect(screen.getByText(/10 Strength is worth 20 points/i)).toBeInTheDocument();
+
+    await user.selectOptions(screen.getByLabelText("Slot"), "gear:Body Armour");
+    await user.click(screen.getByLabelText("Set points per stat"));
+    expect(screen.queryByText(/10 Strength is worth/i)).not.toBeInTheDocument();
+    expect(screen.getByText(/10 Energy Shield is worth 5 points/i)).toBeInTheDocument();
   });
 });

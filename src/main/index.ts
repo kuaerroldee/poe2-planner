@@ -10,7 +10,7 @@ import {
 } from "./workspace";
 
 const PRODUCTION_CSP =
-  "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'self'";
+  "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: https://web.poecdn.com; font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'self'";
 
 let workspace: PlannerWorkspace | null = null;
 let mainWindow: BrowserWindow | null = null;
@@ -25,7 +25,7 @@ function createMainWindow(): BrowserWindow {
     height: 840,
     minWidth: 960,
     minHeight: 620,
-    backgroundColor: "#0d1015",
+    backgroundColor: "#101216",
     title: "POE2Planner",
     webPreferences: {
       preload: path.join(__dirname, "../preload/index.cjs"),

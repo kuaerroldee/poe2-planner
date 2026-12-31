@@ -67,6 +67,19 @@ export interface MilestoneBundleStatus {
   members: MilestoneBundleMemberStatus[];
 }
 
+export interface UpgradeMaterialCost {
+  name: string;
+  costEx: number | null;
+  quantity?: number;
+}
+
+export type UpgradePriceSource = "trade-live" | "poe-ninja" | "unavailable";
+
+export interface UpgradePlanPricingInput {
+  slotPricesEx?: Record<string, number | null>;
+  itemPricesInExalted?: Record<string, number>;
+}
+
 export interface UpgradeQueueItem {
   key: string;
   category: UpgradeCategory;
@@ -84,6 +97,10 @@ export interface UpgradeQueueItem {
   lockReason: string | null;
   addressesDeficits: string[];
   details: string[];
+  baseType?: string;
+  estimatedCostEx?: number | null;
+  priceSource?: UpgradePriceSource;
+  materials?: UpgradeMaterialCost[];
 }
 
 export interface UpgradeCategoryCounts {
@@ -108,4 +125,5 @@ export interface BuildUpgradePlanInput {
   snapshot: BuildStateData;
   targetBuild: BuildStateData;
   milestoneBundles?: MilestoneBundleDefinition[];
+  pricing?: UpgradePlanPricingInput;
 }

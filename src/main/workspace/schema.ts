@@ -61,6 +61,42 @@ CREATE INDEX IF NOT EXISTS idx_milestone_bundles_profile_order
   ON milestone_bundles(profile_id, sort_order ASC, created_at ASC);
 `;
 
+const TRADE_AND_ECONOMY_SCHEMA_SQL = `
+CREATE TABLE IF NOT EXISTS trade_catalog_cache (
+  cache_key TEXT PRIMARY KEY,
+  payload_json TEXT NOT NULL,
+  fetched_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS economy_rates_cache (
+  league TEXT PRIMARY KEY,
+  payload_json TEXT NOT NULL,
+  fetched_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS slot_trade_filters (
+  profile_id TEXT NOT NULL,
+  upgrade_key TEXT NOT NULL,
+  filter_json TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  PRIMARY KEY (profile_id, upgrade_key),
+  FOREIGN KEY (profile_id) REFERENCES profiles(id) ON DELETE CASCADE
+);
+
+CREATE TABLE IF NOT EXISTS slot_trade_results_cache (
+  profile_id TEXT NOT NULL,
+  upgrade_key TEXT NOT NULL,
+  league TEXT NOT NULL,
+  search_id TEXT,
+  trade_url TEXT,
+  raw_offers_json TEXT NOT NULL,
+  warnings_json TEXT NOT NULL,
+  fetched_at TEXT NOT NULL,
+  PRIMARY KEY (profile_id, upgrade_key),
+  FOREIGN KEY (profile_id) REFERENCES profiles(id) ON DELETE CASCADE
+);
+`;
+
 interface Migration {
   version: number;
   sql: string;
@@ -68,7 +104,8 @@ interface Migration {
 
 const MIGRATIONS: Migration[] = [
   { version: 1, sql: WORKSPACE_SCHEMA_SQL },
-  { version: 2, sql: TARGET_AND_MILESTONE_SCHEMA_SQL }
+  { version: 2, sql: TARGET_AND_MILESTONE_SCHEMA_SQL },
+  { version: 3, sql: TRADE_AND_ECONOMY_SCHEMA_SQL }
 ];
 
 export const CURRENT_SCHEMA_VERSION = MIGRATIONS[MIGRATIONS.length - 1]!.version;

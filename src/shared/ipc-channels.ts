@@ -5,5 +5,9 @@ export const IPC_CHANNELS = {
   importSnapshot: "planner:import-snapshot",
   saveTargetBuild: "planner:save-target-build",
   saveMilestoneBundle: "planner:save-milestone-bundle",
-  deleteMilestoneBundle: "planner:delete-milestone-bundle"
+  deleteMilestoneBundle: "planner:delete-milestone-bundle",
+  refreshMarketData: "planner:refresh-market-data",
+  searchSlotListings: "planner:search-slot-listings",
+  saveSlotFilter: "planner:save-slot-filter",
+  resetSlotFilter: "planner:reset-slot-filter"
 } as const;

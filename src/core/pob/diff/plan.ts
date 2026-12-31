@@ -7,7 +7,10 @@ import type {
   MilestoneBundleStatus,
   UpgradeCategory,
   UpgradeCategoryCounts,
+  UpgradeMaterialCost,
   UpgradePlan,
+  UpgradePlanPricingInput,
+  UpgradePriceSource,
   UpgradePriorityTier,
   UpgradeQueueItem
 } from "../plan-types";
@@ -184,8 +187,54 @@ function evaluateBundles(
   return { statuses, bundleByKey };
 }
 
+function resolvePricing(
+  candidate: CandidateUpgrade,
+  pricing: UpgradePlanPricingInput | undefined
+): {
+  estimatedCostEx: number | null;
+  priceSource: UpgradePriceSource;
+  materials?: UpgradeMaterialCost[];
+} {
+  if (!pricing) {
+    return { estimatedCostEx: null, priceSource: "unavailable" };
+  }
+
+  if (candidate.materialNames && candidate.materialNames.length > 0) {
+    const itemPrices = pricing.itemPricesInExalted ?? {};
+    const counts = new Map<string, number>();
+    for (const name of candidate.materialNames) {
+      counts.set(name, (counts.get(name) ?? 0) + 1);
+    }
+    const materials: UpgradeMaterialCost[] = [...counts.entries()].map(([name, quantity]) => {
+      const price = itemPrices[name];
+      const costEx =
+        typeof price === "number" && Number.isFinite(price) && price > 0
+          ? Number((price * quantity).toFixed(2))
+          : null;
+      return quantity > 1 ? { name, costEx, quantity } : { name, costEx };
+    });
+    const allPriced = materials.every((m) => m.costEx !== null);
+    if (allPriced) {
+      const total = materials.reduce((sum, m) => sum + (m.costEx ?? 0), 0);
+      return {
+        estimatedCostEx: Number(total.toFixed(2)),
+        priceSource: "poe-ninja",
+        materials
+      };
+    }
+    return { estimatedCostEx: null, priceSource: "unavailable", materials };
+  }
+
+  const slotPrice = pricing.slotPricesEx?.[candidate.key];
+  if (typeof slotPrice === "number" && Number.isFinite(slotPrice) && slotPrice > 0) {
+    return { estimatedCostEx: Number(slotPrice.toFixed(2)), priceSource: "trade-live" };
+  }
+
+  return { estimatedCostEx: null, priceSource: "unavailable" };
+}
+
 export function buildUpgradePlan(input: BuildUpgradePlanInput): UpgradePlan {
-  const { snapshot, targetBuild, milestoneBundles = [] } = input;
+  const { snapshot, targetBuild, milestoneBundles = [], pricing } = input;
   const warnings: string[] = [];
 
   // Single detector pass: collect candidates, valid target keys, and any failed modules.
@@ -201,7 +250,14 @@ export function buildUpgradePlan(input: BuildUpgradePlanInput): UpgradePlan {
   // Recompute hard deficits once with incomplete bundles' prerequisite floors included.
   const incompleteBundles = milestoneBundles.filter((bundle) => {
     const keys = bundle.memberKeys.map((k) => k.trim()).filter(Boolean);
-    return keys.length > 0 && keys.some((key) => candidatesByKey.has(key) || !targetKeys.has(key));
+    return (
+      keys.length > 0 &&
+      keys.some((key) => {
+        if (candidatesByKey.has(key) || !targetKeys.has(key)) return true;
+        const mod = getModuleForKey(key);
+        return mod !== null && failedModules.has(mod);
+      })
+    );
   });
   const hardDeficits =
     incompleteBundles.length > 0
@@ -273,6 +329,8 @@ export function buildUpgradePlan(input: BuildUpgradePlanInput): UpgradePlan {
           : `Addresses ${addressesDeficits.join(", ")} · ${candidate.currentText} → ${candidate.targetText}`
         : candidate.summary;
 
+    const priceInfo = resolvePricing(candidate, pricing);
+
     return {
       key: candidate.key,
       category: candidate.category,
@@ -289,13 +347,28 @@ export function buildUpgradePlan(input: BuildUpgradePlanInput): UpgradePlan {
       bundleLocked: isLocked,
       lockReason,
       addressesDeficits,
-      details: candidate.details
+      details: candidate.details,
+      baseType: candidate.baseType,
+      estimatedCostEx: priceInfo.estimatedCostEx,
+      priceSource: priceInfo.priceSource,
+      materials: priceInfo.materials
     };
   });
 
   queue.sort((a, b) => {
     const tierDiff = TIER_RANK[a.priorityTier] - TIER_RANK[b.priorityTier];
     if (tierDiff !== 0) return tierDiff;
+    if (pricing) {
+      const aCost = a.estimatedCostEx ?? null;
+      const bCost = b.estimatedCostEx ?? null;
+      if (aCost !== null && bCost !== null) {
+        const aVal = a.priorityScore / Math.max(aCost, 0.01);
+        const bVal = b.priorityScore / Math.max(bCost, 0.01);
+        if (bVal !== aVal) return bVal - aVal;
+      } else if (aCost !== null || bCost !== null) {
+        return aCost !== null ? -1 : 1;
+      }
+    }
     const scoreDiff = b.priorityScore - a.priorityScore;
     if (scoreDiff !== 0) return scoreDiff;
     return a.key.localeCompare(b.key);

@@ -1,280 +1,139 @@
-import { useCallback, useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from "react";
-import type { MilestoneBundleDefinition } from "../core/pob";
+import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from "react";
+import type { MilestoneBundleDefinition, UpgradeQueueItem } from "../core/pob";
+import type { SlotFilterConfig } from "../core/trade";
 import { DEFAULT_LEAGUE } from "../shared/constants";
 import type {
   PlannerApi,
   SaveMilestoneBundleInput,
   SaveTargetBuildInput,
-  SnapshotHistoryEntry,
-  SnapshotSummary,
   WorkspaceState
 } from "../shared/planner-api";
-import {
-  classifyAttributes,
-  classifyResistances,
-  classifySpirit,
-  formatCompactNumber,
-  formatSnapshotAge,
-  type VitalDisplayEntry
-} from "./format";
+import { formatSnapshotAge } from "./format";
+import { BrandMark, Icon } from "./icons";
 import { MilestoneBundleModal } from "./MilestoneBundleModal";
 import { ModalDialog } from "./ModalDialog";
 import { SyncModal, type SyncModalTab } from "./SyncModal";
-import { isSafeHttpUrl } from "./ui-helpers";
-import { UpgradeQueueView } from "./UpgradeQueueView";
+import { CharacterView } from "./views/CharacterView";
+import { GuideView } from "./views/GuideView";
+import { ListingDrawer } from "./views/ListingDrawer";
+import { TradeEditorView } from "./views/TradeEditorView";
+import { UpgradePlanView } from "./views/UpgradePlanView";
 
 export interface AppProps {
   api: PlannerApi;
   now?: () => Date;
 }
 
+type ActiveView = "plan" | "trade" | "character" | "guide";
+
 const AGE_REFRESH_INTERVAL_MS = 30_000;
-
-function StatPairs({ entries }: { entries: VitalDisplayEntry[] }) {
-  return (
-    <div className="stat-inline num">
-      {entries.map((entry) => (
-        <span
-          key={entry.label}
-          className={entry.tone === "normal" ? "stat-pair" : `stat-pair ${entry.tone}`}
-        >
-          <span>{entry.label}</span> <strong>{entry.valueText}</strong>
-        </span>
-      ))}
-    </div>
-  );
-}
-
-function SectionPanel({
-  title,
-  count,
-  children
-}: {
-  title: string;
-  count?: number;
-  children: ReactNode;
-}) {
-  return (
-    <section className="panel">
-      <div className="panel-head">
-        <h2>{title}</h2>
-        {count !== undefined ? <span className="panel-count num">{count}</span> : null}
-      </div>
-      <div className="panel-body">{children}</div>
-    </section>
-  );
-}
-
-function VitalsStrip({
-  snapshot,
-  now,
-  loading
-}: {
-  snapshot: SnapshotSummary | null;
-  now: Date;
-  loading: boolean;
-}) {
-  const vitals = snapshot?.vitals ?? null;
-  const ageText = loading ? "Loading…" : formatSnapshotAge(snapshot?.importedAt ?? null, now);
-
-  return (
-    <section className="vitals-strip" aria-label="Character vitals">
-      <div className="vitals-row">
-        <div className="vital">
-          <span className="vital-label">DPS</span>
-          <div className="vital-val num">
-            {vitals ? formatCompactNumber(vitals.dps) : "—"}
-          </div>
-        </div>
-        <div className="vital">
-          <span className="vital-label">Effective HP</span>
-          <div className="vital-val num">
-            {vitals ? formatCompactNumber(vitals.ehp) : "—"}
-          </div>
-        </div>
-        <div className="vital">
-          <span className="vital-label">Resistances</span>
-          {vitals ? (
-            <StatPairs entries={classifyResistances(vitals.resistances)} />
-          ) : (
-            <div className="vital-val vital-sub">—</div>
-          )}
-        </div>
-        <div className="vital">
-          <span className="vital-label">Attributes</span>
-          {vitals ? (
-            <StatPairs entries={classifyAttributes(vitals.attributes)} />
-          ) : (
-            <div className="vital-val vital-sub">—</div>
-          )}
-        </div>
-        <div className="vital">
-          <span className="vital-label">Spirit</span>
-          {vitals ? (
-            <StatPairs entries={classifySpirit(vitals.spirit)} />
-          ) : (
-            <div className="vital-val vital-sub">—</div>
-          )}
-        </div>
-      </div>
-      <div className="vitals-right">
-        <span className="snapshot-meta">{ageText}</span>
-      </div>
-    </section>
-  );
-}
-
-function formatCharacterLabel(level: number, className: string, ascendClassName: string): string {
-  const base = [`Lv ${level}`, className.trim()].filter(Boolean).join(" ");
-  return ascendClassName.trim() ? `${base} · ${ascendClassName.trim()}` : base;
-}
-
-function SnapshotOverview({
-  snapshot,
-  history,
-  now
-}: {
-  snapshot: SnapshotSummary;
-  history: SnapshotHistoryEntry[];
-  now: Date;
-}) {
-  const ascendLabel = formatCharacterLabel(
-    snapshot.build.level,
-    snapshot.build.className || "Unknown",
-    snapshot.build.ascendClassName
-  );
-
-  return (
-    <>
-      <div className="page-header">
-        <div>
-          <h1>{ascendLabel}</h1>
-          <div className="page-sub">{snapshot.passiveTree.title || "Active Spec"}</div>
-        </div>
-        <span className="page-sub num">
-          {formatCompactNumber(snapshot.vitals.life)} Life ·{" "}
-          {formatCompactNumber(snapshot.vitals.energyShield)} ES
-        </span>
-      </div>
-
-      <div className="summary-grid">
-        <div className="metric-card">
-          <span className="metric-label">Equipped items</span>
-          <span className="metric-value num">{snapshot.equippedItemCount}</span>
-        </div>
-        <div className="metric-card">
-          <span className="metric-label">Skill groups</span>
-          <span className="metric-value num">{snapshot.skillGroupCount}</span>
-        </div>
-        <div className="metric-card">
-          <span className="metric-label">Socketed jewels</span>
-          <span className="metric-value num">{snapshot.jewelCount}</span>
-        </div>
-        <div className="metric-card">
-          <span className="metric-label">Passive nodes</span>
-          <span className="metric-value num">{snapshot.passiveNodeCount}</span>
-        </div>
-      </div>
-
-      <div className="detail-grid">
-        <SectionPanel title="Equipped items" count={snapshot.equippedItemCount}>
-          {snapshot.items.length === 0 ? (
-            <p className="muted-note">No equipped items in active item set.</p>
-          ) : (
-            <ul className="row-list">
-              {snapshot.items.map((item) => (
-                <li key={`${item.slot}-${item.id}`}>
-                  <span className="row-main">{item.name || item.baseType}</span>
-                  <span className="row-meta">{item.slot}</span>
-                </li>
-              ))}
-            </ul>
-          )}
-        </SectionPanel>
-
-        <SectionPanel title="Skills & gems" count={snapshot.skillGroupCount}>
-          {snapshot.skills.length === 0 ? (
-            <p className="muted-note">No skill groups in active skill set.</p>
-          ) : (
-            <ul className="row-list">
-              {snapshot.skills.map((group, index) => {
-                const visibleGems = group.gems.filter((gem) => gem.nameSpec);
-                return (
-                  <li key={`${group.slot}-${group.label}-${index}`}>
-                    <span className="row-main">
-                      {visibleGems.length === 0
-                        ? group.label || "Empty group"
-                        : visibleGems.map((gem, gemIndex) => (
-                            <span
-                              key={`${gem.skillId || gem.nameSpec}-${gemIndex}`}
-                              className={gem.enabled ? undefined : "gem-disabled"}
-                            >
-                              {gemIndex > 0 ? ", " : ""}
-                              {gem.enabled ? gem.nameSpec : `${gem.nameSpec} (disabled)`}
-                            </span>
-                          ))}
-                    </span>
-                    <span className="row-meta">
-                      {group.slot || "Unassigned"} · {group.socketCount} sockets
-                    </span>
-                  </li>
-                );
-              })}
-            </ul>
-          )}
-        </SectionPanel>
-
-        <SectionPanel title="Socketed jewels" count={snapshot.jewelCount}>
-          {snapshot.jewels.length === 0 ? (
-            <p className="muted-note">No socketed jewels in active passive tree.</p>
-          ) : (
-            <ul className="row-list">
-              {snapshot.jewels.map((jewel) => (
-                <li key={`${jewel.nodeId}-${jewel.itemId}`}>
-                  <span className="row-main">{jewel.name || jewel.baseType}</span>
-                  <span className="row-meta num">Node {jewel.nodeId}</span>
-                </li>
-              ))}
-            </ul>
-          )}
-        </SectionPanel>
-
-        <SectionPanel title="Snapshot history" count={history.length}>
-          <ul className="row-list">
-            {history.map((entry) => (
-              <li key={entry.id}>
-                <span className="row-main num">
-                  {formatCharacterLabel(entry.level, entry.className, "")} ·{" "}
-                  {formatCompactNumber(entry.dps)} DPS
-                </span>
-                <span className="row-meta">{formatSnapshotAge(entry.importedAt, now)}</span>
-              </li>
-            ))}
-          </ul>
-        </SectionPanel>
-      </div>
-
-      {snapshot.notes ? (
-        <SectionPanel title="Build notes">
-          <p className="muted-note">{snapshot.notes}</p>
-        </SectionPanel>
-      ) : null}
-    </>
-  );
-}
 
 export function App({ api, now = () => new Date() }: AppProps) {
   const [state, setState] = useState<WorkspaceState | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [tick, setTick] = useState(0);
+  const [view, setView] = useState<ActiveView>("plan");
+  const [tradeKey, setTradeKey] = useState<string>("");
+
+  const [drawerKey, setDrawerKey] = useState<string | null>(null);
+  const [searchingKey, setSearchingKey] = useState<string | null>(null);
+  const [searchError, setSearchError] = useState<string | null>(null);
+  const [refreshingRates, setRefreshingRates] = useState(false);
+
   const selectSeqRef = useRef(0);
+  const profileReqSeqRef = useRef(0);
+  const filterSeqRef = useRef(0);
+  const searchSeqRef = useRef(0);
+  const latestFiltersRef = useRef<Record<string, SlotFilterConfig>>({});
+  const filterChainRef = useRef<Promise<void>>(Promise.resolve());
+  const filterInFlightRef = useRef(0);
+
+  const applyProfileSwitch = useCallback((nextState: WorkspaceState) => {
+    profileReqSeqRef.current += 1;
+    selectSeqRef.current += 1;
+    filterSeqRef.current += 1;
+    searchSeqRef.current += 1;
+    latestFiltersRef.current = { ...nextState.slotFilters };
+    filterChainRef.current = Promise.resolve();
+    filterInFlightRef.current = 0;
+    setState(nextState);
+    setDrawerKey(null);
+    setSearchingKey(null);
+    setSearchError(null);
+    setTradeKey("");
+  }, []);
+
+  const applyNonFilterState = useCallback(
+    (nextState: WorkspaceState, startedFilterSeq: number) => {
+      if (filterSeqRef.current === startedFilterSeq) {
+        latestFiltersRef.current = { ...nextState.slotFilters };
+        setState(nextState);
+        return;
+      }
+      if (filterInFlightRef.current > 0) {
+        return;
+      }
+      const seq = selectSeqRef.current;
+      const currentFilterSeq = filterSeqRef.current;
+      void api
+        .getWorkspaceState()
+        .then((fresh) => {
+          if (seq === selectSeqRef.current && filterSeqRef.current === currentFilterSeq) {
+            latestFiltersRef.current = { ...fresh.slotFilters };
+            setState(fresh);
+          }
+        })
+        .catch(() => {
+          // Keep current state if refresh fails.
+        });
+    },
+    [api]
+  );
+
+  const enqueueFilterMutation = useCallback(
+    (
+      seq: number,
+      filterSeq: number,
+      action: () => Promise<WorkspaceState>,
+      errorFallback: string
+    ) => {
+      filterInFlightRef.current += 1;
+      const run = async () => {
+        try {
+          const nextState = await action();
+          if (seq === selectSeqRef.current && filterSeq === filterSeqRef.current) {
+            latestFiltersRef.current = { ...nextState.slotFilters };
+            setState(nextState);
+          }
+        } catch (err: unknown) {
+          if (seq === selectSeqRef.current && filterSeq === filterSeqRef.current) {
+            setActionError(err instanceof Error ? err.message : errorFallback);
+            void api
+              .getWorkspaceState()
+              .then((fresh) => {
+                if (seq === selectSeqRef.current && filterSeq === filterSeqRef.current) {
+                  latestFiltersRef.current = { ...fresh.slotFilters };
+                  setState(fresh);
+                }
+              })
+              .catch(() => {
+                // Keep error banner visible if refresh also fails.
+              });
+          }
+        } finally {
+          if (seq === selectSeqRef.current) {
+            filterInFlightRef.current = Math.max(0, filterInFlightRef.current - 1);
+          }
+        }
+      };
+      filterChainRef.current = filterChainRef.current.then(run, run);
+    },
+    [api]
+  );
 
   const [syncOpen, setSyncOpen] = useState(false);
   const [syncTab, setSyncTab] = useState<SyncModalTab>("snapshot");
-
-  const [notesOpen, setNotesOpen] = useState(false);
-  const [showSnapshotDetails, setShowSnapshotDetails] = useState(false);
 
   const [bundleModalOpen, setBundleModalOpen] = useState(false);
   const [editingBundle, setEditingBundle] = useState<MilestoneBundleDefinition | null>(null);
@@ -285,7 +144,6 @@ export function App({ api, now = () => new Date() }: AppProps) {
   const [profileError, setProfileError] = useState<string | null>(null);
   const [profileBusy, setProfileBusy] = useState(false);
 
-  const notesTitleId = useId();
   const profileTitleId = useId();
   const profileNameId = useId();
   const profileLeagueId = useId();
@@ -296,7 +154,22 @@ export function App({ api, now = () => new Date() }: AppProps) {
     api
       .getWorkspaceState()
       .then((nextState) => {
-        if (active) setState(nextState);
+        if (!active) return;
+        latestFiltersRef.current = { ...nextState.slotFilters };
+        setState(nextState);
+        // Opportunistically refresh TTL-cached Trade2 catalog and poe.ninja economy rates.
+        const initialSeq = selectSeqRef.current;
+        const initialFilterSeq = filterSeqRef.current;
+        void api
+          .refreshMarketData(nextState.activeProfileId, false)
+          .then((refreshed) => {
+            if (active && initialSeq === selectSeqRef.current) {
+              applyNonFilterState(refreshed, initialFilterSeq);
+            }
+          })
+          .catch(() => {
+            // Keep app usable offline when Trade2 / poe.ninja cannot be reached.
+          });
       })
       .catch((err: unknown) => {
         if (active) {
@@ -306,7 +179,7 @@ export function App({ api, now = () => new Date() }: AppProps) {
     return () => {
       active = false;
     };
-  }, [api]);
+  }, [api, applyNonFilterState]);
 
   useEffect(() => {
     const id = window.setInterval(() => {
@@ -337,16 +210,15 @@ export function App({ api, now = () => new Date() }: AppProps) {
   }, []);
 
   const handleSelectProfile = async (profileId: string) => {
-    const seq = ++selectSeqRef.current;
+    const reqSeq = ++profileReqSeqRef.current;
     setActionError(null);
     try {
       const nextState = await api.selectProfile(profileId);
-      if (seq === selectSeqRef.current) {
-        setState(nextState);
-        setShowSnapshotDetails(false);
+      if (reqSeq === profileReqSeqRef.current) {
+        applyProfileSwitch(nextState);
       }
     } catch (err: unknown) {
-      if (seq === selectSeqRef.current) {
+      if (reqSeq === profileReqSeqRef.current) {
         setActionError(err instanceof Error ? err.message : "Failed to switch profile.");
       }
     }
@@ -354,7 +226,7 @@ export function App({ api, now = () => new Date() }: AppProps) {
 
   const handleCreateProfileSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    const seq = ++selectSeqRef.current;
+    const startSeq = selectSeqRef.current;
     setProfileBusy(true);
     setProfileError(null);
     try {
@@ -362,15 +234,14 @@ export function App({ api, now = () => new Date() }: AppProps) {
         name: profileName,
         league: profileLeague
       });
-      if (seq === selectSeqRef.current) {
-        setState(nextState);
+      if (startSeq === selectSeqRef.current) {
+        applyProfileSwitch(nextState);
         setProfileName("");
         setProfileLeague(DEFAULT_LEAGUE);
         setProfileOpen(false);
-        setShowSnapshotDetails(false);
       }
     } catch (err: unknown) {
-      if (seq === selectSeqRef.current) {
+      if (startSeq === selectSeqRef.current) {
         setProfileError(err instanceof Error ? err.message : "Failed to create profile.");
       }
     } finally {
@@ -383,12 +254,13 @@ export function App({ api, now = () => new Date() }: AppProps) {
   ): Promise<{ ok: true } | { ok: false; message: string }> => {
     if (!state) return { ok: false, message: "Workspace is still loading." };
     const seq = selectSeqRef.current;
+    const startedFilterSeq = filterSeqRef.current;
     const result = await api.importSnapshot(state.activeProfileId, rawInput);
     if (!result.ok) {
       return { ok: false, message: result.error.message };
     }
     if (seq === selectSeqRef.current) {
-      setState(result.state);
+      applyNonFilterState(result.state, startedFilterSeq);
     }
     return { ok: true };
   };
@@ -398,12 +270,13 @@ export function App({ api, now = () => new Date() }: AppProps) {
   ): Promise<{ ok: true } | { ok: false; message: string }> => {
     if (!state) return { ok: false, message: "Workspace is still loading." };
     const seq = selectSeqRef.current;
+    const startedFilterSeq = filterSeqRef.current;
     const result = await api.saveTargetBuild(state.activeProfileId, input);
     if (!result.ok) {
       return { ok: false, message: result.error.message };
     }
     if (seq === selectSeqRef.current) {
-      setState(result.state);
+      applyNonFilterState(result.state, startedFilterSeq);
     }
     return { ok: true };
   };
@@ -413,20 +286,22 @@ export function App({ api, now = () => new Date() }: AppProps) {
       throw new Error("Workspace is still loading.");
     }
     const seq = selectSeqRef.current;
+    const startedFilterSeq = filterSeqRef.current;
     const nextState = await api.saveMilestoneBundle(state.activeProfileId, input);
     if (seq === selectSeqRef.current) {
-      setState(nextState);
+      applyNonFilterState(nextState, startedFilterSeq);
     }
   };
 
   const handleDeleteBundle = async (bundleId: string): Promise<void> => {
     if (!state) return;
     const seq = selectSeqRef.current;
+    const startedFilterSeq = filterSeqRef.current;
     setActionError(null);
     try {
       const nextState = await api.deleteMilestoneBundle(state.activeProfileId, bundleId);
       if (seq === selectSeqRef.current) {
-        setState(nextState);
+        applyNonFilterState(nextState, startedFilterSeq);
       }
     } catch (err: unknown) {
       if (seq === selectSeqRef.current) {
@@ -435,219 +310,405 @@ export function App({ api, now = () => new Date() }: AppProps) {
     }
   };
 
-  // Reading tick ensures periodic re-renders refresh relative Snapshot age labels.
+  const handleRefreshMarketData = async () => {
+    if (!state) return;
+    const seq = selectSeqRef.current;
+    const startedFilterSeq = filterSeqRef.current;
+    setRefreshingRates(true);
+    setActionError(null);
+    try {
+      const nextState = await api.refreshMarketData(state.activeProfileId, true);
+      if (seq === selectSeqRef.current) {
+        applyNonFilterState(nextState, startedFilterSeq);
+      }
+    } catch (err: unknown) {
+      if (seq === selectSeqRef.current) {
+        setActionError(
+          err instanceof Error ? err.message : "Failed to refresh Trade2 / poe.ninja data."
+        );
+      }
+    } finally {
+      setRefreshingRates(false);
+    }
+  };
+
+  const handleSearchSlot = async (upgradeKey: string, force: boolean) => {
+    if (!state) return;
+    const seq = selectSeqRef.current;
+    const startedFilterSeq = filterSeqRef.current;
+    const searchSeq = ++searchSeqRef.current;
+    setSearchingKey(upgradeKey);
+    setSearchError(null);
+    try {
+      const nextState = await api.searchSlotListings(state.activeProfileId, upgradeKey, force);
+      if (seq === selectSeqRef.current && searchSeq === searchSeqRef.current) {
+        applyNonFilterState(nextState, startedFilterSeq);
+      }
+    } catch (err: unknown) {
+      if (seq === selectSeqRef.current && searchSeq === searchSeqRef.current) {
+        setSearchError(err instanceof Error ? err.message : "Trade2 search failed.");
+      }
+    } finally {
+      if (seq === selectSeqRef.current && searchSeq === searchSeqRef.current) {
+        setSearchingKey(null);
+      }
+    }
+  };
+
+  const handleSaveSlotFilter = (
+    upgradeKey: string,
+    patch: Partial<SlotFilterConfig>,
+    fallbackFilter: SlotFilterConfig
+  ) => {
+    if (!state) return;
+    const seq = selectSeqRef.current;
+    const filterSeq = ++filterSeqRef.current;
+    const profileId = state.activeProfileId;
+    const baseFilter =
+      latestFiltersRef.current[upgradeKey] ?? state.slotFilters[upgradeKey] ?? fallbackFilter;
+    const nextFilter: SlotFilterConfig = {
+      ...baseFilter,
+      ...patch,
+      minStats: patch.minStats
+        ? { ...baseFilter.minStats, ...patch.minStats }
+        : baseFilter.minStats,
+      weights: patch.weights
+        ? { ...baseFilter.weights, ...patch.weights }
+        : baseFilter.weights,
+      upgradeKey
+    };
+    latestFiltersRef.current = { ...latestFiltersRef.current, [upgradeKey]: nextFilter };
+    setState((prev) =>
+      prev
+        ? {
+            ...prev,
+            slotFilters: {
+              ...prev.slotFilters,
+              [upgradeKey]: nextFilter
+            }
+          }
+        : prev
+    );
+    enqueueFilterMutation(
+      seq,
+      filterSeq,
+      () => api.saveSlotFilter(profileId, nextFilter),
+      "Failed to save Trade filter."
+    );
+  };
+
+  const handleResetSlotFilter = (upgradeKey: string, defaultFilter: SlotFilterConfig) => {
+    if (!state) return;
+    const seq = selectSeqRef.current;
+    const filterSeq = ++filterSeqRef.current;
+    const profileId = state.activeProfileId;
+    const currentWatch =
+      latestFiltersRef.current[upgradeKey]?.watchEnabled ??
+      state.slotFilters[upgradeKey]?.watchEnabled ??
+      false;
+    const optimisticReset: SlotFilterConfig = {
+      ...defaultFilter,
+      upgradeKey,
+      watchEnabled: currentWatch
+    };
+    latestFiltersRef.current = { ...latestFiltersRef.current, [upgradeKey]: optimisticReset };
+    setState((prev) =>
+      prev
+        ? {
+            ...prev,
+            slotFilters: {
+              ...prev.slotFilters,
+              [upgradeKey]: optimisticReset
+            }
+          }
+        : prev
+    );
+    enqueueFilterMutation(
+      seq,
+      filterSeq,
+      () => api.resetSlotFilter(profileId, upgradeKey),
+      "Failed to reset Trade filter."
+    );
+  };
+
+  const handleOpenListings = (item: UpgradeQueueItem) => {
+    setDrawerKey(item.key);
+    setSearchError(null);
+    if (!state?.slotSearchResults[item.key]) {
+      void handleSearchSlot(item.key, false);
+    } else {
+      searchSeqRef.current += 1;
+      setSearchingKey(null);
+    }
+  };
+
+  const handleOpenTradeForSlot = (upgradeKey: string) => {
+    setDrawerKey(null);
+    setTradeKey(upgradeKey);
+    setView("trade");
+  };
+
   void tick;
   const currentTime = now();
   const loading = state === null && !loadError;
+  const activeProfile = state?.profiles.find((p) => p.id === state.activeProfileId) ?? null;
   const snapshot = state?.activeSnapshot ?? null;
   const targetBuild = state?.activeTargetBuild ?? null;
   const upgradePlan = state?.upgradePlan ?? null;
+  const ageText = loading ? "Loading…" : formatSnapshotAge(snapshot?.importedAt ?? null, currentTime);
+  const exaltedPerDivine = state?.economyRates?.exaltedPerDivine ?? null;
+
+  const drawerItem = drawerKey
+    ? (upgradePlan?.queue.find((entry) => entry.key === drawerKey) ?? null)
+    : null;
+  const drawerBundle =
+    drawerItem?.bundleId && upgradePlan
+      ? (upgradePlan.milestoneBundles.find((b) => b.id === drawerItem.bundleId) ?? null)
+      : null;
+
+  const headingTitle =
+    view === "plan"
+      ? "Next upgrade"
+      : view === "character"
+        ? "Character"
+        : view === "guide"
+          ? "Build guide"
+          : "Trade search";
 
   return (
-    <div className="app-shell">
-      <header className="topbar">
-        <div className="topbar-left">
-          <div className="brand">
-            <span className="brand-mark" aria-hidden="true">
-              <svg
-                className="ico"
-                viewBox="0 0 16 16"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="1.6"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-              >
-                <path d="M8 1.5l5.5 3.2v6.6L8 14.5l-5.5-3.2V4.7L8 1.5z" />
-                <path d="M8 1.5v13M2.5 4.7l11 6.6M13.5 4.7l-11 6.6" opacity="0.45" />
-              </svg>
-            </span>
-            <span>POE2Planner</span>
+    <div className="planner">
+      <header className="bar">
+        <div className="line header-inner">
+          <div className="brand line">
+            <BrandMark />
+            <span>PoE 2 Planner</span>
           </div>
-          <span className="v-sep" aria-hidden="true" />
-          <select
-            className="profile-select"
-            aria-label="Active character profile and league"
-            disabled={loading || !state}
-            value={state?.activeProfileId ?? ""}
-            onChange={(event) => {
-              void handleSelectProfile(event.target.value);
-            }}
-          >
-            {loading ? <option value="">Loading profiles…</option> : null}
-            {state?.profiles.map((profile) => (
-              <option key={profile.id} value={profile.id}>
-                {profile.name} · {profile.league}
-              </option>
+          <nav aria-label="Planner views">
+            {(
+              [
+                ["plan", "Upgrade plan"],
+                ["trade", "Trade"],
+                ["character", "Character"],
+                ["guide", "Guide"]
+              ] as const
+            ).map(([id, label]) => (
+              <button
+                key={id}
+                type="button"
+                aria-current={view === id ? "page" : undefined}
+                onClick={() => setView(id)}
+              >
+                {label}
+              </button>
             ))}
-          </select>
-          <button
-            type="button"
-            className="btn btn-ghost"
-            disabled={loading || !state}
-            onClick={openProfileModal}
-          >
-            New Profile
-          </button>
-        </div>
-        <div className="topbar-right">
-          <button
-            type="button"
-            className="btn btn-primary"
-            disabled={loading || !state}
-            onClick={() => openSyncModal("snapshot")}
-          >
-            Sync PoB2
-          </button>
+          </nav>
+          <div className="tools line">
+            {exaltedPerDivine !== null ? (
+              <span className="rate-pill" title="poe.ninja economy rate">
+                1 Div = {Number(exaltedPerDivine.toFixed(1))} ex
+              </span>
+            ) : null}
+            <button
+              type="button"
+              className="icon-btn"
+              aria-label="Refresh economy and Trade2 data"
+              title="Refresh economy rates"
+              disabled={loading || !state || refreshingRates}
+              onClick={() => void handleRefreshMarketData()}
+            >
+              <Icon name="sync" />
+            </button>
+            <span className="header-profile">
+              <select
+                className="profile-select"
+                aria-label="Active character profile and league"
+                disabled={loading || !state}
+                value={state?.activeProfileId ?? ""}
+                onChange={(event) => {
+                  void handleSelectProfile(event.target.value);
+                }}
+              >
+                {loading ? <option value="">Loading profiles…</option> : null}
+                {state?.profiles.map((profile) => (
+                  <option key={profile.id} value={profile.id}>
+                    {profile.name} · {profile.league}
+                  </option>
+                ))}
+              </select>
+              <Icon name="down" />
+            </span>
+            <button
+              type="button"
+              className="quiet"
+              disabled={loading || !state}
+              onClick={openProfileModal}
+            >
+              New Profile
+            </button>
+          </div>
         </div>
       </header>
 
-      <VitalsStrip snapshot={snapshot} now={currentTime} loading={loading} />
+      <main>
+        {actionError ? (
+          <div className="error-banner error-banner-row" role="alert">
+            <span>{actionError}</span>
+            <button type="button" className="btn btn-ghost btn-sm" onClick={() => setActionError(null)}>
+              Dismiss
+            </button>
+          </div>
+        ) : null}
 
-      <main className="workspace-scroll">
-        <div className="workspace-inner">
-          {actionError ? (
-            <div className="error-banner error-banner-row" role="alert">
-              <span>{actionError}</span>
+        {loadError ? (
+          <div className="error-banner" role="alert">
+            {loadError}
+          </div>
+        ) : null}
+
+        {view !== "trade" ? (
+          <div className="heading line spread">
+            <h1>{headingTitle}</h1>
+            <div className="line sync">
+              <span className="muted">{ageText}</span>
               <button
                 type="button"
-                className="btn btn-ghost"
-                onClick={() => setActionError(null)}
+                className="quiet"
+                disabled={loading || !state}
+                onClick={() => openSyncModal("snapshot")}
               >
-                Dismiss
+                <Icon name="sync" /> Sync PoB2
               </button>
             </div>
-          ) : null}
+          </div>
+        ) : null}
 
-          {loadError ? (
-            <div className="error-banner" role="alert">
-              {loadError}
-            </div>
-          ) : loading ? (
-            <section className="empty-state">
-              <h1>Loading workspace…</h1>
-            </section>
-          ) : snapshot && targetBuild && upgradePlan ? (
-            <>
-              <UpgradeQueueView
-                targetBuild={targetBuild}
-                upgradePlan={upgradePlan}
-                onOpenGuideNotes={() => setNotesOpen(true)}
-                onEditTarget={() => openSyncModal("target")}
-                onCreateBundle={() => {
-                  setEditingBundle(null);
-                  setBundleModalOpen(true);
-                }}
-                onEditBundle={(bundleId) => {
-                  const bundle = state?.milestoneBundles.find((b) => b.id === bundleId) ?? null;
-                  if (bundle) {
-                    setEditingBundle(bundle);
-                    setBundleModalOpen(true);
-                  }
-                }}
-                onDeleteBundle={(bundleId) => {
-                  void handleDeleteBundle(bundleId);
-                }}
-                onToggleSnapshotDetails={() => setShowSnapshotDetails((prev) => !prev)}
-                showingSnapshotDetails={showSnapshotDetails}
-              />
-              {showSnapshotDetails ? (
-                <div className="snapshot-details-divider">
-                  <SnapshotOverview
-                    snapshot={snapshot}
-                    history={state?.snapshotHistory ?? []}
-                    now={currentTime}
-                  />
-                </div>
-              ) : null}
-            </>
-          ) : snapshot ? (
-            <>
-              <section className="target-callout" aria-label="Target Build setup">
-                <div>
-                  <strong>No Target Build loaded</strong>
-                  <p className="target-callout-sub">
-                    Add a Target Build PoB2 export plus guide URL and notes to generate your
-                    milestone-gated Upgrade Queue.
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  className="btn"
-                  onClick={() => openSyncModal("target")}
-                >
+        {loading ? (
+          <section className="empty-state">
+            <h2>Loading workspace…</h2>
+          </section>
+        ) : view === "trade" ? (
+          <TradeEditorView
+            upgradePlan={upgradePlan}
+            selectedKey={tradeKey}
+            slotFilters={state?.slotFilters ?? {}}
+            slotSearchResults={state?.slotSearchResults ?? {}}
+            searching={searchingKey !== null}
+            searchError={searchError}
+            onSelectSlot={(key) => {
+              searchSeqRef.current += 1;
+              setSearchingKey(null);
+              setTradeKey(key);
+              setSearchError(null);
+            }}
+            onSaveFilter={(key, patch, fallback) => {
+              setTradeKey(key);
+              handleSaveSlotFilter(key, patch, fallback);
+            }}
+            onResetFilter={(key, defaultFilter) => {
+              setTradeKey(key);
+              handleResetSlotFilter(key, defaultFilter);
+            }}
+            onSearchSlot={(key, force) => {
+              setTradeKey(key);
+              void handleSearchSlot(key, force);
+            }}
+            onBackToPlan={() => setView("plan")}
+          />
+        ) : view === "character" ? (
+          <CharacterView
+            snapshot={snapshot}
+            history={state?.snapshotHistory ?? []}
+            hardDeficits={upgradePlan?.hardDeficits ?? []}
+            league={activeProfile?.league ?? DEFAULT_LEAGUE}
+            now={currentTime}
+            onSyncPob2={() => openSyncModal("snapshot")}
+            onBackToPlan={() => setView("plan")}
+          />
+        ) : view === "guide" ? (
+          <GuideView
+            targetBuild={targetBuild}
+            bundles={upgradePlan?.milestoneBundles ?? []}
+            onEditTarget={() => openSyncModal("target")}
+            onCreateBundle={() => {
+              setEditingBundle(null);
+              setBundleModalOpen(true);
+            }}
+            onEditBundle={(bundleId) => {
+              const bundle = state?.milestoneBundles.find((b) => b.id === bundleId) ?? null;
+              if (bundle) {
+                setEditingBundle(bundle);
+                setBundleModalOpen(true);
+              }
+            }}
+            onDeleteBundle={(bundleId) => void handleDeleteBundle(bundleId)}
+            onBackToPlan={() => setView("plan")}
+          />
+        ) : snapshot && targetBuild && upgradePlan ? (
+          <UpgradePlanView
+            upgradePlan={upgradePlan}
+            onOpenListings={handleOpenListings}
+            onOpenSteps={(item) => setDrawerKey(item.key)}
+            onOpenTrade={handleOpenTradeForSlot}
+            onOpenGuide={() => setView("guide")}
+          />
+        ) : snapshot ? (
+          <section className="empty-state">
+            <h2>Add a Target Build</h2>
+            <p>
+              Pair a Target Build PoB2 export with guide URL and notes to generate your
+              milestone-gated upgrade plan.
+            </p>
+            <button type="button" className="action" onClick={() => openSyncModal("target")}>
+              Load Target Build <Icon name="arrow" />
+            </button>
+          </section>
+        ) : (
+          <section className="empty-state">
+            {targetBuild ? (
+              <p className="gold">Target saved: {targetBuild.title}</p>
+            ) : null}
+            <h2>Import your character</h2>
+            <p>
+              In desktop Path of Building 2, import your character via GGG OAuth, then paste the
+              share code or raw XML to track your Snapshot and build requirements locally.
+            </p>
+            <div className="line" style={{ justifyContent: "center" }}>
+              <button type="button" className="action" onClick={() => openSyncModal("snapshot")}>
+                <Icon name="sync" /> Sync PoB2
+              </button>
+              {!targetBuild ? (
+                <button type="button" className="quiet" onClick={() => openSyncModal("target")}>
                   Load Target Build
                 </button>
-              </section>
-              <SnapshotOverview
-                snapshot={snapshot}
-                history={state?.snapshotHistory ?? []}
-                now={currentTime}
-              />
-            </>
-          ) : (
-            <>
-              {targetBuild ? (
-                <section className="target-callout" aria-label="Saved Target Build">
-                  <div>
-                    <strong>Target saved: {targetBuild.title}</strong>
-                    <p className="target-callout-sub">
-                      {formatCharacterLabel(
-                        targetBuild.build.level,
-                        targetBuild.build.className || "Unknown",
-                        targetBuild.build.ascendClassName
-                      )}{" "}
-                      · {targetBuild.equippedItemCount} items · {targetBuild.skillGroupCount} skill
-                      groups · {targetBuild.passiveNodeCount} nodes
-                    </p>
-                  </div>
-                  <div className="header-actions">
-                    <button
-                      type="button"
-                      className="btn btn-ghost"
-                      onClick={() => setNotesOpen(true)}
-                    >
-                      Guide notes
-                    </button>
-                    <button
-                      type="button"
-                      className="btn"
-                      onClick={() => openSyncModal("target")}
-                    >
-                      Edit Target
-                    </button>
-                  </div>
-                </section>
               ) : null}
-              <section className="empty-state">
-                <h1>Import your PoB2 Snapshot</h1>
-                <p>
-                  In desktop Path of Building 2, import your character via GGG OAuth, then paste the
-                  share code or raw XML to track vitals and Snapshot history locally.
-                </p>
-                <div className="modal-actions">
-                  <button
-                    type="button"
-                    className="btn btn-primary"
-                    onClick={() => openSyncModal("snapshot")}
-                  >
-                    Sync PoB2
-                  </button>
-                  {!targetBuild ? (
-                    <button
-                      type="button"
-                      className="btn"
-                      onClick={() => openSyncModal("target")}
-                    >
-                      Load Target Build
-                    </button>
-                  ) : null}
-                </div>
-              </section>
-            </>
+            </div>
+          </section>
+        )}
+
+        <footer>
+          {targetBuild && view !== "guide" ? (
+            <button type="button" onClick={() => setView("guide")}>
+              <Icon name="book" /> {targetBuild.title}
+            </button>
+          ) : (
+            <span>POE2Planner · Local OS AppData SQLite</span>
           )}
-        </div>
+          <span>Read-only Trade2 · Manual purchases</span>
+        </footer>
       </main>
+
+      <ListingDrawer
+        open={drawerItem !== null}
+        item={drawerItem}
+        bundle={drawerBundle}
+        filter={drawerItem ? (state?.slotFilters[drawerItem.key] ?? null) : null}
+        searchResult={drawerItem ? (state?.slotSearchResults[drawerItem.key] ?? null) : null}
+        searching={drawerItem !== null && searchingKey === drawerItem.key}
+        searchError={searchError}
+        onClose={() => setDrawerKey(null)}
+        onSearch={(key, force) => void handleSearchSlot(key, force)}
+        onEditFilters={handleOpenTradeForSlot}
+      />
 
       <SyncModal
         open={syncOpen}
@@ -669,79 +730,6 @@ export function App({ api, now = () => new Date() }: AppProps) {
         }}
         onSave={handleSaveBundle}
       />
-
-      <ModalDialog
-        open={notesOpen}
-        titleId={notesTitleId}
-        title="Guide Notes"
-        onClose={() => setNotesOpen(false)}
-        footer={
-          <>
-            <span className="field-hint">Target: {targetBuild?.title ?? "—"}</span>
-            <div className="modal-actions">
-              <button
-                type="button"
-                className="btn btn-ghost"
-                onClick={() => {
-                  setNotesOpen(false);
-                  openSyncModal("target");
-                }}
-              >
-                Edit Target
-              </button>
-              <button type="button" className="btn btn-primary" onClick={() => setNotesOpen(false)}>
-                Close
-              </button>
-            </div>
-          </>
-        }
-      >
-        {targetBuild ? (
-          <div className="field">
-            <span className="notes-label">Target PoB2 summary</span>
-            <p className="muted-note notes-body num">
-              {formatCharacterLabel(
-                targetBuild.build.level,
-                targetBuild.build.className || "Unknown",
-                targetBuild.build.ascendClassName
-              )}{" "}
-              · {formatCompactNumber(targetBuild.vitals.dps)} DPS ·{" "}
-              {formatCompactNumber(targetBuild.vitals.ehp)} EHP · {targetBuild.equippedItemCount}{" "}
-              items · {targetBuild.skillGroupCount} skill groups · {targetBuild.jewelCount} jewels ·{" "}
-              {targetBuild.passiveNodeCount} nodes
-            </p>
-          </div>
-        ) : null}
-        {targetBuild?.guideUrl ? (
-          <div className="field">
-            <span className="notes-label">Guide URL</span>
-            {isSafeHttpUrl(targetBuild.guideUrl) ? (
-              <a
-                href={targetBuild.guideUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="guide-link mono"
-              >
-                {targetBuild.guideUrl}
-              </a>
-            ) : (
-              <span className="mono">{targetBuild.guideUrl}</span>
-            )}
-          </div>
-        ) : null}
-        <div className="field">
-          <span className="notes-label">Progression &amp; Milestone Bundle notes</span>
-          <p className="muted-note notes-body">
-            {targetBuild?.guideNotes || "No progression notes saved for this Target Build."}
-          </p>
-        </div>
-        {targetBuild?.notes ? (
-          <div className="field">
-            <span className="notes-label">PoB2 embedded notes</span>
-            <p className="muted-note notes-body">{targetBuild.notes}</p>
-          </div>
-        ) : null}
-      </ModalDialog>
 
       <ModalDialog
         open={profileOpen}

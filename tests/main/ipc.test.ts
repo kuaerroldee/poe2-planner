@@ -12,7 +12,11 @@ const EMPTY_STATE: WorkspaceState = {
   snapshotHistory: [],
   activeTargetBuild: null,
   milestoneBundles: [],
-  upgradePlan: null
+  upgradePlan: null,
+  economyRates: null,
+  catalogStatus: null,
+  slotFilters: {},
+  slotSearchResults: {}
 };
 
 describe("registerPlannerIpcHandlers", () => {
@@ -37,7 +41,11 @@ describe("registerPlannerIpcHandlers", () => {
         error: { code: "EMPTY_INPUT" as const, message: "empty" }
       })),
       saveMilestoneBundle: vi.fn(async () => EMPTY_STATE),
-      deleteMilestoneBundle: vi.fn(async () => EMPTY_STATE)
+      deleteMilestoneBundle: vi.fn(async () => EMPTY_STATE),
+      refreshMarketData: vi.fn(async () => EMPTY_STATE),
+      searchSlotListings: vi.fn(async () => EMPTY_STATE),
+      saveSlotFilter: vi.fn(async () => EMPTY_STATE),
+      resetSlotFilter: vi.fn(async () => EMPTY_STATE)
     };
 
     registerPlannerIpcHandlers(ipcMain as never, api);
@@ -84,6 +92,32 @@ describe("registerPlannerIpcHandlers", () => {
 
     await handlers.get(IPC_CHANNELS.deleteMilestoneBundle)!(null, "p1", "bundle-1");
     expect(api.deleteMilestoneBundle).toHaveBeenCalledWith("p1", "bundle-1");
+
+    await handlers.get(IPC_CHANNELS.refreshMarketData)!(null, "p1", true);
+    expect(api.refreshMarketData).toHaveBeenCalledWith("p1", true);
+
+    await handlers.get(IPC_CHANNELS.searchSlotListings)!(null, "p1", "gear:Ring 1", false);
+    expect(api.searchSlotListings).toHaveBeenCalledWith("p1", "gear:Ring 1", false);
+
+    await handlers.get(IPC_CHANNELS.saveSlotFilter)!(null, "p1", {
+      upgradeKey: "gear:Ring 1",
+      maxPriceEx: 60,
+      includeInPerson: false,
+      minItemLevel: 80,
+      minOpenSockets: 1,
+      allowCorrupted: true,
+      showFirst: "es",
+      rankingMode: "priorities",
+      priorities: ["life", "es"],
+      minScore: 0,
+      minStats: { fire: 11 },
+      weights: { es: 0.5 },
+      watchEnabled: true
+    });
+    expect(api.saveSlotFilter).toHaveBeenCalledTimes(1);
+
+    await handlers.get(IPC_CHANNELS.resetSlotFilter)!(null, "p1", "gear:Ring 1");
+    expect(api.resetSlotFilter).toHaveBeenCalledWith("p1", "gear:Ring 1");
 
     expect(() => handlers.get(IPC_CHANNELS.createProfile)!(null, null)).toThrow(TypeError);
     expect(() => handlers.get(IPC_CHANNELS.selectProfile)!(null, 123)).toThrow(TypeError);
@@ -145,5 +179,91 @@ describe("registerPlannerIpcHandlers", () => {
       })
     ).toThrow(RangeError);
     expect(() => handlers.get(IPC_CHANNELS.deleteMilestoneBundle)!(null, "p1", "")).toThrow(TypeError);
+    expect(() => handlers.get(IPC_CHANNELS.refreshMarketData)!(null, "p1", "yes")).toThrow(TypeError);
+    expect(() =>
+      handlers.get(IPC_CHANNELS.saveSlotFilter)!(null, "p1", {
+        upgradeKey: "gear:Ring 1",
+        maxPriceEx: -5,
+        includeInPerson: false,
+        minItemLevel: 0,
+        minOpenSockets: 0,
+        allowCorrupted: true,
+        showFirst: "price",
+        rankingMode: "",
+        priorities: [],
+        minScore: 0,
+        minStats: {},
+        weights: {},
+        watchEnabled: false
+      })
+    ).toThrow(RangeError);
+    expect(() =>
+      handlers.get(IPC_CHANNELS.saveSlotFilter)!(null, "p1", {
+        upgradeKey: "gear:Ring 1",
+        maxPriceEx: null,
+        includeInPerson: false,
+        minItemLevel: 0,
+        minOpenSockets: 0,
+        allowCorrupted: true,
+        showFirst: "bogus",
+        rankingMode: "",
+        priorities: [],
+        minScore: 0,
+        minStats: {},
+        weights: {},
+        watchEnabled: false
+      })
+    ).toThrow(TypeError);
+    expect(() =>
+      handlers.get(IPC_CHANNELS.saveSlotFilter)!(null, "p1", {
+        upgradeKey: "gear:Ring 1",
+        maxPriceEx: null,
+        includeInPerson: false,
+        minItemLevel: 0,
+        minOpenSockets: 0,
+        allowCorrupted: true,
+        showFirst: "price",
+        rankingMode: "invalid",
+        priorities: [],
+        minScore: 0,
+        minStats: {},
+        weights: {},
+        watchEnabled: false
+      })
+    ).toThrow(TypeError);
+    expect(() =>
+      handlers.get(IPC_CHANNELS.saveSlotFilter)!(null, "p1", {
+        upgradeKey: "gear:Ring 1",
+        maxPriceEx: null,
+        includeInPerson: false,
+        minItemLevel: 0,
+        minOpenSockets: 0,
+        allowCorrupted: true,
+        showFirst: "price",
+        rankingMode: "priorities",
+        priorities: Array.from({ length: 17 }, () => "life"),
+        minScore: 0,
+        minStats: {},
+        weights: {},
+        watchEnabled: false
+      })
+    ).toThrow(RangeError);
+    expect(() =>
+      handlers.get(IPC_CHANNELS.saveSlotFilter)!(null, "p1", {
+        upgradeKey: "gear:Ring 1",
+        maxPriceEx: null,
+        includeInPerson: "nope",
+        minItemLevel: 0,
+        minOpenSockets: 0,
+        allowCorrupted: true,
+        showFirst: "price",
+        rankingMode: "",
+        priorities: [],
+        minScore: 0,
+        minStats: {},
+        weights: {},
+        watchEnabled: false
+      })
+    ).toThrow(TypeError);
   });
 });

@@ -1,13 +1,26 @@
 import type { IpcMain } from "electron";
 import type { MilestoneBundlePrerequisites } from "../core/pob";
+import type {
+  SlotFilterConfig,
+  TradeRankingMode,
+  TradeShowFirst,
+  TradeStatKey
+} from "../core/trade";
 import {
   MAX_BUNDLE_MEMBERS,
+  MAX_FILTER_ITEM_LEVEL,
+  MAX_FILTER_PRICE_EX,
+  MAX_FILTER_PRIORITIES,
+  MAX_FILTER_SOCKETS,
+  MAX_FILTER_STAT_VALUE,
+  MAX_FILTER_WEIGHT,
   MAX_POB2_INPUT_BYTES,
   MAX_PREREQ_VALUE,
   MAX_TEXT_LENGTH,
   MAX_TITLE_LENGTH,
   MAX_URL_LENGTH,
-  PREREQ_KEYS
+  PREREQ_KEYS,
+  TRADE_STAT_KEYS
 } from "../shared/constants";
 import { IPC_CHANNELS } from "../shared/ipc-channels";
 import type {
@@ -118,6 +131,107 @@ function assertSaveMilestoneBundleInput(value: unknown): SaveMilestoneBundleInpu
   return result;
 }
 
+const VALID_TRADE_STAT_KEY_SET = new Set<string>(TRADE_STAT_KEYS);
+const VALID_RANKING_MODES = new Set<string>(["", "priorities", "score"]);
+
+function assertOptionalBoolean(value: unknown, label: string): boolean | undefined {
+  if (value === undefined) return undefined;
+  if (typeof value !== "boolean") {
+    throw new TypeError(`${label} must be a boolean.`);
+  }
+  return value;
+}
+
+function assertBoolean(value: unknown, label: string): boolean {
+  if (typeof value !== "boolean") {
+    throw new TypeError(`${label} must be a boolean.`);
+  }
+  return value;
+}
+
+function assertBoundedNumber(
+  value: unknown,
+  label: string,
+  min: number,
+  max: number
+): number {
+  if (typeof value !== "number" || !Number.isFinite(value)) {
+    throw new TypeError(`${label} must be a finite number.`);
+  }
+  if (value < min || value > max) {
+    throw new RangeError(`${label} must be between ${min} and ${max}.`);
+  }
+  return value;
+}
+
+function assertTradeStatKey(value: unknown, label: string): TradeStatKey {
+  if (typeof value !== "string" || !VALID_TRADE_STAT_KEY_SET.has(value)) {
+    throw new TypeError(`${label} must be a valid Trade2 stat key.`);
+  }
+  return value as TradeStatKey;
+}
+
+function assertStatNumberMap(
+  value: unknown,
+  label: string,
+  maxValue: number
+): Partial<Record<TradeStatKey, number>> {
+  const candidate = assertObject(value, label);
+  const out: Partial<Record<TradeStatKey, number>> = {};
+  for (const [key, raw] of Object.entries(candidate)) {
+    const statKey = assertTradeStatKey(key, `${label}.${key}`);
+    if (raw === undefined) continue;
+    out[statKey] = assertBoundedNumber(raw, `${label}.${key}`, 0, maxValue);
+  }
+  return out;
+}
+
+function assertSlotFilterConfig(value: unknown): SlotFilterConfig {
+  const candidate = assertObject(value, "Slot filter config");
+  const maxPriceEx =
+    candidate.maxPriceEx === null || candidate.maxPriceEx === undefined
+      ? null
+      : assertBoundedNumber(candidate.maxPriceEx, "maxPriceEx", 0, MAX_FILTER_PRICE_EX);
+
+  const showFirstRaw = candidate.showFirst;
+  let showFirst: TradeShowFirst;
+  if (showFirstRaw === "price") {
+    showFirst = "price";
+  } else {
+    showFirst = assertTradeStatKey(showFirstRaw, "showFirst");
+  }
+
+  if (typeof candidate.rankingMode !== "string" || !VALID_RANKING_MODES.has(candidate.rankingMode)) {
+    throw new TypeError("rankingMode must be '', 'priorities', or 'score'.");
+  }
+
+  if (!Array.isArray(candidate.priorities)) {
+    throw new TypeError("priorities must be an array.");
+  }
+  if (candidate.priorities.length > MAX_FILTER_PRIORITIES) {
+    throw new RangeError(`priorities cannot exceed ${MAX_FILTER_PRIORITIES} entries.`);
+  }
+  const priorities = candidate.priorities.map((entry, idx) =>
+    assertTradeStatKey(entry, `priorities[${idx}]`)
+  );
+
+  return {
+    upgradeKey: assertNonEmptyString(candidate.upgradeKey, "upgradeKey"),
+    maxPriceEx,
+    includeInPerson: assertBoolean(candidate.includeInPerson, "includeInPerson"),
+    minItemLevel: assertBoundedNumber(candidate.minItemLevel, "minItemLevel", 0, MAX_FILTER_ITEM_LEVEL),
+    minOpenSockets: assertBoundedNumber(candidate.minOpenSockets, "minOpenSockets", 0, MAX_FILTER_SOCKETS),
+    allowCorrupted: assertBoolean(candidate.allowCorrupted, "allowCorrupted"),
+    showFirst,
+    rankingMode: candidate.rankingMode as TradeRankingMode,
+    priorities,
+    minScore: assertBoundedNumber(candidate.minScore, "minScore", 0, MAX_FILTER_STAT_VALUE),
+    minStats: assertStatNumberMap(candidate.minStats, "minStats", MAX_FILTER_STAT_VALUE),
+    weights: assertStatNumberMap(candidate.weights, "weights", MAX_FILTER_WEIGHT),
+    watchEnabled: assertBoolean(candidate.watchEnabled, "watchEnabled")
+  };
+}
+
 export function registerPlannerIpcHandlers(
   ipcMain: Pick<IpcMain, "handle">,
   workspace: PlannerApi
@@ -159,6 +273,39 @@ export function registerPlannerIpcHandlers(
       workspace.deleteMilestoneBundle(
         assertNonEmptyString(profileId, "Profile ID"),
         assertNonEmptyString(bundleId, "Milestone Bundle ID")
+      )
+  );
+  ipcMain.handle(
+    IPC_CHANNELS.refreshMarketData,
+    (_event, profileId: unknown, force: unknown) =>
+      workspace.refreshMarketData(
+        assertNonEmptyString(profileId, "Profile ID"),
+        assertOptionalBoolean(force, "force")
+      )
+  );
+  ipcMain.handle(
+    IPC_CHANNELS.searchSlotListings,
+    (_event, profileId: unknown, upgradeKey: unknown, force: unknown) =>
+      workspace.searchSlotListings(
+        assertNonEmptyString(profileId, "Profile ID"),
+        assertNonEmptyString(upgradeKey, "Upgrade key"),
+        assertOptionalBoolean(force, "force")
+      )
+  );
+  ipcMain.handle(
+    IPC_CHANNELS.saveSlotFilter,
+    (_event, profileId: unknown, filter: unknown) =>
+      workspace.saveSlotFilter(
+        assertNonEmptyString(profileId, "Profile ID"),
+        assertSlotFilterConfig(filter)
+      )
+  );
+  ipcMain.handle(
+    IPC_CHANNELS.resetSlotFilter,
+    (_event, profileId: unknown, upgradeKey: unknown) =>
+      workspace.resetSlotFilter(
+        assertNonEmptyString(profileId, "Profile ID"),
+        assertNonEmptyString(upgradeKey, "Upgrade key")
       )
   );
 }

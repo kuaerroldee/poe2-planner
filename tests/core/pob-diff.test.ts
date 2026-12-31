@@ -472,4 +472,187 @@ describe("buildUpgradePlan", () => {
       expect(item.summary).not.toMatch(/^Addresses /);
     }
   });
+
+  it("review-7: includes prerequisite floors from bundles whose member detector threw mid-loop", () => {
+    const snapshot = parseBuild(
+      createDiffSnapshotPob2Xml({
+        fireResist: 75,
+        coldResist: 75,
+        lightningResist: 75,
+        chaosResist: 50,
+        spirit: 130,
+        spiritUnreserved: 30
+      })
+    );
+    const target = parseBuild(createTargetBuildPob2Xml());
+    // Trigger a mid-loop exception in detectJewelUpgrades AFTER jewel:26725 was added to targetKeys.
+    const throwingJewel = {
+      nodeId: 99999,
+      itemId: 99,
+      rarity: "RARE",
+      name: "Broken",
+      baseType: "Emerald",
+      get rawText(): string {
+        throw new Error("Simulated patch parse crash");
+      }
+    };
+    target.jewels.push(throwingJewel);
+
+    const plan = buildUpgradePlan({
+      snapshot,
+      targetBuild: target,
+      milestoneBundles: [
+        {
+          id: "bundle-jewel-crash",
+          name: "Jewel Spirit Swap",
+          notes: "",
+          prerequisites: { minSpirit: 160 },
+          memberKeys: ["jewel:26725"]
+        }
+      ]
+    });
+
+    expect(plan.warnings.some((w) => /jewels/.test(w))).toBe(true);
+    expect(plan.milestoneBundles[0]?.status).toBe("locked");
+    expect(plan.milestoneBundles[0]?.members[0]?.reason).toMatch(/Unverified \(jewels diff skipped\)/);
+    expect(plan.hardDeficits.some((d) => d.id === "spirit" && d.required === 160)).toBe(true);
+  });
+
+  it("ranks within a priority tier by value-per-currency when pricing is provided and omits unavailable costs", () => {
+    const snapshot = parseBuild(
+      createDiffSnapshotPob2Xml({
+        fireResist: 75,
+        coldResist: 75,
+        lightningResist: 75,
+        chaosResist: 50,
+        str: 120,
+        reqStr: 114,
+        spirit: 180,
+        spiritUnreserved: 30
+      })
+    );
+    const target = parseBuild(createTargetBuildPob2Xml());
+    // Start at 4 sockets so upgrading to 5 sockets requires only Greater Jeweller's Orb (38 ex).
+    snapshot.skills[0]!.socketCount = 4;
+
+    const plan = buildUpgradePlan({
+      snapshot,
+      targetBuild: target,
+      pricing: {
+        slotPricesEx: {
+          "gear:Weapon 1": 400,
+          "gear:Body Armour": 200
+        },
+        itemPricesInExalted: {
+          "Greater Jeweller's Orb": 38,
+          "Diluted Liquid Ire": 11,
+          "Concentrated Liquid Suffering": 9,
+          "Liquid Paranoia": 8,
+          "Desert Rune": 2
+        }
+      }
+    });
+
+    const weapon = plan.queue.find((i) => i.key === "gear:Weapon 1")!;
+    const body = plan.queue.find((i) => i.key === "gear:Body Armour")!;
+    const links = plan.queue.find((i) => i.key === "links:Whirling Blades")!;
+    const anoint = plan.queue.find((i) => i.key === "anoint:Amulet")!;
+    const charm = plan.queue.find((i) => i.key === "flask-charm:Charm 1")!;
+
+    expect(weapon.estimatedCostEx).toBe(400);
+    expect(body.estimatedCostEx).toBe(200);
+    expect(links.estimatedCostEx).toBe(38);
+    expect(links.materials).toEqual([{ name: "Greater Jeweller's Orb", costEx: 38 }]);
+    expect(anoint.estimatedCostEx).toBe(28);
+    expect(anoint.materials).toEqual([
+      { name: "Diluted Liquid Ire", costEx: 11 },
+      { name: "Concentrated Liquid Suffering", costEx: 9 },
+      { name: "Liquid Paranoia", costEx: 8 }
+    ]);
+    // Unpriced slot stays null (never fabricated 0)
+    expect(charm.estimatedCostEx).toBeNull();
+    // Inside general tier, anoint (66/28 = 2.36) ranks ahead of links (75/38 = 1.97) and weapon (55/400 = 0.14)
+    expect(plan.queue.indexOf(anoint)).toBeLessThan(plan.queue.indexOf(links));
+    expect(plan.queue.indexOf(links)).toBeLessThan(plan.queue.indexOf(weapon));
+  });
+
+  it("rejects zero-cost prices and quotes exact material quantities for gem quality, skipped Jeweller's Orb tiers, and missing runes", () => {
+    const snapshot = parseBuild(createDiffSnapshotPob2Xml({ spirit: 180 }));
+    const target = parseBuild(createTargetBuildPob2Xml());
+
+    // 3 -> 5 sockets requires both Lesser and Greater Jeweller's Orbs.
+    snapshot.skills[0]!.socketCount = 3;
+    snapshot.skills[0]!.gems = snapshot.skills[0]!.gems.slice(0, 3);
+    snapshot.skills[0]!.gems[0]!.quality = 0;
+    target.skills[0]!.gems[0]!.quality = 20;
+
+    // 1 -> 2 Desert Runes on Body Armour should quote only 1 missing Desert Rune.
+    const snapChest = snapshot.items.find((i) => i.slot === "Body Armour")!;
+    const targetChest = target.items.find((i) => i.slot === "Body Armour")!;
+    snapChest.rawText = `${snapChest.rawText}\n{rune}Desert Rune: +12% to Fire Resistance`;
+    targetChest.rawText = `${targetChest.rawText}\n{rune}Desert Rune: +12% to Fire Resistance\n{rune}Desert Rune: +12% to Fire Resistance`;
+
+    const plan = buildUpgradePlan({
+      snapshot,
+      targetBuild: target,
+      pricing: {
+        slotPricesEx: {
+          "gear:Weapon 1": 0
+        },
+        itemPricesInExalted: {
+          "Lesser Jeweller's Orb": 5,
+          "Greater Jeweller's Orb": 38,
+          "Gemcutter's Prism": 3,
+          "Desert Rune": 2,
+          "Diluted Liquid Ire": 0
+        }
+      }
+    });
+
+    const weapon = plan.queue.find((i) => i.key === "gear:Weapon 1")!;
+    expect(weapon.estimatedCostEx).toBeNull();
+    expect(weapon.priceSource).toBe("unavailable");
+
+    const anoint = plan.queue.find((i) => i.key === "anoint:Amulet")!;
+    expect(anoint.estimatedCostEx).toBeNull();
+
+    const links = plan.queue.find((i) => i.key === "links:Whirling Blades")!;
+    expect(links.estimatedCostEx).toBe(43);
+    expect(links.materials).toEqual([
+      { name: "Lesser Jeweller's Orb", costEx: 5 },
+      { name: "Greater Jeweller's Orb", costEx: 38 }
+    ]);
+
+    const gemUpgrade = plan.queue.find((i) => i.key === "gem:Whirling Blades")!;
+    expect(gemUpgrade.estimatedCostEx).toBe(60);
+    expect(gemUpgrade.materials).toEqual([
+      { name: "Gemcutter's Prism", quantity: 20, costEx: 60 }
+    ]);
+
+    const chestRunes = plan.queue.find((i) => i.key === "rune:Body Armour")!;
+    expect(chestRunes.estimatedCostEx).toBe(2);
+    expect(chestRunes.materials).toEqual([{ name: "Desert Rune", costEx: 2 }]);
+  });
+
+  it("omits rune pricing instead of returning a partial poe.ninja total when any target rune is unrecognized", () => {
+    const snapshot = parseBuild(createDiffSnapshotPob2Xml({ spirit: 180 }));
+    const target = parseBuild(createTargetBuildPob2Xml());
+    const targetChest = target.items.find((i) => i.slot === "Body Armour")!;
+    targetChest.rawText = `${targetChest.rawText}\n{rune}Desert Rune: +12% to Fire Resistance\n{rune}Soul Core of Citaqualotl: +5% to all Elemental Resistances`;
+
+    const plan = buildUpgradePlan({
+      snapshot,
+      targetBuild: target,
+      pricing: {
+        itemPricesInExalted: {
+          "Desert Rune": 2
+        }
+      }
+    });
+
+    const chestRunes = plan.queue.find((i) => i.key === "rune:Body Armour")!;
+    expect(chestRunes.estimatedCostEx).toBeNull();
+    expect(chestRunes.priceSource).toBe("unavailable");
+    expect(chestRunes.materials).toBeUndefined();
+  });
 });
