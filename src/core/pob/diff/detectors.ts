@@ -258,26 +258,30 @@ const KNOWN_RUNE_NAMES = [
   "Soul Core of Azcapa"
 ] as const;
 
-function extractKnownRuneNames(runeLines: string[]): string[] {
-  const found: string[] = [];
-  for (const line of runeLines) {
-    const lower = line.toLowerCase();
-    for (const name of KNOWN_RUNE_NAMES) {
-      if (lower.includes(name.toLowerCase())) {
-        found.push(name);
-      }
+function matchKnownRuneName(line: string): string | null {
+  const lower = line.toLowerCase();
+  for (const name of KNOWN_RUNE_NAMES) {
+    if (lower.includes(name.toLowerCase())) {
+      return name;
     }
   }
-  return found;
+  return null;
 }
 
-function diffMissingRuneNames(currentRunes: string[], targetRunes: string[]): string[] {
+function diffMissingRuneNames(currentRunes: string[], targetRunes: string[]): string[] | undefined {
   const remaining = new Map<string, number>();
-  for (const name of extractKnownRuneNames(currentRunes)) {
-    remaining.set(name, (remaining.get(name) ?? 0) + 1);
+  for (const line of currentRunes) {
+    const name = matchKnownRuneName(line);
+    if (name) {
+      remaining.set(name, (remaining.get(name) ?? 0) + 1);
+    }
   }
   const missing: string[] = [];
-  for (const name of extractKnownRuneNames(targetRunes)) {
+  for (const line of targetRunes) {
+    const name = matchKnownRuneName(line);
+    if (!name) {
+      return undefined;
+    }
     const have = remaining.get(name) ?? 0;
     if (have > 0) {
       remaining.set(name, have - 1);
@@ -285,7 +289,7 @@ function diffMissingRuneNames(currentRunes: string[], targetRunes: string[]): st
       missing.push(name);
     }
   }
-  return missing;
+  return missing.length > 0 ? missing : undefined;
 }
 
 function detectGemAndSocketUpgrades(ctx: DetectorContext): CandidateUpgrade[] {
@@ -674,7 +678,7 @@ function detectRuneUpgrades(ctx: DetectorContext): CandidateUpgrade[] {
       details: targetRunes,
       rawTargetText,
       rawCurrentText,
-      materialNames: missingRunes.length > 0 ? missingRunes : undefined
+      materialNames: missingRunes
     });
   }
 

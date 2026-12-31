@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { UpgradePlan } from "../../core/pob";
 import {
   TRADE_STAT_META,
@@ -54,12 +54,19 @@ export function TradeEditorView({
 }: TradeEditorViewProps) {
   const [draggingIndex, setDraggingIndex] = useState<number | null>(null);
   const [hoverExampleStat, setHoverExampleStat] = useState<TradeStatKey | null>(null);
+  const [minDrafts, setMinDrafts] = useState<Partial<Record<TradeStatKey, string>>>({});
   const listRef = useRef<HTMLOListElement | null>(null);
   const filtersHeadingRef = useRef<HTMLHeadingElement | null>(null);
   const resultsHeadingRef = useRef<HTMLHeadingElement | null>(null);
 
   const searchableItems =
     upgradePlan?.queue.filter((i) => i.subKind === "equipment" || i.subKind === "jewel") ?? [];
+  const activeKey =
+    searchableItems.find((item) => item.key === selectedKey)?.key ?? searchableItems[0]?.key ?? "";
+
+  useEffect(() => {
+    setMinDrafts({});
+  }, [activeKey]);
 
   if (!upgradePlan || searchableItems.length === 0) {
     return (
@@ -272,7 +279,10 @@ export function TradeEditorView({
             <button
               type="button"
               className="text"
-              onClick={() => onResetFilter(activeItem.key, defaults.defaultFilter)}
+              onClick={() => {
+                setMinDrafts({});
+                onResetFilter(activeItem.key, defaults.defaultFilter);
+              }}
             >
               Reset filters
             </button>
@@ -454,15 +464,48 @@ export function TradeEditorView({
                     max={MAX_FILTER_STAT_VALUE}
                     step="any"
                     aria-label={`Minimum ${meta.label}`}
-                    value={minVal === 0 && floor === 0 ? "" : minVal}
+                    value={
+                      minDrafts[key] !== undefined
+                        ? minDrafts[key]
+                        : minVal === 0 && floor === 0
+                          ? ""
+                          : String(minVal)
+                    }
                     placeholder={floor > 0 ? String(floor) : "Any"}
                     onChange={(event) => {
                       const raw = event.target.value;
+                      if (raw === "") {
+                        setMinDrafts((prev) => ({ ...prev, [key]: "" }));
+                        return;
+                      }
+                      const num = Number(raw);
+                      if (!Number.isFinite(num)) {
+                        setMinDrafts((prev) => ({ ...prev, [key]: raw }));
+                        return;
+                      }
+                      if (num > MAX_FILTER_STAT_VALUE) {
+                        setMinDrafts((prev) => ({ ...prev, [key]: String(MAX_FILTER_STAT_VALUE) }));
+                        updateFilter({ minStats: { [key]: MAX_FILTER_STAT_VALUE } });
+                        return;
+                      }
+                      setMinDrafts((prev) => ({ ...prev, [key]: raw }));
+                      if (num >= floor) {
+                        updateFilter({ minStats: { [key]: num } });
+                      }
+                    }}
+                    onBlur={() => {
+                      const draft = minDrafts[key];
+                      if (draft === undefined) return;
+                      setMinDrafts((prev) => {
+                        const next = { ...prev };
+                        delete next[key];
+                        return next;
+                      });
                       const parsed =
-                        raw === ""
+                        draft.trim() === ""
                           ? floor
-                          : Math.min(MAX_FILTER_STAT_VALUE, Math.max(floor, Number(raw)));
-                      if (Number.isFinite(parsed)) {
+                          : Math.min(MAX_FILTER_STAT_VALUE, Math.max(floor, Number(draft)));
+                      if (Number.isFinite(parsed) && parsed !== minVal) {
                         updateFilter({ minStats: { [key]: parsed } });
                       }
                     }}
@@ -647,7 +690,10 @@ export function TradeEditorView({
               <button
                 type="button"
                 className="text"
-                onClick={() => onResetFilter(activeItem.key, defaults.defaultFilter)}
+                onClick={() => {
+                setMinDrafts({});
+                onResetFilter(activeItem.key, defaults.defaultFilter);
+              }}
               >
                 Reset {activeItem.slot} filters
               </button>

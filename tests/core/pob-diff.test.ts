@@ -631,4 +631,26 @@ describe("buildUpgradePlan", () => {
     expect(chestRunes.estimatedCostEx).toBe(2);
     expect(chestRunes.materials).toEqual([{ name: "Desert Rune", costEx: 2 }]);
   });
+
+  it("omits rune pricing instead of returning a partial poe.ninja total when any target rune is unrecognized", () => {
+    const snapshot = parseBuild(createDiffSnapshotPob2Xml({ spirit: 180 }));
+    const target = parseBuild(createTargetBuildPob2Xml());
+    const targetChest = target.items.find((i) => i.slot === "Body Armour")!;
+    targetChest.rawText = `${targetChest.rawText}\n{rune}Desert Rune: +12% to Fire Resistance\n{rune}Soul Core of Citaqualotl: +5% to all Elemental Resistances`;
+
+    const plan = buildUpgradePlan({
+      snapshot,
+      targetBuild: target,
+      pricing: {
+        itemPricesInExalted: {
+          "Desert Rune": 2
+        }
+      }
+    });
+
+    const chestRunes = plan.queue.find((i) => i.key === "rune:Body Armour")!;
+    expect(chestRunes.estimatedCostEx).toBeNull();
+    expect(chestRunes.priceSource).toBe("unavailable");
+    expect(chestRunes.materials).toBeUndefined();
+  });
 });

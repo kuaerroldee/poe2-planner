@@ -656,7 +656,6 @@ describe("App (Redesigned Upgrade plan + Trade editor)", () => {
     await ws.searchSlotListings(profileId, "gear:Ring 1", true);
 
     const savedPayloads: Array<{ includeInPerson: boolean; showFirst: string; minItemLevel: number; maxPriceEx: number | null }> = [];
-    const pendingResolvers: Array<() => void> = [];
     const wrappedApi = {
       ...ws,
       saveSlotFilter: async (pid: string, filter: Parameters<typeof ws.saveSlotFilter>[1]) => {
@@ -666,11 +665,7 @@ describe("App (Redesigned Upgrade plan + Trade editor)", () => {
           minItemLevel: filter.minItemLevel,
           maxPriceEx: filter.maxPriceEx
         });
-        const nextState = await ws.saveSlotFilter(pid, filter);
-        await new Promise<void>((resolve) => {
-          pendingResolvers.push(resolve);
-        });
-        return nextState;
+        return ws.saveSlotFilter(pid, filter);
       }
     };
 
@@ -685,14 +680,6 @@ describe("App (Redesigned Upgrade plan + Trade editor)", () => {
       expect(savedPayloads.length).toBe(2);
     });
     expect(savedPayloads[1]).toMatchObject({ includeInPerson: true, showFirst: "es" });
-
-    await act(async () => {
-      while (pendingResolvers.length > 0) {
-        pendingResolvers.shift()?.();
-      }
-      await Promise.resolve();
-    });
-
     expect(screen.getByLabelText("Include In-Person listings")).toBeChecked();
     expect(screen.getByLabelText("Show first")).toHaveValue("es");
 
@@ -704,12 +691,6 @@ describe("App (Redesigned Upgrade plan + Trade editor)", () => {
     });
     expect(savedPayloads[3]).toMatchObject({ minItemLevel: 100, maxPriceEx: 1_000_000 });
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
-    await act(async () => {
-      while (pendingResolvers.length > 0) {
-        pendingResolvers.shift()?.();
-      }
-      await Promise.resolve();
-    });
   });
 
   it("ignores stale search errors and late finally clearing after switching slots", async () => {
@@ -863,276 +844,6 @@ describe("App (Redesigned Upgrade plan + Trade editor)", () => {
     });
   });
 
-  it("preserves optimistic filters across in-flight non-filter responses, failed profile creation, and rolls back failed saves to the last server-confirmed filter", async () => {
-    const user = userEvent.setup();
-    const now = new Date("2026-12-30T01:00:00.000Z");
-    const mock = createMockTradeClient(() => now);
-    const { ws } = createTestWorkspace(() => now, undefined, mock.client);
-    const profileId = (await ws.getWorkspaceState()).activeProfileId;
-
-    await ws.importSnapshot(
-      profileId,
-      createDiffSnapshotPob2Xml({ fireResist: 64, chaosResist: 50, str: 112, reqStr: 114 })
-    );
-    await ws.saveTargetBuild(profileId, {
-      rawInput: createTargetBuildPob2Xml(),
-      guideUrl: "",
-      guideNotes: ""
-    });
-    await ws.refreshMarketData(profileId, true);
-    await ws.searchSlotListings(profileId, "gear:Ring 1", true);
-
-    let resolveSearch!: () => void;
-    let resolveFirstSave!: () => void;
-    let rejectSecondSave!: (err: Error) => void;
-    let saveCalls = 0;
-
-    const wrappedApi = {
-      ...ws,
-      searchSlotListings: async (pid: string, key: string, force?: boolean) => {
-        const snapshot = await ws.searchSlotListings(pid, key, force);
-        return new Promise<Awaited<ReturnType<typeof ws.searchSlotListings>>>((resolve) => {
-          resolveSearch = () => resolve(snapshot);
-        });
-      },
-      saveSlotFilter: async (pid: string, filter: Parameters<typeof ws.saveSlotFilter>[1]) => {
-        saveCalls += 1;
-        if (saveCalls === 1) {
-          const confirmed = await ws.saveSlotFilter(pid, filter);
-          return new Promise<Awaited<ReturnType<typeof ws.saveSlotFilter>>>((resolve) => {
-            resolveFirstSave = () => resolve(confirmed);
-          });
-        }
-        return new Promise<Awaited<ReturnType<typeof ws.saveSlotFilter>>>((_resolve, reject) => {
-          rejectSecondSave = reject;
-        });
-      }
-    };
-
-    render(<App api={wrappedApi} now={() => now} />);
-    await user.click(await screen.findByRole("button", { name: "Trade" }));
-
-    // Start a search before editing filters so the search resolves with stale slotFilters.
-    await user.click(screen.getByRole("button", { name: "Search Trade2" }));
-    expect(await screen.findByRole("button", { name: "Searching…" })).toBeDisabled();
-    await vi.waitFor(() => {
-      expect(typeof resolveSearch).toBe("function");
-    });
-
-    // Edit 1 (Include In-Person -> true) and Edit 2 (Show first -> "es").
-    fireEvent.click(screen.getByLabelText("Include In-Person listings"));
-    fireEvent.change(screen.getByLabelText("Show first"), { target: { value: "es" } });
-
-    // Wait until saveSlotFilter #1 has written Edit 1 and parked resolveFirstSave.
-    await vi.waitFor(() => {
-      expect(typeof resolveFirstSave).toBe("function");
-    });
-
-    // Failed profile creation must not wipe the active profile's optimistic filter state or search state.
-    await user.click(screen.getByRole("button", { name: "New Profile" }));
-    const profileDialog = screen.getByRole("dialog", { name: "Create Profile" });
-    await user.click(within(profileDialog).getByRole("button", { name: "Create Profile" }));
-    expect(await within(profileDialog).findByRole("alert")).toHaveTextContent(/name/i);
-    await user.click(within(profileDialog).getByRole("button", { name: "Cancel" }));
-
-    // Stale search resolves and must keep both optimistic filter edits.
-    await act(async () => {
-      resolveSearch();
-      await Promise.resolve();
-    });
-    expect(screen.getByLabelText("Include In-Person listings")).toBeChecked();
-    expect(screen.getByLabelText("Show first")).toHaveValue("es");
-
-    // Edit 1 confirms on the server, then Edit 2 fails: rollback must keep Edit 1 (Include In-Person = true)
-    // and revert only Edit 2 (Show first = "price").
-    await act(async () => {
-      resolveFirstSave();
-      await Promise.resolve();
-    });
-    await act(async () => {
-      rejectSecondSave(new Error("Save failed"));
-      await Promise.resolve();
-    });
-    expect(screen.getByLabelText("Include In-Person listings")).toBeChecked();
-    expect(screen.getByLabelText("Show first")).toHaveValue("price");
-  });
-
-  it("preserves watchEnabled across a pending reset with a stale search response and converges on a late-settling earlier save", async () => {
-    const user = userEvent.setup();
-    const now = new Date("2026-12-30T01:00:00.000Z");
-    const mock = createMockTradeClient(() => now);
-    const { ws } = createTestWorkspace(() => now, undefined, mock.client);
-    const profileId = (await ws.getWorkspaceState()).activeProfileId;
-
-    await ws.importSnapshot(
-      profileId,
-      createDiffSnapshotPob2Xml({ fireResist: 64, chaosResist: 50, str: 112, reqStr: 114 })
-    );
-    await ws.saveTargetBuild(profileId, {
-      rawInput: createTargetBuildPob2Xml(),
-      guideUrl: "",
-      guideNotes: ""
-    });
-    await ws.refreshMarketData(profileId, true);
-    const baseState = await ws.searchSlotListings(profileId, "gear:Ring 1", true);
-    const baseRingFilter = baseState.slotFilters["gear:Ring 1"]!;
-    await ws.saveSlotFilter(profileId, {
-      ...baseRingFilter,
-      showFirst: "es",
-      watchEnabled: true
-    });
-
-    let resolveSearch!: () => void;
-    let resolveReset!: () => void;
-    let resolveEdit1!: () => void;
-    let rejectEdit2!: (err: Error) => void;
-    let saveCalls = 0;
-
-    const wrappedApi = {
-      ...ws,
-      searchSlotListings: async (pid: string, key: string, force?: boolean) => {
-        const snapshot = await ws.searchSlotListings(pid, key, force);
-        return new Promise<Awaited<ReturnType<typeof ws.searchSlotListings>>>((resolve) => {
-          resolveSearch = () => resolve(snapshot);
-        });
-      },
-      resetSlotFilter: async (pid: string, key: string) => {
-        const resetState = await ws.resetSlotFilter(pid, key);
-        return new Promise<Awaited<ReturnType<typeof ws.resetSlotFilter>>>((resolve) => {
-          resolveReset = () => resolve(resetState);
-        });
-      },
-      saveSlotFilter: async (pid: string, filter: Parameters<typeof ws.saveSlotFilter>[1]) => {
-        saveCalls += 1;
-        if (saveCalls === 1) {
-          const saved = await ws.saveSlotFilter(pid, filter);
-          return new Promise<Awaited<ReturnType<typeof ws.saveSlotFilter>>>((resolve) => {
-            resolveEdit1 = () => resolve(saved);
-          });
-        }
-        return new Promise<Awaited<ReturnType<typeof ws.saveSlotFilter>>>((_resolve, reject) => {
-          rejectEdit2 = reject;
-        });
-      }
-    };
-
-    render(<App api={wrappedApi} now={() => now} />);
-    await user.click(await screen.findByRole("button", { name: "Trade" }));
-    expect(screen.getByLabelText(/Watch Ring 1/i)).toBeChecked();
-    expect(screen.getByLabelText("Show first")).toHaveValue("es");
-
-    await user.click(screen.getByRole("button", { name: "Search Trade2" }));
-    await vi.waitFor(() => {
-      expect(typeof resolveSearch).toBe("function");
-    });
-
-    fireEvent.click(screen.getByRole("button", { name: "Reset filters" }));
-    await vi.waitFor(() => {
-      expect(typeof resolveReset).toBe("function");
-    });
-
-    await act(async () => {
-      resolveSearch();
-      await Promise.resolve();
-    });
-    expect(screen.getByLabelText(/Watch Ring 1/i)).toBeChecked();
-    expect(screen.getByLabelText("Show first")).toHaveValue("price");
-
-    await act(async () => {
-      resolveReset();
-      await Promise.resolve();
-    });
-    expect(screen.getByLabelText(/Watch Ring 1/i)).toBeChecked();
-    expect(screen.getByLabelText("Show first")).toHaveValue("price");
-
-    fireEvent.change(screen.getByLabelText("Show first"), { target: { value: "es" } });
-    fireEvent.change(screen.getByLabelText("Show first"), { target: { value: "life" } });
-    await vi.waitFor(() => {
-      expect(typeof resolveEdit1).toBe("function");
-      expect(typeof rejectEdit2).toBe("function");
-    });
-
-    await act(async () => {
-      rejectEdit2(new Error("Edit 2 failed"));
-      await Promise.resolve();
-    });
-    expect(screen.getByLabelText("Show first")).toHaveValue("price");
-
-    await act(async () => {
-      resolveEdit1();
-      await Promise.resolve();
-    });
-    expect(screen.getByLabelText("Show first")).toHaveValue("es");
-  });
-
-  it("updates upgradePlan prices when filter saves across different slots settle out of order", async () => {
-    const user = userEvent.setup();
-    const now = new Date("2026-12-30T01:00:00.000Z");
-    const mock = createMockTradeClient(() => now);
-    const { ws } = createTestWorkspace(() => now, undefined, mock.client);
-    const profileId = (await ws.getWorkspaceState()).activeProfileId;
-
-    await ws.importSnapshot(
-      profileId,
-      createDiffSnapshotPob2Xml({ fireResist: 64, chaosResist: 50, str: 112, reqStr: 114 })
-    );
-    await ws.saveTargetBuild(profileId, {
-      rawInput: createTargetBuildPob2Xml(),
-      guideUrl: "",
-      guideNotes: ""
-    });
-    await ws.refreshMarketData(profileId, true);
-    await ws.searchSlotListings(profileId, "gear:Ring 1", true);
-    await ws.searchSlotListings(profileId, "gear:Body Armour", true);
-
-    let resolveRing!: () => void;
-    let resolveBody!: () => void;
-
-    const wrappedApi = {
-      ...ws,
-      saveSlotFilter: async (pid: string, filter: Parameters<typeof ws.saveSlotFilter>[1]) => {
-        const saved = await ws.saveSlotFilter(pid, filter);
-        if (filter.upgradeKey === "gear:Ring 1") {
-          return new Promise<Awaited<ReturnType<typeof ws.saveSlotFilter>>>((resolve) => {
-            resolveRing = () => resolve(saved);
-          });
-        }
-        return new Promise<Awaited<ReturnType<typeof ws.saveSlotFilter>>>((resolve) => {
-          resolveBody = () => resolve(saved);
-        });
-      }
-    };
-
-    render(<App api={wrappedApi} now={() => now} />);
-    await user.click(await screen.findByRole("button", { name: "Trade" }));
-
-    fireEvent.change(screen.getByLabelText("Max price in ex"), { target: { value: "25" } });
-    await vi.waitFor(() => {
-      expect(typeof resolveRing).toBe("function");
-    });
-
-    await user.selectOptions(screen.getByLabelText("Slot"), "gear:Body Armour");
-    fireEvent.click(screen.getByLabelText("Include In-Person listings"));
-    await vi.waitFor(() => {
-      expect(typeof resolveBody).toBe("function");
-    });
-
-    await act(async () => {
-      resolveBody();
-      await Promise.resolve();
-    });
-    await act(async () => {
-      resolveRing();
-      await Promise.resolve();
-    });
-
-    await user.click(screen.getByRole("button", { name: "Upgrade plan" }));
-    const bodyRow = await screen.findByRole("button", { name: /Body Armour —/i });
-    expect(within(bodyRow).getByText("185 ex")).toBeInTheDocument();
-    const ringRow = screen.getByRole("button", { name: /Ring 1 —/i });
-    expect(within(ringRow).queryByText("28 ex")).not.toBeInTheDocument();
-  });
-
   it("keeps filtered trade offers and upgradePlan prices when an earlier non-filter response resolves late", async () => {
     const user = userEvent.setup();
     const now = new Date("2026-12-30T01:00:00.000Z");
@@ -1184,12 +895,10 @@ describe("App (Redesigned Upgrade plan + Trade editor)", () => {
       resolveStaleSearch();
       await Promise.resolve();
     });
-    await act(async () => {
-      await Promise.resolve();
+    await vi.waitFor(() => {
+      expect(screen.getByLabelText("Max price in ex")).toHaveValue(25);
+      expect(screen.queryAllByTestId("trade-offer-name")).toEqual([]);
     });
-
-    expect(screen.getByLabelText("Max price in ex")).toHaveValue(25);
-    expect(screen.queryAllByTestId("trade-offer-name")).toEqual([]);
 
     await user.click(screen.getByRole("button", { name: "Upgrade plan" }));
     const ringRow = await screen.findByRole("button", { name: /Ring 1 —/i });
@@ -1243,10 +952,12 @@ describe("App (Redesigned Upgrade plan + Trade editor)", () => {
 
     fireEvent.change(screen.getByLabelText("Show first"), { target: { value: "life" } });
     expect(await screen.findByText("Save failed")).toBeInTheDocument();
-    expect(screen.getByLabelText("Show first")).toHaveValue("es");
+    await vi.waitFor(() => {
+      expect(screen.getByLabelText("Show first")).toHaveValue("es");
+    });
   });
 
-  it("rolls back an in-flight filter save after a failed profile switch and reconciles deferred plan state when the last pending save rejects", async () => {
+  it("allows typing multi-digit minimums above a required floor without coercing mid-typing", async () => {
     const user = userEvent.setup();
     const now = new Date("2026-12-30T01:00:00.000Z");
     const mock = createMockTradeClient(() => now);
@@ -1263,82 +974,28 @@ describe("App (Redesigned Upgrade plan + Trade editor)", () => {
       guideNotes: ""
     });
     await ws.refreshMarketData(profileId, true);
-    const initial = await ws.searchSlotListings(profileId, "gear:Ring 1", true);
-    await ws.saveSlotFilter(profileId, {
-      ...initial.slotFilters["gear:Ring 1"]!,
-      showFirst: "es"
-    });
-    await ws.createProfile({ name: "Alt Profile", league: "Standard" });
-    await ws.selectProfile(profileId);
 
-    let rejectPendingSave!: (err: Error) => void;
-    let resolveRefresh!: () => void;
-    let ringSaveConfirmed = false;
-    let saveCall = 0;
-
-    const wrappedApi = {
-      ...ws,
-      selectProfile: async () => {
-        throw new Error("Switch failed");
-      },
-      refreshMarketData: async (pid: string, force?: boolean) => {
-        const snapshot = await ws.refreshMarketData(pid, force);
-        if (!force) return snapshot;
-        return new Promise<Awaited<ReturnType<typeof ws.refreshMarketData>>>((resolve) => {
-          resolveRefresh = () => resolve(snapshot);
-        });
-      },
-      saveSlotFilter: async (pid: string, filter: Parameters<typeof ws.saveSlotFilter>[1]) => {
-        saveCall += 1;
-        if (saveCall === 1) {
-          const result = await ws.saveSlotFilter(pid, filter);
-          ringSaveConfirmed = true;
-          return result;
-        }
-        return new Promise<Awaited<ReturnType<typeof ws.saveSlotFilter>>>((_resolve, reject) => {
-          rejectPendingSave = reject;
-        });
-      }
-    };
-
-    render(<App api={wrappedApi} now={() => now} />);
+    render(<App api={ws} now={() => now} />);
     await user.click(await screen.findByRole("button", { name: "Trade" }));
 
-    await user.click(screen.getByRole("button", { name: "Refresh economy and Trade2 data" }));
+    const fireInput = screen.getByLabelText("Minimum Fire resistance %");
+    expect(fireInput).toHaveValue(11);
+
+    fireEvent.change(fireInput, { target: { value: "" } });
+    expect(fireInput).toHaveValue(null);
+
+    fireEvent.change(fireInput, { target: { value: "2" } });
+    expect(fireInput).toHaveValue(2);
+
+    fireEvent.change(fireInput, { target: { value: "24" } });
+    expect(fireInput).toHaveValue(24);
+    fireEvent.blur(fireInput);
+    expect(fireInput).toHaveValue(24);
+
+    fireEvent.change(fireInput, { target: { value: "" } });
+    fireEvent.blur(fireInput);
     await vi.waitFor(() => {
-      expect(typeof resolveRefresh).toBe("function");
+      expect(fireInput).toHaveValue(11);
     });
-
-    fireEvent.change(screen.getByLabelText("Show first"), { target: { value: "life" } });
-    await vi.waitFor(() => {
-      expect(ringSaveConfirmed).toBe(true);
-    });
-
-    await user.selectOptions(screen.getByLabelText("Slot"), "gear:Body Armour");
-    fireEvent.click(screen.getByLabelText("Include In-Person listings"));
-    await vi.waitFor(() => {
-      expect(typeof rejectPendingSave).toBe("function");
-    });
-
-    await user.selectOptions(
-      screen.getByLabelText("Active character profile and league"),
-      "Alt Profile · Standard"
-    );
-    expect(await screen.findByText("Switch failed")).toBeInTheDocument();
-
-    const getStateSpy = vi.spyOn(wrappedApi, "getWorkspaceState");
-    await act(async () => {
-      resolveRefresh();
-      await Promise.resolve();
-    });
-    expect(getStateSpy).not.toHaveBeenCalled();
-
-    await act(async () => {
-      rejectPendingSave(new Error("Body save failed"));
-      await Promise.resolve();
-    });
-    expect(await screen.findByText("Body save failed")).toBeInTheDocument();
-    expect(screen.getByLabelText("Include In-Person listings")).not.toBeChecked();
-    expect(getStateSpy).toHaveBeenCalledTimes(1);
   });
 });

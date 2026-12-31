@@ -340,6 +340,49 @@ describe("deriveSlotTradeDefaults and buildTrade2SearchPayload", () => {
         .type_filters.filters.category.option
     ).toBe("armour.focus");
   });
+
+  it("omits server-side weight minScore when any weighted stat is unmapped so matching() enforces minScore locally", () => {
+    const ringItem = {
+      key: "gear:Ring 2",
+      category: "gear" as const,
+      subKind: "equipment" as const,
+      slot: "Ring 2",
+      title: "Ring 2",
+      summary: "",
+      currentText: "",
+      targetText: "",
+      priorityTier: "cap-fix" as const,
+      priorityScore: 100,
+      bundleId: null,
+      bundleName: null,
+      bundleLocked: false,
+      lockReason: null,
+      addressesDeficits: [],
+      details: []
+    };
+    const scoreFilter = makeFilter(RING_DEFAULTS, {
+      rankingMode: "score",
+      minScore: 98,
+      weights: { fire: 0, str: 0, life: 0.5, es: 1, chaos: 0, cold: 0, lightning: 0 }
+    });
+
+    const catalogMissingEs: TradeCatalogSnapshot = {
+      ...CATALOG,
+      stats: CATALOG.stats.filter((s) => s.id !== "explicit.stat_es")
+    };
+    const unmapped = buildTrade2SearchPayload(ringItem, RING_DEFAULTS, scoreFilter, catalogMissingEs);
+    const unmappedWeightGroup = (
+      unmapped.payload.query.stats as Array<{ type: string; value?: { min?: number } }>
+    ).find((g) => g.type === "weight");
+    expect(unmappedWeightGroup?.value).toBeUndefined();
+    expect(unmapped.warnings.some((w) => /es/i.test(w))).toBe(true);
+
+    const mapped = buildTrade2SearchPayload(ringItem, RING_DEFAULTS, scoreFilter, CATALOG);
+    const mappedWeightGroup = (
+      mapped.payload.query.stats as Array<{ type: string; value?: { min?: number } }>
+    ).find((g) => g.type === "weight");
+    expect(mappedWeightGroup?.value).toEqual({ min: 98 });
+  });
 });
 
 describe("evaluateOpenSocketCredit", () => {

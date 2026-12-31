@@ -236,6 +236,7 @@ export function buildTrade2SearchPayload(
   const andFilters: Array<Record<string, unknown>> = [];
   const countGroups: Array<Record<string, unknown>> = [];
   const weightFilters: Array<Record<string, unknown>> = [];
+  let hasUnmappedWeight = false;
   const emptySocketStatId =
     catalog?.stats.find((entry) => /\bempty\s+rune\s+socket/i.test(entry.text))?.id ?? null;
 
@@ -247,6 +248,9 @@ export function buildTrade2SearchPayload(
     if (!statId) {
       if (minVal > 0 || weightVal > 0) {
         warnings.push(`Unmapped Trade2 stat "${statKey}" — filter applied locally only.`);
+      }
+      if (weightVal > 0) {
+        hasUnmappedWeight = true;
       }
       continue;
     }
@@ -292,7 +296,7 @@ export function buildTrade2SearchPayload(
   statsGroups.push(...countGroups);
   if (weightFilters.length > 0) {
     const group: Record<string, unknown> = { type: "weight", filters: weightFilters };
-    if (effective.rankingMode === "score" && effective.minScore > 0) {
+    if (effective.rankingMode === "score" && effective.minScore > 0 && !hasUnmappedWeight) {
       group.value = { min: effective.minScore };
     }
     statsGroups.push(group);
