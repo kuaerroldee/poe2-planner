@@ -212,3 +212,28 @@ it.skipIf(!hasLuaJit).each([
 ])("skips %s when the main skill group excludes that weapon set", async (_label, upgradeKey, lockedSkillSet) => {
   await expect(verifyWeaponSetStub(weaponSetStub(lockedSkillSet), upgradeKey)).resolves.toEqual([null]);
 });
+
+it.each([false, true])("tracks linked worktree revisions for src selection: %s", async (selectSrc) => {
+  const repo = await realpath(await mkdtemp(path.join(tmpdir(), "planner-worktree-")));
+  try {
+    const checkout = path.join(repo, "checkout");
+    const common = path.join(repo, "git");
+    const gitDir = path.join(common, "worktrees", "checkout");
+    await mkdir(path.join(checkout, "src"), { recursive: true });
+    await mkdir(gitDir, { recursive: true });
+    await mkdir(path.join(common, "refs", "heads"), { recursive: true });
+    await writeFile(path.join(checkout, ".git"), `gitdir: ${gitDir}\n`);
+    await writeFile(path.join(gitDir, "commondir"), "../..\n");
+    await writeFile(path.join(gitDir, "HEAD"), "ref: refs/heads/test\n");
+    await writeFile(path.join(common, "packed-refs"), "1111111111111111111111111111111111111111 refs/heads/test\n");
+    await writeFile(path.join(checkout, "src", "HeadlessWrapper.lua"), "");
+    await writeFile(path.join(repo, "luajit"), "", { mode: 0o755 });
+    const chosen = { pob2Directory: selectSrc ? path.join(checkout, "src") : checkout, luaJitPath: path.join(repo, "luajit") };
+    const first = (await resolvePob2Runtime(chosen, chosen))!.fingerprint;
+    await writeFile(path.join(common, "refs", "heads", "test"), "2222222222222222222222222222222222222222\n");
+    const second = (await resolvePob2Runtime(chosen, chosen))!.fingerprint;
+    expect(second).not.toBe(first);
+    await writeFile(path.join(gitDir, "HEAD"), "3333333333333333333333333333333333333333\n");
+    expect((await resolvePob2Runtime(chosen, chosen))!.fingerprint).not.toBe(second);
+  } finally { await rm(repo, { recursive: true, force: true }); }
+});

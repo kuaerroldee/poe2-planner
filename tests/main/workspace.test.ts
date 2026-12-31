@@ -1492,10 +1492,14 @@ it("approves PoB2 paths saved before native selection once, after validating the
   const saved = { pob2Directory: folder + path.sep, luaJitPath: path.join(folder, "luajit") };
   const canonical = { pob2Directory: realpathSync(folder), luaJitPath: realpathSync(saved.luaJitPath) };
 
-  const ws = openPlannerWorkspace({ userDataDir: createTempUserDataDir() });
+  const userDataDir = createTempUserDataDir();
+  const ws = openPlannerWorkspace({ userDataDir });
   try {
     const profileId = (await ws.getWorkspaceState()).activeProfileId;
     ws.writeSetup(profileId, "Standard", { ...saved, credentials: {} });
+    const legacy = new DatabaseSync(path.join(userDataDir, "poe2planner.sqlite"));
+    legacy.prepare("DELETE FROM app_state WHERE key = ?").run("native_pob2_installation");
+    legacy.close();
     await ws.adoptSavedPob2Installation();
     expect(ws.readChosenPob2Installation()).toEqual(canonical);
     await expect(resolvePob2Runtime(ws.readSetup().settings, ws.readChosenPob2Installation()))
@@ -1548,4 +1552,24 @@ it("invalidates an in-flight verification when profiles switch away and back", a
   } finally {
     ws.close();
   }
+});
+
+it("retries unavailable legacy paths but does not adopt newly typed paths", async () => {
+  const folder = createTempUserDataDir();
+  const dir = createTempUserDataDir();
+  const ws = openPlannerWorkspace({ userDataDir: dir });
+  try {
+    const profile = (await ws.getWorkspaceState()).activeProfileId;
+    const saved = { pob2Directory: folder, luaJitPath: path.join(folder, "luajit"), credentials: {} };
+    ws.writeSetup(profile, "Standard", saved);
+    const legacy = new DatabaseSync(path.join(dir, "poe2planner.sqlite"));
+    legacy.prepare("DELETE FROM app_state WHERE key = ?").run("native_pob2_installation");
+    legacy.close();
+    await ws.adoptSavedPob2Installation();
+    expect(ws.readChosenPob2Installation()).toBeNull();
+    writeFileSync(path.join(folder, "HeadlessWrapper.lua"), "");
+    writeFileSync(saved.luaJitPath, "", { mode: 0o755 });
+    await ws.adoptSavedPob2Installation();
+    expect(ws.readChosenPob2Installation()).toEqual({ pob2Directory: realpathSync(folder), luaJitPath: realpathSync(saved.luaJitPath) });
+  } finally { ws.close(); }
 });

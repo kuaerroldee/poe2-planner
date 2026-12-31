@@ -911,6 +911,8 @@ export function openPlannerWorkspace(options: OpenPlannerWorkspaceOptions): Plan
       const stored = getAppState("setup_settings");
       const settings = stored === null ? null : JSON.parse(stored) as StoredSetup;
       const paths = settings && await canonicalInstallation(settings).catch(() => null);
+      if (getAppState("native_pob2_installation") !== null || getAppState("setup_settings") !== stored) return;
+      if (!paths && settings?.pob2Directory && settings.luaJitPath) return;
       runInTransaction(db, () => {
         if (paths) setAppState("setup_settings", JSON.stringify({ ...settings, ...paths }));
         setAppState("native_pob2_installation", JSON.stringify(paths));
@@ -1028,6 +1030,12 @@ export function openPlannerWorkspace(options: OpenPlannerWorkspaceOptions): Plan
           db.prepare("UPDATE profiles SET league = ?, updated_at = ? WHERE id = ?")
             .run(league, clock().toISOString(), profileId);
           db.prepare("DELETE FROM slot_trade_results_cache WHERE profile_id = ?").run(profileId);
+        }
+        const previous = getAppState("setup_settings");
+        const previousSettings = previous === null ? null : JSON.parse(previous) as StoredSetup;
+        if (getAppState("native_pob2_installation") === null &&
+            (previousSettings?.pob2Directory !== settings.pob2Directory || previousSettings?.luaJitPath !== settings.luaJitPath)) {
+          setAppState("native_pob2_installation", "null");
         }
         setAppState("setup_settings", JSON.stringify(settings));
         if (pendingPob2Installation?.pob2Directory === settings.pob2Directory &&

@@ -50,10 +50,19 @@ export async function canonicalInstallation(input: Pob2Installation): Promise<Po
 
 async function gitRevision(root: string): Promise<string> {
   const dotGit = path.join(root, ".git");
-  const head = (await readFile(path.join(dotGit, "HEAD"), "utf8").catch(() => "")).trim();
+  const pointer = await readFile(dotGit, "utf8").catch(() => "");
+  const matchPointer = /^gitdir: (.+)\s*$/m.exec(pointer);
+  const gitDir = matchPointer ? path.resolve(root, matchPointer[1]!.trim()) : dotGit;
+  const common = (await readFile(path.join(gitDir, "commondir"), "utf8").catch(() => "")).trim();
+  const commonDir = common ? path.resolve(gitDir, common) : gitDir;
+  const head = (await readFile(path.join(gitDir, "HEAD"), "utf8").catch(() => "")).trim();
   const match = /^ref: (refs\/(?:heads|tags)\/[a-zA-Z0-9_./-]+)$/.exec(head);
   if (!match || match[1]!.split("/").includes("..")) return head;
-  return (await readFile(path.join(dotGit, match[1]!), "utf8").catch(() => head)).trim();
+  const ref = match[1]!;
+  const loose = await readFile(path.join(commonDir, ref), "utf8").catch(() => "");
+  if (loose) return loose.trim();
+  const packed = await readFile(path.join(commonDir, "packed-refs"), "utf8").catch(() => "");
+  return packed.split("\n").find((line) => line.endsWith(` ${ref}`))?.split(" ")[0] ?? head;
 }
 
 export async function resolvePob2Runtime(
