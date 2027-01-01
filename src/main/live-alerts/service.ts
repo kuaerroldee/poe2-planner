@@ -11,7 +11,8 @@ import { createDiscordAlertDispatcher } from "./discord";
 import { connectTradeLiveSocket } from "./socket";
 
 export function createLiveAlertsService(
-  workspace: PlannerWorkspace,
+  workspace: Pick<PlannerWorkspace, "getLiveWatchPlan" | "readLiveAlerts" | "recordLiveOffers" |
+    "saveLiveAlertSettings" | "markLiveAlertsRead" | "dismissLiveAlert" | "markLiveAlertBought" | "resumeLiveWatch">,
   trade: Trade2Client,
   tradeLimiter: TradeRateLimiter,
   readCredential: (kind: CredentialKind) => string | undefined,
@@ -20,6 +21,7 @@ export function createLiveAlertsService(
   const shutdown = new AbortController();
   const queueDiscord = createDiscordAlertDispatcher(() => credential("discordWebhook"), shutdown.signal);
   let liveRetryAt = 0;
+  let paused = false;
 
   function liveDelay() {
     return Math.max(liveRetryAt - Date.now(), tradeLimiter.requiredDelayMs("live"));
@@ -69,7 +71,7 @@ export function createLiveAlertsService(
     if (shutdown.signal.aborted) return;
     const { targets, settings } = workspace.getLiveWatchPlan();
     const session = credential("poeSession");
-    watcher.reconcile(targets, settings.maxWatches, session && validPoeSession(session) ? session : undefined);
+    watcher.reconcile(paused ? [] : targets, settings.maxWatches, session && validPoeSession(session) ? session : undefined);
   }
 
   const api: Omit<LiveAlertsApi, "subscribeLiveAlerts"> = {
@@ -106,6 +108,12 @@ export function createLiveAlertsService(
   return {
     api,
     reconcile,
+    status: () => ({ ...watcher.status(), paused }),
+    setPaused(next: boolean) {
+      if (shutdown.signal.aborted || paused === next) return;
+      paused = next;
+      reconcile();
+    },
     stop() {
       shutdown.abort();
       watcher.stop();

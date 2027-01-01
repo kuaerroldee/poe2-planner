@@ -31,7 +31,7 @@ function isInsideOrEqual(target: string, parent: string, platform: NodeJS.Platfo
     normalizePath(parent, platform),
     normalizePath(target, platform)
   );
-  return relative === "" || (!relative.startsWith("..") && !pathImpl.isAbsolute(relative));
+  return relative === "" || (!relative.startsWith(`..${pathImpl.sep}`) && relative !== ".." && !pathImpl.isAbsolute(relative));
 }
 
 export function resolveUserDataDir(options: ResolveUserDataDirOptions): string {

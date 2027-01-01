@@ -1,7 +1,9 @@
 import { EventEmitter } from "node:events";
 import { afterEach, expect, it, vi } from "vitest";
-import { Trade2Client } from "../../src/core/trade";
+import { Trade2Client, TradeRateLimiter } from "../../src/core/trade";
 import { createLiveWatcher } from "../../src/core/watcher/watcher";
+import { createLiveAlertsService } from "../../src/main/live-alerts/service";
+import type { SlotWatch } from "../../src/main/workspace/live-watch-plan";
 import { connectTradeLiveSocket } from "../../src/main/live-alerts/socket";
 import { createDiscordAlertDispatcher, sendDiscordAlert } from "../../src/main/live-alerts/discord";
 import { registerLiveAlertsIpcHandlers } from "../../src/main/ipc";
@@ -200,5 +202,55 @@ it("sends the queued 429 retry even when its timer wakes before the Retry-After 
     expect(sentAt[1]! - sentAt[0]!).toBeGreaterThanOrEqual(100);
   } finally {
     clock.mockRestore();
+  }
+});
+
+it("pauses all sockets for the session and resumes configured watches without changing saved settings", async () => {
+  vi.useFakeTimers();
+  const target = {
+    key: "gear:Ring 1", revision: "v1", league: "Standard", payload: {}, rates: null
+  } as SlotWatch;
+  const settings = { maxWatches: 6, chime: true };
+  const workspace = {
+    getLiveWatchPlan: () => ({ targets: [target], settings }),
+    readLiveAlerts: () => ({ profileId: "test", unreadCount: 0, pausedKeys: [], alerts: [], settings }),
+    recordLiveOffers: vi.fn(),
+    saveLiveAlertSettings: vi.fn(),
+    markLiveAlertsRead: vi.fn(),
+    dismissLiveAlert: vi.fn(),
+    markLiveAlertBought: vi.fn(),
+    resumeLiveWatch: vi.fn()
+  };
+  const search = vi.fn<typeof fetch>(async () => Response.json({ id: "search-id", result: [] }));
+  const limiter = new TradeRateLimiter();
+  const service = createLiveAlertsService(
+    workspace, new Trade2Client({ fetchFn: search, rateLimiter: limiter }), limiter,
+    () => "fixture-session", vi.fn()
+  );
+  try {
+    service.reconcile();
+    await vi.advanceTimersByTimeAsync(750);
+    const openSocket = lastSocket();
+    openSocket.emit("open");
+    expect(service.status()).toMatchObject({ activeCount: 1, paused: false });
+    service.setPaused(true);
+    expect(openSocket.terminate).toHaveBeenCalledOnce();
+    expect(service.status()).toMatchObject({ activeCount: 0, paused: true });
+    service.reconcile();
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(search).toHaveBeenCalledOnce();
+
+    service.setPaused(false);
+    await vi.advanceTimersByTimeAsync(750);
+    const reopened = lastSocket();
+    expect(reopened).not.toBe(openSocket);
+    reopened.emit("open");
+    expect(service.status()).toMatchObject({ activeCount: 1, paused: false });
+    expect(workspace.saveLiveAlertSettings).not.toHaveBeenCalled();
+    expect(workspace.resumeLiveWatch).not.toHaveBeenCalled();
+    service.stop();
+    expect(reopened.terminate).toHaveBeenCalledOnce();
+  } finally {
+    service.stop();
   }
 });
