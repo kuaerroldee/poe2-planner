@@ -88,7 +88,7 @@ it("rejects colon-separated session values across preset fields and encoded buil
 });
 
 it("preserves session warnings and rejects encoded webhook URLs", () => {
-  const warning = "POESESSID: never share this cookie";
+  const warning = "POESESSID: never, ever share this cookie";
   for (const input of [
     { ...preset, targetBuild: { ...preset.targetBuild, guideNotes: warning } },
     { ...preset, targetBuild: { ...preset.targetBuild, pob2Export: encodePob2ShareCode(
@@ -99,7 +99,9 @@ it("preserves session warnings and rejects encoded webhook URLs", () => {
   for (const url of [
     "https://discord.com/api/webhooks/123/%61bc",
     "https://%64iscord.com/%61pi/%77ebhooks/123/a%62c",
-    "https://discord.com/api/%2577ebhooks/123/abc"
+    "https://discord.com/api/%2577ebhooks/123/abc",
+    "https://DiscordApp.com:443/api/webhooks/123/token",
+    "https://discord.com:8443/api/webhooks/123/token"
   ]) {
     for (const input of [
       { ...preset, targetBuild: { ...preset.targetBuild, guideUrl: url } },
@@ -113,5 +115,17 @@ it("preserves session warnings and rejects encoded webhook URLs", () => {
       expect(message).toMatch(/credential/i);
       expect(message).not.toContain(url);
     }
+  }
+});
+
+it("rejects a session value followed by prose", () => {
+  const value = "POESESSID: abc123 is my cookie";
+  for (const targetBuild of [
+    { ...preset.targetBuild, guideNotes: value },
+    { ...preset.targetBuild, pob2Export: encodePob2ShareCode(
+      createTargetBuildPob2Xml().replace("</PathOfBuilding2>", `<Notes>${value}</Notes></PathOfBuilding2>`)
+    ) }
+  ]) {
+    expect(() => parseGuidePreset(JSON.stringify({ ...preset, targetBuild }))).toThrow(/credential/i);
   }
 });

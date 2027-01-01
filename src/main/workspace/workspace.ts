@@ -22,7 +22,6 @@ import {
 } from "../../core/pob";
 import {
   Trade2Client,
-  TRADE_STAT_META,
   buildTrade2SearchPayload,
   clampFilterToRequiredFloors,
   computePriceComparison,
@@ -1203,7 +1202,7 @@ export function openPlannerWorkspace(options: OpenPlannerWorkspaceOptions): Plan
             maxPriceEx,
             weights: Object.fromEntries(TRADE_STAT_KEYS.flatMap((key) => {
               const weight = weights[key];
-              return weight !== undefined && weight !== TRADE_STAT_META[key].defaultWeight
+              return weight !== undefined
                 ? [[key, weight]]
                 : [];
             }))

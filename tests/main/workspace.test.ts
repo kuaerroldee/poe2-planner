@@ -1655,6 +1655,16 @@ it("round-trips only Guide Preset data and atomically rejects invalid imports", 
       }
     });
 
+    const weaponPreset = JSON.parse(json!);
+    weaponPreset.slotDefaults = [{ upgradeKey: "gear:Weapon 1", maxPriceEx: null, weights: { life: 0.5 } }];
+    const weaponImport = await ws.importGuidePreset(JSON.stringify(weaponPreset), { newProfile: { name: "Weapon", league: "Standard" } });
+    expect(weaponImport).toMatchObject({ ok: true, state: { slotFilters: { "gear:Weapon 1": { weights: { life: 0.5 }, rankingMode: "score" } } } });
+    const weaponProfile = (await ws.getWorkspaceState()).activeProfileId;
+    const weaponExport = JSON.parse((await ws.exportGuidePreset(weaponProfile))!);
+    expect(weaponExport.slotDefaults).toContainEqual({ upgradeKey: "gear:Weapon 1", maxPriceEx: null, weights: { life: 0.5 } });
+    const reimport = await ws.importGuidePreset(JSON.stringify(weaponExport), { newProfile: { name: "Weapon copy", league: "Standard" } });
+    expect(reimport).toMatchObject({ ok: true, state: { slotFilters: { "gear:Weapon 1": { weights: { life: 0.5 }, rankingMode: "score" } } } });
+
     const changed = JSON.parse(json!);
     changed.targetBuild.title = "Updated guide";
     changed.milestoneBundles = [];
