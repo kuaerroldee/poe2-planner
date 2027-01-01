@@ -1,4 +1,5 @@
-import { TradeRateLimitError } from "../trade/rate-limiter";
+import { TradeAuthError } from "../trade/client";
+import { TradeRateLimitError, formatCooldown } from "../trade/rate-limiter";
 
 export const DEFAULT_WATCH_CAP = 6;
 export const MAX_WATCH_CAP = 12;
@@ -13,12 +14,14 @@ export interface WatchTarget {
 export interface LiveSocketEvents {
   open(): void;
   items(ids: string[], fetchAlone?: boolean): void;
-  end(httpStatus?: number, retryDelayMs?: number): void;
+  end(httpStatus?: number, retryDelayMs?: number, reason?: string): void;
 }
 
 export interface WatchStatus {
   activeCount: number;
+  pendingCount?: number;
   session: "missing" | "ready" | "expired";
+  lastError?: string;
 }
 
 interface WatchDependencies<T extends WatchTarget> {
@@ -33,6 +36,7 @@ interface Stream<T> {
   target: T;
   attempts: number;
   active: boolean;
+  lastError?: string;
   controller: AbortController;
   disconnect?: () => void;
   retry?: ReturnType<typeof setTimeout>;
@@ -49,10 +53,21 @@ export function createLiveWatcher<T extends WatchTarget>(deps: WatchDependencies
   let expired = false;
   let searchRetryAt = 0;
 
-  const status = (): WatchStatus => ({
-    activeCount: [...streams.values()].filter((stream) => stream.active).length,
-    session: expired ? "expired" : session ? "ready" : "missing"
-  });
+  const status = (): WatchStatus => {
+    const activeCount = [...streams.values()].filter((stream) => stream.active).length;
+    const pendingCount = [...streams.values()].filter(
+      (stream) => !stream.active && !stream.controller.signal.aborted
+    ).length;
+    const lastError = expired
+      ? undefined
+      : [...streams.values()].find((stream) => stream.lastError)?.lastError;
+    return {
+      activeCount,
+      ...(pendingCount > 0 ? { pendingCount } : {}),
+      session: expired ? "expired" : session ? "ready" : "missing",
+      ...(lastError ? { lastError } : {})
+    };
+  };
 
   function disconnect(stream: Stream<T>) {
     clearTimeout(stream.retry);
@@ -75,6 +90,12 @@ export function createLiveWatcher<T extends WatchTarget>(deps: WatchDependencies
     streams.clear();
   }
 
+  function expireSession() {
+    expired = true;
+    clearStreams();
+    deps.onStatus();
+  }
+
   function scheduleBatch(stream: Stream<T>) {
     const { signal } = stream.controller;
     if (signal.aborted || stream.flush || stream.fetching || !stream.pending.size) return;
@@ -88,8 +109,10 @@ export function createLiveWatcher<T extends WatchTarget>(deps: WatchDependencies
       stream.fetching = true;
       void Promise.resolve().then(() => {
         if (!signal.aborted) return deps.onItems(stream.target, searchId, ids, signal);
-      }).catch(() => {
-        // A failed batch does not close its socket or retry stale listings.
+      }).catch((error) => {
+        if (!signal.aborted && error instanceof TradeAuthError) {
+          expireSession();
+        }
       }).finally(() => {
         stream.fetching = false;
         scheduleBatch(stream);
@@ -106,18 +129,27 @@ export function createLiveWatcher<T extends WatchTarget>(deps: WatchDependencies
     const { signal } = stream.controller;
     let ended = false;
 
-    function end(httpStatus?: number, retryDelayMs = 0) {
+    function end(httpStatus?: number, retryDelayMs = 0, reason?: string) {
       if (ended || signal.aborted) return;
       ended = true;
       if (httpStatus === 401 || httpStatus === 403) {
-        expired = true;
-        clearStreams();
-      } else {
-        disconnect(stream);
-        if (httpStatus === 400 || httpStatus === 404) stream.searchId = undefined;
-        const delay = Math.max(retryDelayMs, Math.min(60_000, 1000 * 2 ** Math.min(stream.attempts++, 6)));
-        stream.retry = setTimeout(() => void start(stream, credential), delay);
+        expireSession();
+        return;
       }
+      disconnect(stream);
+      if (httpStatus === 400 || httpStatus === 404) stream.searchId = undefined;
+      const delay = Math.max(retryDelayMs, Math.min(60_000, 1000 * 2 ** Math.min(stream.attempts++, 6)));
+      const waitLabel = formatCooldown(delay);
+      if (httpStatus === 429) {
+        stream.lastError = `Trade2 rate limit (HTTP 429). Retrying in ${waitLabel}.`;
+      } else if (httpStatus) {
+        stream.lastError = `Trade2 live search returned HTTP ${httpStatus}. Retrying in ${waitLabel}.`;
+      } else if (reason) {
+        stream.lastError = `Trade2 live search failed (${reason}). Retrying in ${waitLabel}.`;
+      } else {
+        stream.lastError = `Trade2 live search disconnected. Retrying in ${waitLabel}.`;
+      }
+      stream.retry = setTimeout(() => void start(stream, credential), delay);
       deps.onStatus();
     }
 
@@ -132,6 +164,7 @@ export function createLiveWatcher<T extends WatchTarget>(deps: WatchDependencies
         open() {
           if (ended || signal.aborted) return;
           stream.active = true;
+          stream.lastError = undefined;
           stream.stable = setTimeout(() => { stream.attempts = 0; }, 30_000);
           deps.onStatus();
         },
@@ -148,10 +181,18 @@ export function createLiveWatcher<T extends WatchTarget>(deps: WatchDependencies
       if (ended || signal.aborted) close();
       else stream.disconnect = close;
     } catch (error) {
-      if (error instanceof TradeRateLimitError) {
-        searchRetryAt = Math.max(searchRetryAt, Date.now() + (error.retryAfterMs ?? 0));
+      if (error instanceof TradeAuthError) {
+        end(error.status);
+        return;
       }
-      end();
+      if (error instanceof TradeRateLimitError) {
+        const retryMs = error.retryAfterMs ?? 0;
+        searchRetryAt = Math.max(searchRetryAt, Date.now() + retryMs);
+        end(429, retryMs);
+        return;
+      }
+      const reason = error instanceof Error ? error.message.slice(0, 200) : "search failed";
+      end(undefined, 0, reason);
     }
   }
 

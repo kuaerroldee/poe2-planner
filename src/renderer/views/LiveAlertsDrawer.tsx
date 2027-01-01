@@ -116,7 +116,8 @@ export function LiveAlertsDrawer({
         <>
           <div className="alerts-settings">
             <p ref={watchSummary} data-initial-focus tabIndex={-1}>
-              {state.activeCount} of {state.settings.maxWatches} watches active{state.paused ? " (paused)" : ""}
+              {state.activeCount} of {state.settings.maxWatches} watches active
+              {state.paused ? " (paused)" : state.pendingCount ? ` (${state.pendingCount} connecting…)` : ""}
             </p>
             <label className="option">
               Watch limit
@@ -158,6 +159,9 @@ export function LiveAlertsDrawer({
                 : "Add POESESSID in Setup Wizard to activate Live Search."}</span>
               <button className="quiet" type="button" onClick={onSetup}>Open Setup Wizard</button>
             </div>
+          ) : null}
+          {!state.paused && state.session === "ready" && state.lastError ? (
+            <p className="error-banner" role="alert">{state.lastError}</p>
           ) : null}
           {message ? <p role={error ? "alert" : "status"}>{message}</p> : null}
           {state.alerts.length ? (

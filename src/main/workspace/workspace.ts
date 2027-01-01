@@ -89,7 +89,7 @@ export interface PlannerWorkspace extends PlannerApi {
   readFinalistSource(input: VerifyFinalistsInput): FinalistSource | null;
   getLiveWatchPlan(): { targets: SlotWatch[]; settings: LiveAlertSettings };
   recordLiveOffers(watch: SlotWatch, offers: TradeListingOffer[]): LiveAlert[];
-  readLiveAlerts(): Omit<LiveAlertsState, "session" | "activeCount" | "paused">;
+  readLiveAlerts(): Omit<LiveAlertsState, "session" | "activeCount" | "pendingCount" | "lastError" | "paused">;
   saveLiveAlertSettings(settings: LiveAlertSettings): void;
   resumeLiveWatch(key: string): void;
   markLiveAlertsRead(): void;

@@ -1551,3 +1551,94 @@ it("previews, copies, saves and imports a Guide Preset from the planner", async 
     expect.objectContaining({ name: "Friend", snapshotCount: 0 })
   ]));
 });
+
+it("shows connecting count and lastError in LiveAlertsDrawer and hides them when paused or cleared", async () => {
+  const user = userEvent.setup();
+  const { ws } = createTestWorkspace(() => new Date());
+  const profileId = (await ws.getWorkspaceState()).activeProfileId;
+  let state: LiveAlertsState = {
+    profileId, session: "ready", activeCount: 0, pendingCount: 1,
+    lastError: "Trade2 rate limit (HTTP 429). Retrying in 2m.",
+    unreadCount: 0, paused: false, settings: { maxWatches: 6, chime: false }, pausedKeys: [], alerts: []
+  };
+  let receive: ((update: LiveAlertsUpdate) => void) | undefined;
+  const alerts: LiveAlertsApi = {
+    getLiveAlerts: async () => state,
+    subscribeLiveAlerts: (callback) => { receive = callback; return () => { receive = undefined; }; },
+    saveLiveAlertSettings: vi.fn(async (settings) => (state = { ...state, settings })),
+    markLiveAlertsRead: vi.fn(async () => state),
+    dismissLiveAlert: vi.fn(async () => state),
+    markLiveAlertBought: vi.fn(async () => ws.getWorkspaceState()),
+    resumeLiveWatch: vi.fn(async () => state),
+    resumeAllLiveWatches: vi.fn(async () => state)
+  };
+  render(<App api={ws} liveAlertsApi={alerts} />);
+  await user.click(await screen.findByRole("button", { name: "Live Alerts" }));
+  const drawer = within(await screen.findByRole("dialog", { name: "Live Alerts" }));
+  expect(drawer.getByText("0 of 6 watches active (1 connecting…)")).toBeVisible();
+  expect(drawer.getByRole("alert")).toHaveTextContent("Trade2 rate limit (HTTP 429). Retrying in 2m.");
+
+  act(() => {
+    state = { ...state, paused: true };
+    receive?.({ state });
+  });
+  expect(drawer.getByText("0 of 6 watches active (paused)")).toBeVisible();
+  expect(drawer.queryByText(/Retrying in 2m/)).not.toBeInTheDocument();
+
+  act(() => {
+    state = { ...state, paused: false, pendingCount: 0, activeCount: 1, lastError: undefined };
+    receive?.({ state });
+  });
+  expect(drawer.getByText("1 of 6 watches active")).toBeVisible();
+  expect(drawer.queryByRole("alert")).not.toBeInTheDocument();
+});
+
+it("strips Electron IPC invocation prefix from Trade2 search errors", async () => {
+  const user = userEvent.setup();
+  const { ws } = createTestWorkspace(() => new Date());
+  const profileId = (await ws.getWorkspaceState()).activeProfileId;
+  await ws.importSnapshot(profileId, createDiffSnapshotPob2Xml());
+  await ws.saveTargetBuild(profileId, { rawInput: createTargetBuildPob2Xml(), guideUrl: "", guideNotes: "" });
+  const failingApi = {
+    ...ws,
+    searchSlotListings: vi.fn(async () => {
+      throw new Error("Error invoking remote method 'planner:search-slot-listings': Error: Trade2 fetch failed (ECONNRESET)");
+    })
+  };
+  render(<App api={failingApi} />);
+  await user.click(await screen.findByRole("button", { name: "Trade" }));
+  await user.click(await screen.findByRole("button", { name: "Search Trade2" }));
+  const alert = await screen.findByRole("alert");
+  expect(alert).toHaveTextContent("Trade2 fetch failed (ECONNRESET)");
+  expect(alert).not.toHaveTextContent("Error invoking remote method");
+});
+
+it.each([
+  [
+    "TradeRateLimitError",
+    'Trade2 rate limit exceeded for "fetch". Try again in 10m.'
+  ],
+  [
+    "TradeAuthError",
+    "Trade2 rejected your session (HTTP 401). Update POESESSID in Setup Wizard."
+  ]
+])("strips %s class prefix from Electron IPC search errors", async (errorClass, body) => {
+  const user = userEvent.setup();
+  const { ws } = createTestWorkspace(() => new Date());
+  const profileId = (await ws.getWorkspaceState()).activeProfileId;
+  await ws.importSnapshot(profileId, createDiffSnapshotPob2Xml());
+  await ws.saveTargetBuild(profileId, { rawInput: createTargetBuildPob2Xml(), guideUrl: "", guideNotes: "" });
+  const failingApi = {
+    ...ws,
+    searchSlotListings: vi.fn(async () => {
+      throw new Error(`Error invoking remote method 'planner:search-slot-listings': ${errorClass}: ${body}`);
+    })
+  };
+  render(<App api={failingApi} />);
+  await user.click(await screen.findByRole("button", { name: "Trade" }));
+  await user.click(await screen.findByRole("button", { name: "Search Trade2" }));
+  const alert = await screen.findByRole("alert");
+  expect(alert).toHaveTextContent(body);
+  expect(alert).not.toHaveTextContent(errorClass);
+  expect(alert).not.toHaveTextContent("Error invoking remote method");
+});

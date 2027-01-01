@@ -156,8 +156,12 @@ async function start() {
     });
   }
 
-  const tradeRateLimiter = new TradeRateLimiter();
-  const tradeClient = new Trade2Client({ rateLimiter: tradeRateLimiter });
+  const tradeRateLimiter = new TradeRateLimiter({ maxWaitMs: 15_000 });
+  let readPoeSession: () => string | undefined = () => undefined;
+  const tradeClient = new Trade2Client({
+    rateLimiter: tradeRateLimiter,
+    getSession: () => readPoeSession()
+  });
   workspace = openPlannerWorkspace({ userDataDir, tradeClient });
   await workspace.adoptSavedPob2Installation();
   if (desktop.isQuitting()) return;
@@ -173,6 +177,13 @@ async function start() {
     readDeveloperOverrides(path.join(app.getAppPath(), ".env.local"), app.isPackaged),
     tradeRateLimiter
   );
+  readPoeSession = () => {
+    try {
+      return setup.readCredential("poeSession");
+    } catch {
+      return undefined;
+    }
+  };
   const isPlannerDocument = (event: IpcMainInvokeEvent) => {
     const frame = event.senderFrame;
     return event.sender === mainWindow?.webContents &&

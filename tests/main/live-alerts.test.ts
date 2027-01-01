@@ -268,3 +268,55 @@ it("pauses all sockets for the session and resumes configured watches without ch
     service.stop();
   }
 });
+
+it("forwards only a safe error code on socket errors without leaking cookies", () => {
+  const end = vi.fn();
+  connectTradeLiveSocket(
+    { key: "gear:Ring 1", revision: "v1", league: "Standard" },
+    "search-id", "secret-session-cookie", { open: vi.fn(), items: vi.fn(), end }
+  );
+  const socket = lastSocket();
+  const err = Object.assign(new Error("boom POESESSID=secret-session-cookie"), { code: "ECONNRESET" });
+  socket.emit("error", err);
+  expect(end).toHaveBeenCalledWith(undefined, undefined, "ECONNRESET");
+});
+
+it("publishes pendingCount and lastError through LiveAlertsService when Live Search hits 429", async () => {
+  vi.useFakeTimers();
+  const target = {
+    key: "gear:Ring 1", revision: "v1", league: "Standard", payload: {}, rates: null
+  } as SlotWatch;
+  const settings = { maxWatches: 6, chime: false };
+  const workspace = {
+    getLiveWatchPlan: () => ({ targets: [target], settings }),
+    readLiveAlerts: () => ({ profileId: "test", unreadCount: 0, pausedKeys: [], alerts: [], settings }),
+    recordLiveOffers: vi.fn(),
+    saveLiveAlertSettings: vi.fn(),
+    markLiveAlertsRead: vi.fn(),
+    dismissLiveAlert: vi.fn(),
+    markLiveAlertBought: vi.fn(),
+    resumeLiveWatch: vi.fn()
+  };
+  const search = vi.fn<typeof fetch>(async () =>
+    new Response("Rate limited", { status: 429, headers: { "Retry-After": "120" } })
+  );
+  const publish = vi.fn();
+  const limiter = new TradeRateLimiter({ maxWaitMs: 15_000 });
+  const service = createLiveAlertsService(
+    workspace, new Trade2Client({ fetchFn: search, rateLimiter: limiter }), limiter,
+    () => "fixture-session", publish
+  );
+  try {
+    service.reconcile();
+    expect(await service.api.getLiveAlerts()).toMatchObject({ activeCount: 0, pendingCount: 1, session: "ready" });
+    await vi.advanceTimersByTimeAsync(750);
+    const state = await service.api.getLiveAlerts();
+    expect(state.lastError).toMatch(/429|rate limit/i);
+    expect(state.lastError).toMatch(/2m/);
+    expect(publish).toHaveBeenLastCalledWith({
+      state: expect.objectContaining({ lastError: expect.stringMatching(/2m/) })
+    });
+  } finally {
+    service.stop();
+  }
+});

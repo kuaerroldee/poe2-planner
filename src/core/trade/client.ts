@@ -1,5 +1,6 @@
 import { formatTradeItemForPob2 } from "./pob2-item-text";
 import { isSafePoeCdnUrl } from "../../shared/constants";
+import { validPoeSession } from "../../shared/setup-api";
 import { extractStatContribution } from "../pob/diff/stats";
 import { TradeRateLimiter } from "./rate-limiter";
 import type {
@@ -15,16 +16,64 @@ import type {
 export const TRADE2_ORIGIN = "https://www.pathofexile.com";
 const POE_NINJA_ORIGIN = "https://poe.ninja";
 export const DEFAULT_TRADE_USER_AGENT = "POE2Planner/0.1 (local desktop build planner)";
+const DEFAULT_REQUEST_TIMEOUT_MS = 15_000;
 const FETCH_BATCH_SIZE = 10;
 const MAX_FETCH_IDS = 30;
 const ECONOMY_CATEGORIES = ["Currency", "Delirium", "Runes", "SoulCores"] as const;
+
+export class TradeAuthError extends Error {
+  constructor(readonly status: number, message: string) {
+    super(message);
+    this.name = "TradeAuthError";
+  }
+}
 
 export interface Trade2ClientOptions {
   fetchFn?: typeof fetch;
   rateLimiter?: TradeRateLimiter;
   economyRateLimiter?: TradeRateLimiter;
+  getSession?: () => string | undefined;
+  requestTimeoutMs?: number;
   clock?: () => Date;
   userAgent?: string;
+}
+
+function scrubSessionText(text: string, session: string | null): string {
+  let clean = text.replace(/POESESSID=[^\s;,"')]+/gi, "POESESSID=<REDACTED>");
+  if (session && session.length >= 8) {
+    clean = clean.replaceAll(session, "<REDACTED>");
+  }
+  return clean;
+}
+
+function extractErrorDetail(error: unknown, session: string | null): string {
+  const err = error as { code?: unknown; message?: unknown; cause?: unknown } | null;
+  const cause = err?.cause as { code?: unknown; message?: unknown } | null | undefined;
+  const code =
+    typeof cause?.code === "string" && cause.code
+      ? cause.code
+      : typeof err?.code === "string" && err.code
+        ? err.code
+        : "";
+  const rawMessage =
+    typeof cause?.message === "string" && cause.message
+      ? cause.message
+      : typeof err?.message === "string" && err.message
+        ? err.message
+        : "network error";
+  const safeMessage = scrubSessionText(rawMessage, session).slice(0, 160);
+  return code && !safeMessage.includes(code) ? `${code}: ${safeMessage}` : safeMessage;
+}
+
+async function readTradeErrorDetail(response: Response, session: string | null): Promise<string> {
+  try {
+    const json = asRecord(await response.json());
+    const nested = asRecord(json?.error);
+    const message = typeof nested?.message === "string" ? nested.message.trim() : "";
+    return message ? scrubSessionText(message, session).slice(0, 160) : "";
+  } catch {
+    return "";
+  }
 }
 
 const CURRENCY_ALIASES: Record<string, string> = {
@@ -234,6 +283,8 @@ export class Trade2Client {
   private readonly fetchFn: typeof fetch;
   private readonly rateLimiter: TradeRateLimiter;
   private readonly economyRateLimiter: TradeRateLimiter;
+  private readonly getSession?: () => string | undefined;
+  private readonly requestTimeoutMs: number;
   private readonly clock: () => Date;
   private readonly userAgent: string;
   private leagueRequest: Promise<string[]> | null = null;
@@ -242,6 +293,8 @@ export class Trade2Client {
     this.fetchFn = options.fetchFn ?? fetch;
     this.rateLimiter = options.rateLimiter ?? new TradeRateLimiter();
     this.economyRateLimiter = options.economyRateLimiter ?? new TradeRateLimiter();
+    this.getSession = options.getSession;
+    this.requestTimeoutMs = options.requestTimeoutMs ?? DEFAULT_REQUEST_TIMEOUT_MS;
     this.clock = options.clock ?? (() => new Date());
     this.userAgent = options.userAgent ?? DEFAULT_TRADE_USER_AGENT;
   }
@@ -253,6 +306,95 @@ export class Trade2Client {
     };
   }
 
+  private validSession(): string | null {
+    try {
+      const value = this.getSession?.();
+      return typeof value === "string" && validPoeSession(value) ? value : null;
+    } catch {
+      return null;
+    }
+  }
+
+  private sessionInit(): {
+    headers: Record<string, string>;
+    redirect?: RequestRedirect;
+    session: string | null;
+  } {
+    const session = this.validSession();
+    if (!session) return { headers: this.defaultHeaders(), session: null };
+    return {
+      headers: { ...this.defaultHeaders(), Cookie: `POESESSID=${session}` },
+      redirect: "error",
+      session
+    };
+  }
+
+  private async scheduleRequest<T>(
+    limiter: TradeRateLimiter,
+    scope: string,
+    url: string,
+    init: RequestInit,
+    label: string,
+    consume: (response: Response) => Promise<T>,
+    options: { signal?: AbortSignal; session?: string | null; timeoutMs?: number } = {}
+  ): Promise<T> {
+    const { signal, session = null, timeoutMs = this.requestTimeoutMs } = options;
+    const attempt: { timedOut: boolean; release: () => void } = {
+      timedOut: false,
+      release: () => undefined
+    };
+    const response = await limiter.schedule(
+      scope,
+      async () => {
+        signal?.throwIfAborted();
+        const controller = new AbortController();
+        attempt.timedOut = false;
+        const onAbort = () => controller.abort(signal?.reason);
+        const timer = setTimeout(() => {
+          attempt.timedOut = true;
+          controller.abort(new Error(`${label} timed out.`));
+        }, timeoutMs);
+        signal?.addEventListener("abort", onAbort, { once: true });
+        const release = () => {
+          clearTimeout(timer);
+          signal?.removeEventListener("abort", onAbort);
+        };
+        attempt.release = release;
+        try {
+          const res = await this.fetchFn(url, { ...init, signal: controller.signal });
+          if (res.status === 429) {
+            try {
+              await res.body?.cancel().catch(() => undefined);
+            } finally {
+              release();
+            }
+          }
+          return res;
+        } catch (error) {
+          release();
+          if (attempt.timedOut) {
+            throw new Error(`${label} timed out.`);
+          }
+          if (signal?.aborted) {
+            throw error;
+          }
+          throw new Error(`${label} (${extractErrorDetail(error, session)}).`);
+        }
+      },
+      signal
+    );
+    try {
+      return await consume(response);
+    } catch (error) {
+      if (attempt.timedOut) {
+        throw new Error(`${label} timed out.`);
+      }
+      throw error;
+    } finally {
+      attempt.release();
+    }
+  }
+
   syncLeagues(): Promise<string[]> {
     this.leagueRequest ??= this.fetchLeagues().finally(() => {
       this.leagueRequest = null;
@@ -260,52 +402,64 @@ export class Trade2Client {
     return this.leagueRequest;
   }
 
-  private async fetchLeagues(): Promise<string[]> {
-    const response = await this.rateLimiter.schedule("catalog", () =>
-      this.fetchFn(`${TRADE2_ORIGIN}/api/trade2/data/leagues`, {
-        headers: this.defaultHeaders(),
-        signal: AbortSignal.timeout(8000)
-      })
+  private fetchLeagues(): Promise<string[]> {
+    return this.scheduleRequest(
+      this.rateLimiter,
+      "catalog",
+      `${TRADE2_ORIGIN}/api/trade2/data/leagues`,
+      { headers: this.defaultHeaders() },
+      "Trade2 leagues request",
+      async (response) => {
+        if (!response.ok) {
+          await response.body?.cancel();
+          throw new Error(`Failed to fetch Trade2 leagues (HTTP ${response.status}).`);
+        }
+        const json = asRecord(await response.json());
+        const leagues: string[] = [];
+        for (const raw of asArray(json?.result)) {
+          const entry = asRecord(raw);
+          if (!entry || typeof entry.id !== "string") continue;
+          const realm = typeof entry.realm === "string" ? entry.realm.toLowerCase() : "poe2";
+          if (realm === "poe2") leagues.push(entry.id);
+        }
+        return leagues;
+      },
+      { timeoutMs: Math.min(this.requestTimeoutMs, 8000) }
     );
-    if (!response.ok) {
-      await response.body?.cancel();
-      throw new Error(`Failed to fetch Trade2 leagues (HTTP ${response.status}).`);
-    }
-    const json = asRecord(await response.json());
-    const leagues: string[] = [];
-    for (const raw of asArray(json?.result)) {
-      const entry = asRecord(raw);
-      if (!entry || typeof entry.id !== "string") continue;
-      const realm = typeof entry.realm === "string" ? entry.realm.toLowerCase() : "poe2";
-      if (realm === "poe2") leagues.push(entry.id);
-    }
-    return leagues;
   }
 
   async syncCatalog(): Promise<TradeCatalogSnapshot> {
-    const [leagues, statsRes, itemsRes] = await Promise.all([
+    const [leagues, statsJson, itemsJson] = await Promise.all([
       this.syncLeagues(),
-      this.rateLimiter.schedule("catalog", () =>
-        this.fetchFn(`${TRADE2_ORIGIN}/api/trade2/data/stats`, {
-          headers: this.defaultHeaders()
-        })
+      this.scheduleRequest(
+        this.rateLimiter,
+        "catalog",
+        `${TRADE2_ORIGIN}/api/trade2/data/stats`,
+        { headers: this.defaultHeaders() },
+        "Trade2 stats request",
+        async (res) => {
+          if (!res.ok) {
+            await res.body?.cancel().catch(() => undefined);
+            throw new Error(`Failed to fetch Trade2 stats (HTTP ${res.status}).`);
+          }
+          return asRecord(await res.json());
+        }
       ),
-      this.rateLimiter.schedule("catalog", () =>
-        this.fetchFn(`${TRADE2_ORIGIN}/api/trade2/data/items`, {
-          headers: this.defaultHeaders()
-        })
+      this.scheduleRequest(
+        this.rateLimiter,
+        "catalog",
+        `${TRADE2_ORIGIN}/api/trade2/data/items`,
+        { headers: this.defaultHeaders() },
+        "Trade2 items request",
+        async (res) => {
+          if (!res.ok) {
+            await res.body?.cancel().catch(() => undefined);
+            throw new Error(`Failed to fetch Trade2 items (HTTP ${res.status}).`);
+          }
+          return asRecord(await res.json());
+        }
       )
     ]);
-
-    if (!statsRes.ok) {
-      throw new Error(`Failed to fetch Trade2 stats (HTTP ${statsRes.status}).`);
-    }
-    if (!itemsRes.ok) {
-      throw new Error(`Failed to fetch Trade2 items (HTTP ${itemsRes.status}).`);
-    }
-
-    const statsJson = asRecord(await statsRes.json());
-    const itemsJson = asRecord(await itemsRes.json());
 
     const stats: TradeCatalogStatEntry[] = [];
     for (const rawGroup of asArray(statsJson?.result)) {
@@ -354,21 +508,27 @@ export class Trade2Client {
 
     for (const category of ECONOMY_CATEGORIES) {
       const url = `${POE_NINJA_ORIGIN}/poe2/api/economy/exchange/current/overview?league=${encodedLeague}&type=${encodeURIComponent(category)}`;
-      const response = await this.economyRateLimiter.schedule("economy", () =>
-        this.fetchFn(url, { headers: this.defaultHeaders() })
-      );
-
-      if (response.status === 404) {
-        continue;
-      }
-      if (!response.ok) {
-        if (category === "Currency") {
-          throw new Error(`Failed to fetch poe.ninja economy rates (HTTP ${response.status}).`);
+      const payload = await this.scheduleRequest(
+        this.economyRateLimiter,
+        "economy",
+        url,
+        { headers: this.defaultHeaders() },
+        "poe.ninja economy request",
+        async (response) => {
+          if (response.status === 404) {
+            await response.body?.cancel().catch(() => undefined);
+            return null;
+          }
+          if (!response.ok) {
+            await response.body?.cancel().catch(() => undefined);
+            if (category === "Currency") {
+              throw new Error(`Failed to fetch poe.ninja economy rates (HTTP ${response.status}).`);
+            }
+            return null;
+          }
+          return asRecord(await response.json());
         }
-        continue;
-      }
-
-      const payload = asRecord(await response.json());
+      );
       if (!payload) continue;
 
       const core = asRecord(payload.core);
@@ -474,22 +634,36 @@ export class Trade2Client {
     };
   }
 
-  private async requestSearch(league: string, payload: TradeSearchQueryPayload, signal?: AbortSignal) {
+  private requestSearch(league: string, payload: TradeSearchQueryPayload, signal?: AbortSignal) {
     const searchUrl = `${TRADE2_ORIGIN}/api/trade2/search/poe2/${encodeURIComponent(league)}`;
-    const response = await this.rateLimiter.schedule("search", () => {
-      signal?.throwIfAborted();
-      return this.fetchFn(searchUrl, {
+    const { headers, redirect, session } = this.sessionInit();
+    return this.scheduleRequest(
+      this.rateLimiter,
+      "search",
+      searchUrl,
+      {
         method: "POST",
-        headers: { ...this.defaultHeaders(), "Content-Type": "application/json" },
+        headers: { ...headers, "Content-Type": "application/json" },
         body: JSON.stringify(payload),
-        signal
-      });
-    });
-    if (!response.ok) {
-      await response.body?.cancel();
-      throw new Error(`Trade2 search failed (HTTP ${response.status}).`);
-    }
-    return asRecord(await response.json());
+        ...(redirect ? { redirect } : {})
+      },
+      "Trade2 search failed",
+      async (response) => {
+        if (!response.ok) {
+          if (session && (response.status === 401 || response.status === 403)) {
+            await response.body?.cancel().catch(() => undefined);
+            throw new TradeAuthError(
+              response.status,
+              `Trade2 rejected your session (HTTP ${response.status}). Update POESESSID in Setup Wizard.`
+            );
+          }
+          const detail = await readTradeErrorDetail(response, session);
+          throw new Error(`Trade2 search failed (HTTP ${response.status}${detail ? `: ${detail}` : ""}).`);
+        }
+        return asRecord(await response.json());
+      },
+      { signal, session }
+    );
   }
 
   async createLiveSearch(league: string, payload: TradeSearchQueryPayload, signal: AbortSignal): Promise<string> {
@@ -509,20 +683,40 @@ export class Trade2Client {
       const batch = ids.slice(i, i + FETCH_BATCH_SIZE);
       const querySuffix = searchId ? `?query=${encodeURIComponent(searchId)}&realm=poe2` : "?realm=poe2";
       const fetchUrl = `${TRADE2_ORIGIN}/api/trade2/fetch/${batch.map(encodeURIComponent).join(",")}${querySuffix}`;
+      const { headers, redirect, session } = this.sessionInit();
 
-      const fetchRes = await this.rateLimiter.schedule("fetch", () => {
-        signal?.throwIfAborted();
-        return this.fetchFn(fetchUrl, { headers: this.defaultHeaders(), signal });
-      });
+      const batchResult = await this.scheduleRequest(
+        this.rateLimiter,
+        "fetch",
+        fetchUrl,
+        { headers, ...(redirect ? { redirect } : {}) },
+        "Trade2 fetch failed",
+        async (fetchRes) => {
+          if (!fetchRes.ok) {
+            if (session && (fetchRes.status === 401 || fetchRes.status === 403)) {
+              await fetchRes.body?.cancel().catch(() => undefined);
+              throw new TradeAuthError(
+                fetchRes.status,
+                `Trade2 rejected your session (HTTP ${fetchRes.status}). Update POESESSID in Setup Wizard.`
+              );
+            }
+            const detail = await readTradeErrorDetail(fetchRes, session);
+            return {
+              warning: `Fetch batch failed (HTTP ${fetchRes.status}${detail ? `: ${detail}` : ""}).`,
+              json: null
+            };
+          }
+          return { warning: null, json: asRecord(await fetchRes.json()) };
+        },
+        { signal, session }
+      );
 
-      if (!fetchRes.ok) {
-        await fetchRes.body?.cancel();
-        warnings.push(`Fetch batch failed (HTTP ${fetchRes.status}).`);
+      if (batchResult.warning) {
+        warnings.push(batchResult.warning);
         continue;
       }
 
-      const fetchJson = asRecord(await fetchRes.json());
-      for (const rawEntry of asArray(fetchJson?.result)) {
+      for (const rawEntry of asArray(batchResult.json?.result)) {
         const parsed = parseRawOffer(rawEntry, league, searchId, rates);
         if (parsed) offers.push(parsed);
       }

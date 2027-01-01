@@ -41,6 +41,14 @@ type ActiveView = "plan" | "trade" | "character" | "guide";
 
 const AGE_REFRESH_INTERVAL_MS = 30_000;
 
+function formatIpcError(err: unknown, fallback: string): string {
+  const message = err instanceof Error ? err.message : fallback;
+  return (
+    message.replace(/^Error invoking remote method '[^']+': (?:[A-Za-z]*Error: )?/, "") ||
+    fallback
+  );
+}
+
 export function App({ api, setupApi, guidePresetFiles, liveAlertsApi, pob2VerifierApi, now = () => new Date() }: AppProps) {
   const [state, setState] = useState<WorkspaceState | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -144,7 +152,7 @@ export function App({ api, setupApi, guidePresetFiles, liveAlertsApi, pob2Verifi
           }
         } catch (err: unknown) {
           if (seq === selectSeqRef.current && filterSeq === filterSeqRef.current) {
-            setActionError(err instanceof Error ? err.message : errorFallback);
+            setActionError(formatIpcError(err, errorFallback));
             void api
               .getWorkspaceState()
               .then((fresh) => {
@@ -312,7 +320,7 @@ export function App({ api, setupApi, guidePresetFiles, liveAlertsApi, pob2Verifi
       }
     } catch (err: unknown) {
       if (reqSeq === profileReqSeqRef.current) {
-        setActionError(err instanceof Error ? err.message : "Failed to switch profile.");
+        setActionError(formatIpcError(err, "Failed to switch profile."));
       }
     }
   };
@@ -398,7 +406,7 @@ export function App({ api, setupApi, guidePresetFiles, liveAlertsApi, pob2Verifi
       }
     } catch (err: unknown) {
       if (seq === selectSeqRef.current) {
-        setActionError(err instanceof Error ? err.message : "Failed to remove Milestone Bundle.");
+        setActionError(formatIpcError(err, "Failed to remove Milestone Bundle."));
       }
     }
   };
@@ -417,7 +425,7 @@ export function App({ api, setupApi, guidePresetFiles, liveAlertsApi, pob2Verifi
     } catch (err: unknown) {
       if (seq === selectSeqRef.current) {
         setActionError(
-          err instanceof Error ? err.message : "Failed to refresh Trade2 / poe.ninja data."
+          formatIpcError(err, "Failed to refresh Trade2 / poe.ninja data.")
         );
       }
     } finally {
@@ -439,7 +447,7 @@ export function App({ api, setupApi, guidePresetFiles, liveAlertsApi, pob2Verifi
       }
     } catch (err: unknown) {
       if (seq === selectSeqRef.current && searchSeq === searchSeqRef.current) {
-        setSearchError(err instanceof Error ? err.message : "Trade2 search failed.");
+        setSearchError(formatIpcError(err, "Trade2 search failed."));
       }
     } finally {
       if (seq === selectSeqRef.current && searchSeq === searchSeqRef.current) {
@@ -579,7 +587,7 @@ export function App({ api, setupApi, guidePresetFiles, liveAlertsApi, pob2Verifi
     } catch (err: unknown) {
       if (reportErrorInDrawer) throw err;
       if (seq === selectSeqRef.current) {
-        setActionError(err instanceof Error ? err.message : errorFallback);
+        setActionError(formatIpcError(err, errorFallback));
       }
     } finally {
       setOverlayBusy(false);
