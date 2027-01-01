@@ -24,7 +24,7 @@ function object(value: unknown, label: string, keys: readonly string[]): Record<
 }
 
 function rejectCredentialText(value: string, label: string): void {
-  const session = /\bPOESESSID\s*=\s*["']?[a-z0-9_-]+/i;
+  const session = /\bPOESESSID\b["']?\s*[:=]\s*["']?[a-z0-9_-]+/i;
   const webhook = /https?:\/\/(?:[a-z0-9-]+\.)?discord(?:app)?\.com\/api(?:\/v\d+)?\/webhooks\/\d+\/[\w-]+/i;
   if (session.test(value) || webhook.test(value)) {
     throw new Error(`${label} appears to contain account credentials. Remove the credential before sharing.`);

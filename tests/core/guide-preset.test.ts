@@ -52,3 +52,37 @@ it("refuses recognizable credential material in shareable text", () => {
   }))).toThrow(/credential/i);
   expect(() => parseGuidePreset(withNotes("Never share your POESESSID or Discord webhook."))).not.toThrow();
 });
+
+it("rejects colon-separated session values across preset fields and encoded builds", () => {
+  const secret = "example_cookie";
+  const values = [
+    `POESESSID: ${secret}`,
+    `"POESESSID": "${secret}"`,
+    `'POESESSID': '${secret}'`,
+    `"POESESSID"="${secret}"`
+  ];
+  const inputs = values.flatMap((value) => [
+    { ...preset, targetBuild: { ...preset.targetBuild, title: value } },
+    { ...preset, targetBuild: { ...preset.targetBuild, guideNotes: value } },
+    { ...preset, milestoneBundles: [{ ...preset.milestoneBundles[0], notes: value }] },
+    { ...preset, slotDefaults: [{ ...preset.slotDefaults[0], upgradeKey: `gear:${value}` }] },
+    { ...preset, targetBuild: { ...preset.targetBuild, pob2Export: encodePob2ShareCode(
+      createTargetBuildPob2Xml().replace("</PathOfBuilding2>", `<Notes>${value}</Notes></PathOfBuilding2>`)
+    ) } }
+  ]);
+  for (const input of inputs) {
+    let message = "";
+    try {
+      parseGuidePreset(JSON.stringify(input));
+    } catch (error) {
+      message = (error as Error).message;
+    }
+    expect(message).toMatch(/credential/i);
+    expect(message).not.toContain(secret);
+  }
+  for (const guideNotes of ["Never share POESESSID.", '"POESESSID": ""', "POESESSID:"]) {
+    expect(() => parseGuidePreset(JSON.stringify({
+      ...preset, targetBuild: { ...preset.targetBuild, guideNotes }
+    }))).not.toThrow();
+  }
+});
