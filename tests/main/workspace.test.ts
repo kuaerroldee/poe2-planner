@@ -1614,6 +1614,11 @@ it("round-trips only Guide Preset data and atomically rejects invalid imports", 
       name: "Defensive swap", notes: "Save the ring", prerequisites: { minSpirit: 160 }, memberKeys: [key]
     });
     await ws.saveSlotFilter(profileId, {
+      ...target.state.slotFilters[key]!, weights: { ...target.state.slotFilters[key]!.weights, life: 0.75 }
+    });
+    expect(JSON.parse((await ws.exportGuidePreset(profileId))!).slotDefaults)
+      .toContainEqual({ upgradeKey: key, maxPriceEx: null, weights: { life: 0.75 } });
+    await ws.saveSlotFilter(profileId, {
       ...target.state.slotFilters[key]!, watchEnabled: true, maxPriceEx: 42, weights: { life: 0.75 }
     });
     expect(JSON.parse((await ws.exportGuidePreset(profileId))!).slotDefaults)
@@ -1662,6 +1667,13 @@ it("round-trips only Guide Preset data and atomically rejects invalid imports", 
         slotFilters: { [key]: { maxPriceEx: 42, weights: { life: 0.75 }, rankingMode: "score", watchEnabled: false } }
       }
     });
+    const friendId = (await ws.getWorkspaceState()).activeProfileId;
+    const friendSnapshot = await ws.importSnapshot(friendId, createDiffSnapshotPob2Xml());
+    expect(friendSnapshot.ok).toBe(true);
+    const friendFilter = (await ws.getWorkspaceState()).slotFilters[key]!;
+    await ws.saveSlotFilter(friendId, { ...friendFilter, maxPriceEx: 23, watchEnabled: true });
+    expect(JSON.parse((await ws.exportGuidePreset(friendId))!).slotDefaults)
+      .toContainEqual({ upgradeKey: key, maxPriceEx: 23, weights: { life: 0.75 } });
 
     const weaponPreset = JSON.parse(json!);
     weaponPreset.slotDefaults = [{ upgradeKey: "gear:Weapon 1", maxPriceEx: null, weights: { life: 0.5 } }];

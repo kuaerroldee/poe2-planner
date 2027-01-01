@@ -396,7 +396,7 @@ export function openPlannerWorkspace(options: OpenPlannerWorkspaceOptions): Plan
     ).run(profileId, title, guideUrl, guideNotes, rawXml, parsedJson, updatedAt);
   }
 
-  function writeSlotFilter(profileId: string, filter: SlotFilterConfig, updatedAt: string, tunedWeights: boolean): void {
+  function writeSlotFilter(profileId: string, filter: SlotFilterConfig, updatedAt: string, tunedWeights: readonly string[]): void {
     db.prepare(
       `INSERT INTO slot_trade_filters (profile_id, upgrade_key, filter_json, updated_at)
        VALUES (?, ?, ?, ?)
@@ -406,11 +406,15 @@ export function openPlannerWorkspace(options: OpenPlannerWorkspaceOptions): Plan
     ).run(profileId, filter.upgradeKey, JSON.stringify({ ...filter, tunedWeights }), updatedAt);
   }
 
-  function hasTunedWeights(profileId: string, upgradeKey: string): boolean {
+  function readTunedWeights(profileId: string, upgradeKey: string): string[] {
     const row = db.prepare("SELECT filter_json FROM slot_trade_filters WHERE profile_id = ? AND upgrade_key = ?")
       .get(profileId, upgradeKey) as { filter_json: string } | undefined;
-    if (!row) return false;
-    try { return JSON.parse(row.filter_json).tunedWeights === true; } catch { return false; }
+    if (!row) return [];
+    try {
+      const saved = JSON.parse(row.filter_json);
+      if (Array.isArray(saved.tunedWeights)) return TRADE_STAT_KEYS.filter((key) => saved.tunedWeights.includes(key));
+      return saved.tunedWeights === true ? TRADE_STAT_KEYS.filter((key) => saved.weights?.[key] !== undefined) : [];
+    } catch { return []; }
   }
 
   function insertMilestoneBundle(
@@ -1205,16 +1209,15 @@ export function openPlannerWorkspace(options: OpenPlannerWorkspaceOptions): Plan
         slotDefaults: Object.entries(readSlotFilters(profileId))
           .filter(([key]) => isPresetSlotKey(key))
           .sort(([a], [b]) => a.localeCompare(b))
-          .map(([upgradeKey, { maxPriceEx, weights }]) => ({
-            upgradeKey,
-            maxPriceEx,
-            weights: Object.fromEntries(TRADE_STAT_KEYS.flatMap((key) => {
+          .map(([upgradeKey, { maxPriceEx, weights }]) => {
+            const tuned = readTunedWeights(profileId, upgradeKey);
+            return { upgradeKey, maxPriceEx, weights: Object.fromEntries(TRADE_STAT_KEYS.flatMap((key) => {
               const weight = weights[key];
-              return hasTunedWeights(profileId, upgradeKey) && weight !== undefined
+              return tuned.includes(key) && weight !== undefined
                 ? [[key, weight]]
                 : [];
-            }))
-          }))
+            })) };
+          })
           .filter(({ maxPriceEx, weights }) => maxPriceEx !== null || Object.keys(weights).length > 0)
       };
       const { preset: validated } = parseGuidePreset(JSON.stringify(preset));
@@ -1257,7 +1260,7 @@ export function openPlannerWorkspace(options: OpenPlannerWorkspaceOptions): Plan
           writeSlotFilter(profileId, {
             ...local, upgradeKey, maxPriceEx: imported?.maxPriceEx ?? null, weights,
             rankingMode: !currentFilters[upgradeKey] && Object.keys(weights).length > 0 ? "score" : local.rankingMode
-          }, updatedAt, Object.keys(weights).length > 0);
+          }, updatedAt, Object.keys(weights));
         }
 
         db.prepare("DELETE FROM slot_trade_results_cache WHERE profile_id = ?").run(profileId);
@@ -1518,7 +1521,7 @@ export function openPlannerWorkspace(options: OpenPlannerWorkspaceOptions): Plan
 
     async saveSlotFilter(profileId: string, filter: SlotFilterConfig): Promise<WorkspaceState> {
       assertProfileExists(profileId);
-      const currentState = readWorkspaceState();
+      const currentState = readProfilePlanState(profileId);
       const item = currentState.upgradePlan?.queue.find((entry) => entry.key === filter.upgradeKey);
       const clamped =
         item && currentState.upgradePlan
@@ -1529,9 +1532,15 @@ export function openPlannerWorkspace(options: OpenPlannerWorkspaceOptions): Plan
           : filter;
 
       const updatedAt = clock().toISOString();
-      const previous = currentState.slotFilters[filter.upgradeKey]?.weights ?? {};
-      const changed = TRADE_STAT_KEYS.some((key) => previous[key] !== clamped.weights[key]);
-      writeSlotFilter(profileId, clamped, updatedAt, changed || hasTunedWeights(profileId, filter.upgradeKey));
+      const previous = currentState.effectiveFilters[filter.upgradeKey]?.weights ?? readSlotFilters(profileId)[filter.upgradeKey]?.weights ?? {};
+      const tuned = new Set(readTunedWeights(profileId, filter.upgradeKey));
+      for (const key of TRADE_STAT_KEYS) {
+        if (previous[key] !== clamped.weights[key]) {
+          if (clamped.weights[key] === undefined) tuned.delete(key);
+          else tuned.add(key);
+        }
+      }
+      writeSlotFilter(profileId, clamped, updatedAt, [...tuned]);
 
       return readWorkspaceState();
     },
