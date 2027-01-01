@@ -145,14 +145,6 @@ export function GuideView({
         )}
       </section>
 
-      <details>
-        <summary>Guide Preset</summary>
-        <p>
-          Secret-free Guide Preset export and import arrives in a follow-up update. Personal
-          Snapshots and account credentials always stay local.
-        </p>
-      </details>
-
       <p className="callout">
         <button type="button" className="text" onClick={onBackToPlan}>
           Back to upgrade plan <Icon name="arrow" />
