@@ -164,9 +164,9 @@ Implemented on `feat/7-headless-pob2-verifier` from `c1ffab6` after approval of 
 
 ### Issue #9 · Desktop distribution
 
-- Close and minimize send the dashboard to the tray while the Live Search service remains active. The tray opens the dashboard, shows connected watch count, pauses or resumes the session, and cleans up live sockets, the PoB2 verifier and SQLite on quit.
+- Close and minimize send the dashboard to the tray while the Live Search service remains active. The tray opens the dashboard, shows connected watch count, pauses or resumes the session, and cleans up live sockets, the PoB2 verifier and SQLite on quit. When paused from the tray, the **Live Alerts** drawer surfaces the session pause and offers **Resume All Watches** without altering saved slot watch settings.
 - The locked Electron runtime builds Windows x64 installer and portable artifacts, macOS Intel and Apple Silicon disk images, and a Linux x64 AppImage. The build stages compiled output and desktop icons and writes SHA-256 manifests for distributable files.
-- The Linux smoke test opens the extracted AppImage, verifies minimize, close, second-launch recovery, SQLite persistence in isolated XDG config, and real GNOME Keyring encryption and decryption across relaunches. The AppImage checksum matched, and its ASAR excludes developer files. Typecheck, production build, and 187 tests across 19 files passed with LuaJIT enabled. See the [friend installation and build guide](README.md).
+- The Linux smoke test opens the extracted AppImage, verifies minimize, close, second-launch recovery, SQLite persistence in isolated XDG config, and real GNOME Keyring encryption and decryption across relaunches. The AppImage checksum matched, and its ASAR excludes developer files. Pre-review typecheck, production build, and 187 tests across 19 files passed with LuaJIT enabled; the review fix added the drawer pause test (188 tests across 19 files; 177 passed and 11 skipped here without LuaJIT). See the [friend installation and build guide](README.md).
 
 ## App decisions to preserve
 

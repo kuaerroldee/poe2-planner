@@ -21,7 +21,7 @@ POE2Planner is a local desktop app for comparing a Path of Building 2 (**PoB2**)
 
 1. Use the **Setup Wizard** to set your league. Import your character’s PoB2 export with **Sync PoB2**, then add a Target Build or import a friend’s **Guide Preset**.
 2. Add your own `POESESSID` in Setup only if you want Live Search. Add your own Discord webhook only if you want Discord notifications. The wizard explains both options. On Linux, use a desktop keyring such as GNOME Keyring or KWallet for encrypted credential storage.
-3. Minimize or close the dashboard to keep Live Search running in the tray. The tray shows the connected watch count, opens the dashboard, and pauses or resumes all watches for the current app session. **Quit POE2Planner** in the tray stops watching and closes the app.
+3. Minimize or close the dashboard to keep Live Search running in the tray. The tray shows the connected watch count, opens the dashboard, and pauses or resumes all watches for the current app session. When paused, the **Live Alerts** drawer also shows the paused status and offers **Resume All Watches** without changing saved slot settings. **Quit POE2Planner** in the tray stops watching and closes the app.
 
 ## Where your data stays
 
