@@ -1301,7 +1301,7 @@ it("shows arriving Live Alerts and records a purchased alert through the existin
   const result = await offer.client.searchSlot("Standard", { query: {} }, null);
   let state: LiveAlertsState = {
     profileId: workspace.activeProfileId, session: "expired", activeCount: 0,
-    unreadCount: 0, settings: { maxWatches: 6, chime: false }, pausedKeys: [], alerts: []
+    unreadCount: 0, paused: false, settings: { maxWatches: 6, chime: false }, pausedKeys: [], alerts: []
   };
   let receive: ((update: LiveAlertsUpdate) => void) | undefined;
   const alerts: LiveAlertsApi = {
@@ -1311,7 +1311,8 @@ it("shows arriving Live Alerts and records a purchased alert through the existin
     markLiveAlertsRead: vi.fn(async () => (state = { ...state, unreadCount: 0 })),
     dismissLiveAlert: vi.fn(async () => (state = { ...state, alerts: [] })),
     markLiveAlertBought: vi.fn(async () => workspace),
-    resumeLiveWatch: vi.fn(async () => state)
+    resumeLiveWatch: vi.fn(async () => state),
+    resumeAllLiveWatches: vi.fn(async () => state)
   };
   render(<App api={ws} liveAlertsApi={alerts} />);
   const bell = await screen.findByRole("button", { name: "Live Alerts" });
@@ -1340,7 +1341,7 @@ it("surfaces an expired Trade2 session outside the drawer and opens the Setup Wi
   const workspace = await ws.getWorkspaceState();
   const state: LiveAlertsState = {
     profileId: workspace.activeProfileId, session: "expired", activeCount: 0,
-    unreadCount: 0, settings: { maxWatches: 6, chime: false }, pausedKeys: [], alerts: []
+    unreadCount: 0, paused: false, settings: { maxWatches: 6, chime: false }, pausedKeys: [], alerts: []
   };
   const alerts = {
     getLiveAlerts: async () => state,
@@ -1368,7 +1369,7 @@ it("keeps an alert for a manually completed slot but withdraws Mark Bought", asy
   await ws.completeUpgradeStep(profileId, "gear:Ring 1");
   const offer = (await createMockTradeClient(() => new Date()).client.searchSlot("Standard", { query: {} }, null)).offers[0]!;
   const state: LiveAlertsState = {
-    profileId, session: "ready", activeCount: 0, unreadCount: 0,
+    profileId, session: "ready", activeCount: 0, unreadCount: 0, paused: false,
     settings: { maxWatches: 6, chime: false }, pausedKeys: [],
     alerts: [{ id: "live-1", upgradeKey: "gear:Ring 1", slot: "Ring 1",
       createdAt: new Date().toISOString(), unread: false, statChanges: [], offer }]
@@ -1384,6 +1385,45 @@ it("keeps an alert for a manually completed slot but withdraws Mark Bought", asy
   expect(await drawer.findByRole("link", { name: "Open on Trade2" })).toBeVisible();
   expect(drawer.getByText(/not waiting for an upgrade/)).toBeVisible();
   expect(drawer.queryByRole("button", { name: "Mark Bought" })).not.toBeInTheDocument();
+});
+
+it("shows when tray pause suppresses all watches and lets the user resume from the drawer", async () => {
+  const user = userEvent.setup();
+  const { ws } = createTestWorkspace(() => new Date());
+  const profileId = (await ws.getWorkspaceState()).activeProfileId;
+  let state: LiveAlertsState = {
+    profileId, session: "ready", activeCount: 0, unreadCount: 0, paused: true,
+    settings: { maxWatches: 6, chime: false }, pausedKeys: [], alerts: []
+  };
+  let receive: ((update: LiveAlertsUpdate) => void) | undefined;
+  const alerts: LiveAlertsApi = {
+    getLiveAlerts: async () => state,
+    subscribeLiveAlerts: (callback) => { receive = callback; return () => { receive = undefined; }; },
+    saveLiveAlertSettings: vi.fn(async (settings) => (state = { ...state, settings })),
+    markLiveAlertsRead: vi.fn(async () => state),
+    dismissLiveAlert: vi.fn(async () => state),
+    markLiveAlertBought: vi.fn(async () => ws.getWorkspaceState()),
+    resumeLiveWatch: vi.fn(async () => state),
+    resumeAllLiveWatches: vi.fn(async () => {
+      state = { ...state, paused: false };
+      receive?.({ state });
+      return state;
+    })
+  };
+  render(<App api={ws} liveAlertsApi={alerts} />);
+  await user.click(await screen.findByRole("button", { name: "Live Alerts" }));
+  const drawer = within(await screen.findByRole("dialog", { name: "Live Alerts" }));
+  const summary = drawer.getByText("0 of 6 watches active (paused)");
+  expect(summary).toBeVisible();
+  expect(drawer.getByText(/paused for this session from the system tray/i)).toBeVisible();
+  expect(drawer.getByText(/Saved slot watch settings are unchanged/i)).toBeVisible();
+  await user.click(drawer.getByRole("button", { name: "Resume All Watches" }));
+  expect(alerts.resumeAllLiveWatches).toHaveBeenCalledOnce();
+  expect(alerts.saveLiveAlertSettings).not.toHaveBeenCalled();
+  expect(alerts.resumeLiveWatch).not.toHaveBeenCalled();
+  expect(drawer.getByText("0 of 6 watches active")).toBeVisible();
+  expect(drawer.queryByText(/paused for this session from the system tray/i)).not.toBeInTheDocument();
+  expect(summary).toHaveFocus();
 });
 
 it("shows verified finalist deltas and copies PoB2 text independently of verification availability", async () => {

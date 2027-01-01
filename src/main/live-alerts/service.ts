@@ -64,7 +64,7 @@ export function createLiveAlertsService(
   }
 
   function read() {
-    return { ...workspace.readLiveAlerts(), ...watcher.status() };
+    return { ...workspace.readLiveAlerts(), ...watcher.status(), paused };
   }
 
   function reconcile() {
@@ -72,6 +72,12 @@ export function createLiveAlertsService(
     const { targets, settings } = workspace.getLiveWatchPlan();
     const session = credential("poeSession");
     watcher.reconcile(paused ? [] : targets, settings.maxWatches, session && validPoeSession(session) ? session : undefined);
+  }
+
+  function setPaused(next: boolean) {
+    if (shutdown.signal.aborted || paused === next) return;
+    paused = next;
+    reconcile();
   }
 
   const api: Omit<LiveAlertsApi, "subscribeLiveAlerts"> = {
@@ -102,6 +108,10 @@ export function createLiveAlertsService(
       workspace.resumeLiveWatch(key);
       reconcile();
       return read();
+    },
+    async resumeAllLiveWatches() {
+      setPaused(false);
+      return read();
     }
   };
 
@@ -109,11 +119,7 @@ export function createLiveAlertsService(
     api,
     reconcile,
     status: () => ({ ...watcher.status(), paused }),
-    setPaused(next: boolean) {
-      if (shutdown.signal.aborted || paused === next) return;
-      paused = next;
-      reconcile();
-    },
+    setPaused,
     stop() {
       shutdown.abort();
       watcher.stop();

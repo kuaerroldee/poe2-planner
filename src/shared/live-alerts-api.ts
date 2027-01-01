@@ -8,7 +8,8 @@ export const LIVE_ALERTS_CHANNELS = {
   read: "planner:read-live-alerts",
   dismiss: "planner:dismiss-live-alert",
   bought: "planner:buy-live-alert",
-  resume: "planner:resume-live-watch"
+  resume: "planner:resume-live-watch",
+  resumeAll: "planner:resume-all-live-watches"
 } as const;
 
 export interface LiveAlertSettings {
@@ -31,6 +32,7 @@ export interface LiveAlertsState {
   session: "missing" | "ready" | "expired";
   activeCount: number;
   unreadCount: number;
+  paused: boolean;
   settings: LiveAlertSettings;
   pausedKeys: string[];
   alerts: LiveAlert[];
@@ -49,4 +51,5 @@ export interface LiveAlertsApi {
   dismissLiveAlert(id: string): Promise<LiveAlertsState>;
   markLiveAlertBought(id: string): Promise<WorkspaceState>;
   resumeLiveWatch(upgradeKey: string): Promise<LiveAlertsState>;
+  resumeAllLiveWatches(): Promise<LiveAlertsState>;
 }

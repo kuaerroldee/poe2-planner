@@ -78,7 +78,10 @@ it("dispatches the alert embed only to a valid Discord webhook", async () => {
 it("enforces the Live Search cap and app document boundary in IPC", () => {
   const handlers = new Map<string, (event: unknown, ...args: unknown[]) => unknown>();
   const ipc = { handle: (channel: string, listener: (event: unknown, ...args: unknown[]) => unknown) => handlers.set(channel, listener) };
-  const api = { saveLiveAlertSettings: vi.fn() } as unknown as Omit<LiveAlertsApi, "subscribeLiveAlerts">;
+  const api = {
+    saveLiveAlertSettings: vi.fn(),
+    resumeAllLiveWatches: vi.fn()
+  } as unknown as Omit<LiveAlertsApi, "subscribeLiveAlerts">;
   const appDocument = {};
   registerLiveAlertsIpcHandlers(ipc as never, api, (event) => event === appDocument);
   const save = handlers.get(LIVE_ALERTS_CHANNELS.saveSettings)!;
@@ -87,6 +90,10 @@ it("enforces the Live Search cap and app document boundary in IPC", () => {
   expect(() => save(appDocument, { maxWatches: 2.5, chime: true })).toThrow("whole number");
   save(appDocument, { maxWatches: 12, chime: true });
   expect(api.saveLiveAlertSettings).toHaveBeenCalledWith({ maxWatches: 12, chime: true });
+  const resumeAll = handlers.get(LIVE_ALERTS_CHANNELS.resumeAll)!;
+  expect(() => resumeAll(null)).toThrow("planner window");
+  resumeAll(appDocument);
+  expect(api.resumeAllLiveWatches).toHaveBeenCalledOnce();
 });
 
 it("serializes Discord alerts and retries a definitive 429 before sending the next embed", async () => {
@@ -222,10 +229,11 @@ it("pauses all sockets for the session and resumes configured watches without ch
     resumeLiveWatch: vi.fn()
   };
   const search = vi.fn<typeof fetch>(async () => Response.json({ id: "search-id", result: [] }));
+  const publish = vi.fn();
   const limiter = new TradeRateLimiter();
   const service = createLiveAlertsService(
     workspace, new Trade2Client({ fetchFn: search, rateLimiter: limiter }), limiter,
-    () => "fixture-session", vi.fn()
+    () => "fixture-session", publish
   );
   try {
     service.reconcile();
@@ -233,20 +241,26 @@ it("pauses all sockets for the session and resumes configured watches without ch
     const openSocket = lastSocket();
     openSocket.emit("open");
     expect(service.status()).toMatchObject({ activeCount: 1, paused: false });
+    expect(await service.api.getLiveAlerts()).toMatchObject({ activeCount: 1, paused: false });
     service.setPaused(true);
     expect(openSocket.terminate).toHaveBeenCalledOnce();
     expect(service.status()).toMatchObject({ activeCount: 0, paused: true });
+    expect(await service.api.getLiveAlerts()).toMatchObject({ activeCount: 0, paused: true });
+    expect(publish).toHaveBeenLastCalledWith({ state: expect.objectContaining({ activeCount: 0, paused: true }) });
+    expect(await service.api.saveLiveAlertSettings(settings)).toMatchObject({ activeCount: 0, paused: true });
     service.reconcile();
     await vi.advanceTimersByTimeAsync(1_000);
     expect(search).toHaveBeenCalledOnce();
 
-    service.setPaused(false);
+    expect(await service.api.resumeAllLiveWatches()).toMatchObject({ activeCount: 0, paused: false });
+    expect(publish).toHaveBeenLastCalledWith({ state: expect.objectContaining({ activeCount: 0, paused: false }) });
     await vi.advanceTimersByTimeAsync(750);
     const reopened = lastSocket();
     expect(reopened).not.toBe(openSocket);
     reopened.emit("open");
     expect(service.status()).toMatchObject({ activeCount: 1, paused: false });
-    expect(workspace.saveLiveAlertSettings).not.toHaveBeenCalled();
+    expect(await service.api.getLiveAlerts()).toMatchObject({ activeCount: 1, paused: false });
+    expect(workspace.saveLiveAlertSettings).toHaveBeenCalledOnce();
     expect(workspace.resumeLiveWatch).not.toHaveBeenCalled();
     service.stop();
     expect(reopened.terminate).toHaveBeenCalledOnce();

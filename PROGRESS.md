@@ -30,7 +30,7 @@ The [product scope](docs/poe2-build-planner-design.md) and [original prototype](
 | --- | --- |
 | [#7, optional headless PoB2 verification and copy fallback](https://github.com/kuaerroldee/poe2-planner/issues/7) | none |
 | [#8, secret-free Guide Preset export and import](https://github.com/kuaerroldee/poe2-planner/issues/8) | none |
-| [#9, packaging, system tray and friend installation](https://github.com/kuaerroldee/poe2-planner/issues/9) | #6, #7, #8 |
+| [#9, packaging, system tray and friend installation](https://github.com/kuaerroldee/poe2-planner/issues/9) | none |
 
 ## Redesign decisions and fixes · PR #13
 
