@@ -24,7 +24,7 @@ function object(value: unknown, label: string, keys: readonly string[]): Record<
 }
 
 function rejectCredentialText(value: string, label: string): void {
-  const session = /\bPOESESSID\b["']?\s*(?:=\s*["']?[a-z0-9_-]+|:\s*(?:["'][a-z0-9_-]+["']|(?!never\b)(?:[a-z0-9_-]*[0-9_-][a-z0-9_-]*|[a-z0-9]+(?![a-z0-9_-]|[ \t]+[a-z0-9]))))/i;
+  const session = /\bPOESESSID\b["']?\s*(?:=\s*["']?[a-z0-9_-]+|:\s*(?:["'][a-z0-9_-]+["']|(?!never\b)(?:[a-z0-9_-]{32,}|(?=[a-z0-9_-]*[a-z])(?=[a-z0-9_-]*[0-9_-])[a-z0-9_-]+|[a-z0-9_-]+(?![a-z0-9_-]|[ \t]+[a-z0-9]))))/i;
   let normalized = value;
   for (let i = 0; i < 3; i++) {
     normalized = normalized.replace(/%([0-9a-f]{2})/gi, (_, hex: string) => String.fromCharCode(parseInt(hex, 16)));

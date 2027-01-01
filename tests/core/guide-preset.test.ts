@@ -129,3 +129,23 @@ it("rejects a session value followed by prose", () => {
     expect(() => parseGuidePreset(JSON.stringify({ ...preset, targetBuild }))).toThrow(/credential/i);
   }
 });
+
+it("rejects long session tokens in prose but accepts length descriptions", () => {
+  const secret = "abcdefabcdefabcdefabcdefabcdefab";
+  for (const notes of [`POESESSID: ${secret} is my cookie`, `POESESSID: ${secret.toUpperCase()} is my cookie`]) {
+    for (const targetBuild of [
+      { ...preset.targetBuild, guideNotes: notes },
+      { ...preset.targetBuild, pob2Export: encodePob2ShareCode(
+        createTargetBuildPob2Xml().replace("</PathOfBuilding2>", `<Notes>${notes}</Notes></PathOfBuilding2>`)
+      ) }
+    ]) {
+      let message = "";
+      try { parseGuidePreset(JSON.stringify({ ...preset, targetBuild })); } catch (error) { message = (error as Error).message; }
+      expect(message).toMatch(/credential/i);
+      expect(message.toLowerCase()).not.toContain(secret);
+    }
+  }
+  for (const guideNotes of ["POESESSID: 32 characters long", "POESESSID: never, ever share this cookie"]) {
+    expect(() => parseGuidePreset(JSON.stringify({ ...preset, targetBuild: { ...preset.targetBuild, guideNotes } }))).not.toThrow();
+  }
+});
