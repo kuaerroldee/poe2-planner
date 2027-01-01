@@ -486,6 +486,7 @@ export function registerLiveAlertsIpcHandlers(
   handle(LIVE_ALERTS_CHANNELS.dismiss, (id) => api.dismissLiveAlert(assertNonEmptyString(id, "Alert ID")));
   handle(LIVE_ALERTS_CHANNELS.bought, (id) => api.markLiveAlertBought(assertNonEmptyString(id, "Alert ID")));
   handle(LIVE_ALERTS_CHANNELS.resume, (key) => api.resumeLiveWatch(assertNonEmptyString(key, "Upgrade key")));
+  handle(LIVE_ALERTS_CHANNELS.resumeAll, () => api.resumeAllLiveWatches());
 }
 
 

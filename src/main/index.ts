@@ -1,3 +1,6 @@
+import { assertNativeUserDataIsolation } from "./workspace/paths";
+import { createDesktopLifecycle } from "./desktop-lifecycle";
+import { createDesktopTray } from "./desktop-tray";
 import { registerGuidePresetFileHandlers } from "./guide-preset-files";
 import os from "node:os";
 import path from "node:path";
@@ -25,6 +28,29 @@ let liveAlerts: ReturnType<typeof createLiveAlertsService> | null = null;
 let pob2Verifier: ReturnType<typeof createFinalistVerifier> | null = null;
 let workspace: PlannerWorkspace | null = null;
 let mainWindow: BrowserWindow | null = null;
+let desktopTray: ReturnType<typeof createDesktopTray> | null = null;
+let dashboardReady = false;
+const desktopAssets = path.join(app.getAppPath(), "assets", "desktop");
+
+const desktop = createDesktopLifecycle({
+  dashboard: () => dashboardReady ? (mainWindow ??= createMainWindow()) : null,
+  canHide: () => desktopTray !== null,
+  quit: () => app.quit(),
+  cleanup: () => {
+    desktopTray?.destroy();
+    desktopTray = null;
+    pob2Verifier?.stop();
+    pob2Verifier = null;
+    liveAlerts?.stop();
+    liveAlerts = null;
+    workspace?.close();
+    workspace = null;
+  }
+});
+
+function updateTray() {
+  if (liveAlerts) desktopTray?.update(liveAlerts.status());
+}
 
 function getDevServerUrl(): string | undefined {
   return !app.isPackaged ? process.env.VITE_DEV_SERVER_URL : undefined;
@@ -47,6 +73,7 @@ function createMainWindow(): BrowserWindow {
     minHeight: 620,
     backgroundColor: "#101216",
     title: "POE2Planner",
+    icon: path.join(desktopAssets, "icon.png"),
     webPreferences: {
       preload: path.join(__dirname, "../preload/index.cjs"),
       contextIsolation: true,
@@ -76,6 +103,9 @@ function createMainWindow(): BrowserWindow {
     void window.loadFile(rendererFile);
   }
 
+  window.on("close", (event) => desktop.hideDashboard(event, window));
+  window.on("minimize", () => desktop.hideDashboard(undefined, window));
+  window.on("session-end", desktop.beforeQuit);
   window.on("closed", () => {
     if (mainWindow === window) {
       mainWindow = null;
@@ -85,30 +115,36 @@ function createMainWindow(): BrowserWindow {
   return window;
 }
 
+const installDir = app.isPackaged
+  ? path.resolve(process.resourcesPath, process.platform === "darwin" ? "../.." : "..")
+  : app.getAppPath();
 const userDataDir = resolveUserDataDir({
   platform: process.platform,
   env: process.env,
   homeDir: os.homedir(),
-  appDir: app.getAppPath()
+  appDir: installDir
 });
+assertNativeUserDataIsolation(userDataDir, installDir);
 app.setPath("userData", userDataDir);
 
-app.on("before-quit", () => {
-  pob2Verifier?.stop();
-  pob2Verifier = null;
-  liveAlerts?.stop();
-  liveAlerts = null;
-  workspace?.close();
-  workspace = null;
-});
-
+app.on("before-quit", desktop.beforeQuit);
 app.on("window-all-closed", () => {
-  if (process.platform !== "darwin") {
-    app.quit();
-  }
+  if (!desktopTray && process.platform !== "darwin") desktop.requestQuit();
 });
+app.on("activate", desktop.openDashboard);
 
-void app.whenReady().then(async () => {
+if (app.requestSingleInstanceLock()) {
+  app.on("second-instance", desktop.openDashboard);
+  void app.whenReady().then(start).catch((error: unknown) => {
+    console.error("Could not start POE2Planner.", error);
+    desktop.requestQuit();
+  });
+} else {
+  desktop.requestQuit();
+}
+
+async function start() {
+  if (process.platform === "win32") app.setAppUserModelId("com.erroldee.poe2planner");
   if (!getDevServerUrl()) {
     session.defaultSession.webRequest.onHeadersReceived((details, callback) => {
       callback({
@@ -124,6 +160,7 @@ void app.whenReady().then(async () => {
   const tradeClient = new Trade2Client({ rateLimiter: tradeRateLimiter });
   workspace = openPlannerWorkspace({ userDataDir, tradeClient });
   await workspace.adoptSavedPob2Installation();
+  if (desktop.isQuitting()) return;
   const setup = createSetupService(
     workspace,
     {
@@ -142,6 +179,7 @@ void app.whenReady().then(async () => {
       frame !== null && frame === event.sender.mainFrame && isPlannerUrl(frame.url);
   };
   liveAlerts = createLiveAlertsService(workspace, tradeClient, tradeRateLimiter, setup.readCredential, (update) => {
+    updateTray();
     const contents = mainWindow?.webContents;
     if (contents && !contents.isDestroyed() && isPlannerUrl(contents.getURL())) {
       contents.send(LIVE_ALERTS_CHANNELS.update, update);
@@ -188,12 +226,18 @@ void app.whenReady().then(async () => {
       return paths;
     }
   }, isPlannerDocument);
-  mainWindow = createMainWindow();
+  try {
+    desktopTray = createDesktopTray(desktopAssets, {
+      open: desktop.openDashboard,
+      setPaused: (paused) => liveAlerts?.setPaused(paused),
+      quit: desktop.requestQuit
+    });
+    updateTray();
+  } catch {
+    desktopTray?.destroy();
+    desktopTray = null;
+  }
+  dashboardReady = true;
+  desktop.openDashboard();
   reconcileWatches();
-
-  app.on("activate", () => {
-    if (BrowserWindow.getAllWindows().length === 0) {
-      mainWindow = createMainWindow();
-    }
-  });
-});
+}

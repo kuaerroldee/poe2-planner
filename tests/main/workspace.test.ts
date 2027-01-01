@@ -1,4 +1,4 @@
-import { existsSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -7,6 +7,7 @@ import type { Trade2Client } from "../../src/core/trade";
 import { resolvePob2Runtime, resolveWorkspacePob2Runtime } from "../../src/main/pob2/installation";
 import { createFinalistVerifier } from "../../src/main/pob2/verifier";
 import { openPlannerWorkspace, resolveUserDataDir } from "../../src/main/workspace";
+import { assertNativeUserDataIsolation } from "../../src/main/workspace/paths";
 import { WORKSPACE_SCHEMA_SQL } from "../../src/main/workspace/schema";
 import {
   createAltProfilePob2Xml,
@@ -89,6 +90,16 @@ describe("resolveUserDataDir", () => {
         appDir: "/opt/poe2planner"
       })
     ).toBe("/home/errol/.config/poe2planner");
+  });
+
+  it("refuses a native alias that resolves new data inside the installation", () => {
+    const folder = createTempUserDataDir();
+    const install = createTempUserDataDir();
+    const alias = path.join(folder, "config-alias");
+    symlinkSync(install, alias, process.platform === "win32" ? "junction" : "dir");
+    expect(() => assertNativeUserDataIsolation(path.join(alias, "future", "poe2planner"), install))
+      .toThrow(/application directory/i);
+    expect(() => assertNativeUserDataIsolation(path.join(folder, "poe2planner"), install)).not.toThrow();
   });
 
   it("refuses to store data inside the application install directory", () => {

@@ -115,7 +115,9 @@ export function LiveAlertsDrawer({
       {state ? (
         <>
           <div className="alerts-settings">
-            <p ref={watchSummary} data-initial-focus tabIndex={-1}>{state.activeCount} of {state.settings.maxWatches} watches active</p>
+            <p ref={watchSummary} data-initial-focus tabIndex={-1}>
+              {state.activeCount} of {state.settings.maxWatches} watches active{state.paused ? " (paused)" : ""}
+            </p>
             <label className="option">
               Watch limit
               <select className="input" value={state.settings.maxWatches} disabled={busy}
@@ -137,6 +139,18 @@ export function LiveAlertsDrawer({
                 }} />
             </label>
           </div>
+          {state.paused ? (
+            <div className="notice" role="status">
+              <span>All watches are paused for this session from the system tray. Saved slot watch settings are unchanged.</span>
+              <button className="quiet" type="button" disabled={busy}
+                onClick={() => void run(async () => {
+                  await api.resumeAllLiveWatches();
+                  watchSummary.current?.focus();
+                })}>
+                Resume All Watches
+              </button>
+            </div>
+          ) : null}
           {state.session !== "ready" ? (
             <div className="notice">
               <span>{state.session === "expired"

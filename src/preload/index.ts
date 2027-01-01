@@ -78,7 +78,8 @@ const liveAlertsApi: LiveAlertsApi = {
   markLiveAlertsRead: () => ipcRenderer.invoke(LIVE_ALERTS_CHANNELS.read),
   dismissLiveAlert: (id) => ipcRenderer.invoke(LIVE_ALERTS_CHANNELS.dismiss, id),
   markLiveAlertBought: (id) => ipcRenderer.invoke(LIVE_ALERTS_CHANNELS.bought, id),
-  resumeLiveWatch: (key) => ipcRenderer.invoke(LIVE_ALERTS_CHANNELS.resume, key)
+  resumeLiveWatch: (key) => ipcRenderer.invoke(LIVE_ALERTS_CHANNELS.resume, key),
+  resumeAllLiveWatches: () => ipcRenderer.invoke(LIVE_ALERTS_CHANNELS.resumeAll)
 };
 contextBridge.exposeInMainWorld("liveAlertsApi", liveAlertsApi);
 
