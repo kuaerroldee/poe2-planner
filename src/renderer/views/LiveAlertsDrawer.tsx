@@ -163,8 +163,12 @@ export function LiveAlertsDrawer({
           ) : state.session !== "ready" ? (
             <div className="notice">
               <span>{state.session === "expired"
-                ? "Session expired. Update POESESSID in Setup Wizard."
-                : "Add POESESSID in Setup Wizard to activate Live Search."}</span>
+                ? onVerifyTradeSession
+                  ? "Session expired. Sign in via Verify Trade2 Session or update POESESSID in Setup Wizard."
+                  : "Session expired. Update POESESSID in Setup Wizard."
+                : onVerifyTradeSession
+                  ? "Sign in via Verify Trade2 Session or add POESESSID in Setup Wizard to activate Live Search."
+                  : "Add POESESSID in Setup Wizard to activate Live Search."}</span>
               {onVerifyTradeSession ? (
                 <button className="quiet" type="button" onClick={onVerifyTradeSession}>
                   Verify Trade2 Session
