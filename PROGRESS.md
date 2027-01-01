@@ -6,13 +6,15 @@ POE2Planner is a local-first desktop planner for Path of Exile 2. It aims to hel
 
 ## Current status
 
+**Issue #9 merged in [PR #21](https://github.com/kuaerroldee/poe2-planner/pull/21) at `652c543`.** No-mistakes (Antigravity — Gemini Helium High) and GitHub Actions passed.
+
 **Issue #8 merged in [PR #20](https://github.com/kuaerroldee/poe2-planner/pull/20) at `5b86879`.** No-mistakes and GitHub Actions passed.
 
 **Issue #7 merged in [PR #19](https://github.com/kuaerroldee/poe2-planner/pull/19) at `3ea9de8`.** No-mistakes and GitHub Actions passed. **Issue #6 merged in [PR #18](https://github.com/kuaerroldee/poe2-planner/pull/18) at `c1ffab6`.**
 
 **[PR #16](https://github.com/kuaerroldee/poe2-planner/pull/16) merged into `main` at `06e0b40`, closing Issue #5.** **[PR #15](https://github.com/kuaerroldee/poe2-planner/pull/15) merged at `570b919`, closing Issue #4.** **[PR #13](https://github.com/kuaerroldee/poe2-planner/pull/13) merged at `bdad083` and [PR #14](https://github.com/kuaerroldee/poe2-planner/pull/14) aligned Issues #4/#5 and `AGENTS.md` at `f49bbfd`.**
 
-**The Electron app** now implements PoB2 Snapshot and Target Build import, Milestone Bundles, `poe.ninja` economy pricing, rate-limited Trade2 search, the redesigned workspace, optimistic local equip and Snapshot reconciliation, the Setup Wizard, and Live Search with optional Discord delivery, backed by SQLite `v5`. The optional Headless PoB2 verifier adds exact finalist deltas and a Copy Item for PoB2 fallback. Guide Presets share Target Builds, Milestone Bundles and tuned slot defaults while keeping personal data local. Issues #1–#8 are closed. Issue #9 remains.
+**The Electron app** now implements PoB2 Snapshot and Target Build import, Milestone Bundles, `poe.ninja` economy pricing, rate-limited Trade2 search, the redesigned workspace, optimistic local equip and Snapshot reconciliation, the Setup Wizard, and Live Search with optional Discord delivery, backed by SQLite `v5`. The optional Headless PoB2 verifier adds exact finalist deltas and a Copy Item for PoB2 fallback. Guide Presets share Target Builds, Milestone Bundles and tuned slot defaults while keeping personal data local. Desktop packaging, system tray controls, and friend installation setup are complete. All roadmap issues (#1–#9) are closed and merged into `main`.
 
 The [product scope](docs/poe2-build-planner-design.md) and [original prototype](docs/poe2-build-planner-visual.html) remain intact. The [redesign plan](docs/poe2-build-planner-redesign.md), [product principles](PRODUCT.md), [visual guide](DESIGN.md) and [asset sources](docs/redesign/README.md) describe the approved redesign.
 
@@ -20,17 +22,13 @@ The [product scope](docs/poe2-build-planner-design.md) and [original prototype](
 
 ## Where to resume
 
-**Next step.** [Issue #9](https://github.com/kuaerroldee/poe2-planner/issues/9) is unblocked. The branch `feat/9-desktop-release` is ready. The tray lifecycle, session-only pause, packaging scripts and install guide are implemented. The local Linux AppImage build, checksum and packaged GNOME Keyring smoke test passed. Standards and Spec findings were addressed. Windows and macOS artifact builds are configured in the manual workflow and still need native verification. Run no-mistakes with `--closes 9` to validate and open the PR.
+**Next step.** All roadmap issues (#1–#9) are merged into `main` at `652c543`. [Build desktop artifacts run #53093418545](https://github.com/kuaerroldee/poe2-planner/actions/runs/53093418545) succeeded on all three platforms (`windows-2022`, `macos-15`, and `ubuntu-24.04`). The `POE2Planner-windows` artifacts (`POE2Planner-0.1.0-windows-x64-setup.exe` and `POE2Planner-0.1.0-windows-x64-portable.exe`) were downloaded to `release/windows/` and verified against `SHA256SUMS.txt` (`sha256sum -c` OK for both). Live smoke testing (Windows runtime, authenticated Trade2 Live Search, Discord webhook delivery, and Windows/macOS PoB2 runtimes) and optional GitHub Release publishing remain when ready.
 
 1. **Aligned #4 and #5 with the redesign.** Issues [#4](https://github.com/kuaerroldee/poe2-planner/issues/4) (closed via PR #15) and [#5](https://github.com/kuaerroldee/poe2-planner/issues/5) (closed via PR #16) match [PR #13](https://github.com/kuaerroldee/poe2-planner/pull/13). [AGENTS.md](AGENTS.md) points implementation and review sessions to [the redesign plan](docs/poe2-build-planner-redesign.md) and [interactive prototype](docs/poe2-build-planner-redesign.html).
 2. **Keep upgrade order and listing order separate.** Start with `buildUpgradePlan` in [plan.ts](src/core/pob/diff/plan.ts) and [UpgradePlanView.tsx](src/renderer/views/UpgradePlanView.tsx). Preserve requirement fixes and milestone locks when adding damage and effective HP gains per unit of currency. Within a slot, apply hard requirements before ranking offers. Use the cheapest eligible offer for plan and alert prices. Omit unavailable prices and flag unknown requirements.
 3. **Issues #4 and #5 are implemented and tested with mocked responses.** See [Issue #4 notes](#issue-4--economy-pricing-trade2-acceptable-item-finder--redesigned-ui) and [Issue #5 notes](#issue-5--optimistic-local-equip-paste-item--snapshot-reconciliation).
 
-| Remaining issue | Open blockers |
-| --- | --- |
-| [#7, optional headless PoB2 verification and copy fallback](https://github.com/kuaerroldee/poe2-planner/issues/7) | none |
-| [#8, secret-free Guide Preset export and import](https://github.com/kuaerroldee/poe2-planner/issues/8) | none |
-| [#9, packaging, system tray and friend installation](https://github.com/kuaerroldee/poe2-planner/issues/9) | none |
+No open roadmap issues remain. All issues (#1–#9) are closed and merged into `main`.
 
 ## Redesign decisions and fixes · PR #13
 
@@ -166,7 +164,9 @@ Implemented on `feat/7-headless-pob2-verifier` from `c1ffab6` after approval of 
 
 - Close and minimize send the dashboard to the tray while the Live Search service remains active. The tray opens the dashboard, shows connected watch count, pauses or resumes the session, and cleans up live sockets, the PoB2 verifier and SQLite on quit. When paused from the tray, the **Live Alerts** drawer surfaces the session pause and offers **Resume All Watches** without altering saved slot watch settings.
 - The locked Electron runtime builds Windows x64 installer and portable artifacts, macOS Intel and Apple Silicon disk images, and a Linux x64 AppImage. The build stages compiled output and desktop icons and writes SHA-256 manifests for distributable files.
+- Merged via [PR #21](https://github.com/kuaerroldee/poe2-planner/pull/21) at `652c543` after passing no-mistakes (Antigravity — Gemini Helium High) and GitHub Actions, closing Issue #9.
 - The Linux smoke test opens the extracted AppImage, verifies minimize, close, second-launch recovery, SQLite persistence in isolated XDG config, and real GNOME Keyring encryption and decryption across relaunches. The AppImage checksum matched, and its ASAR excludes developer files. Pre-review typecheck, production build, and 187 tests across 19 files passed with LuaJIT enabled; the review fix added the drawer pause test (188 tests across 19 files; 177 passed and 11 skipped here without LuaJIT). See the [friend installation and build guide](README.md).
+- [Build desktop artifacts run #53093418545](https://github.com/kuaerroldee/poe2-planner/actions/runs/53093418545) succeeded across `windows-2022`, `macos-15`, and `ubuntu-24.04`. Downloaded `POE2Planner-windows` to `release/windows/` and verified both `POE2Planner-0.1.0-windows-x64-portable.exe` (`c22ab78ccc0b504ef975d873da6b1bc5b338f4433da0d0fbe8cc6a398dba092c`) and `POE2Planner-0.1.0-windows-x64-setup.exe` (`1c3845cb0b35c80230508842e577f951194e199ebf9d938c918124389a6e87f1`) against `SHA256SUMS.txt` (`sha256sum -c`: OK). Windows live runtime smoke testing is deferred.
 
 ## App decisions to preserve
 
