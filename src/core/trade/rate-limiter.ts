@@ -174,17 +174,22 @@ export class TradeRateLimiter {
         const expDelay = Math.min(this.maxBackoffMs, this.baseBackoffMs * 2 ** attempt);
         const jitterFactor = 1 + this.random() * 0.25;
         const backoffMs = retryAfterMs !== null ? retryAfterMs : Math.round(expDelay * jitterFactor);
-        if (attempt >= this.maxRetries || backoffMs > this.maxWaitMs) {
-          const observedWait = this.requiredDelayMs(scope);
-          const effectiveRetryAfter = retryAfterMs ?? (observedWait > 0 ? observedWait : null);
+        const observedWait = this.requiredDelayMs(scope);
+        const exceedsMaxWait = Math.max(backoffMs, observedWait) > this.maxWaitMs;
+        if (attempt >= this.maxRetries || exceedsMaxWait) {
+          const effectiveRetryAfter =
+            retryAfterMs !== null
+              ? Math.max(retryAfterMs, observedWait)
+              : observedWait > 0
+                ? observedWait
+                : null;
           const waitNote =
             effectiveRetryAfter !== null && effectiveRetryAfter > 0
               ? ` Try again in ${formatCooldown(effectiveRetryAfter)}.`
               : "";
-          const message =
-            backoffMs > this.maxWaitMs
-              ? `Trade2 rate limit exceeded for "${scope}".${waitNote}`
-              : `Trade2 rate limit exceeded for "${scope}" after ${attempt + 1} attempts.${waitNote}`;
+          const message = exceedsMaxWait
+            ? `Trade2 rate limit exceeded for "${scope}".${waitNote}`
+            : `Trade2 rate limit exceeded for "${scope}" after ${attempt + 1} attempts.${waitNote}`;
           throw new TradeRateLimitError(message, scope, effectiveRetryAfter);
         }
 

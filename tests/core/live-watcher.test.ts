@@ -256,3 +256,37 @@ it("stops all watches and marks the session expired when createLiveSearch throws
   await vi.waitFor(() => expect(watcher.status()).toEqual({ activeCount: 0, session: "expired" }));
   watcher.stop();
 });
+
+it("stops all watches and marks the session expired when onItems throws TradeAuthError", async () => {
+  vi.useFakeTimers();
+  const sockets: Array<{ events: LiveSocketEvents; close: ReturnType<typeof vi.fn> }> = [];
+  const onStatus = vi.fn();
+  const onItems = vi.fn(async (target: WatchTarget) => {
+    if (target.key === "gear:1") throw new TradeAuthError(401, "Trade2 rejected POESESSID.");
+  });
+  const watcher = createLiveWatcher({
+    search: async (target) => target.key,
+    connect: (_target, _search, _secret, events) => {
+      const close = vi.fn();
+      sockets.push({ events, close });
+      return close;
+    },
+    onItems,
+    onStatus
+  });
+
+  watcher.reconcile([makeTarget(1), makeTarget(2)], 6, "fixture-session");
+  await vi.advanceTimersByTimeAsync(750);
+  sockets[0]!.events.open();
+  sockets[1]!.events.open();
+  expect(watcher.status().activeCount).toBe(2);
+
+  const callsBeforeExpiry = onStatus.mock.calls.length;
+  sockets[0]!.events.items(["listing-1"]);
+  await vi.advanceTimersByTimeAsync(150);
+  await Promise.resolve();
+  expect(sockets.every((socket) => socket.close.mock.calls.length === 1)).toBe(true);
+  expect(watcher.status()).toEqual({ activeCount: 0, session: "expired" });
+  expect(onStatus.mock.calls.length).toBeGreaterThan(callsBeforeExpiry);
+  watcher.stop();
+});

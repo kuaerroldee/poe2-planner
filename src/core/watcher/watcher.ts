@@ -90,6 +90,12 @@ export function createLiveWatcher<T extends WatchTarget>(deps: WatchDependencies
     streams.clear();
   }
 
+  function expireSession() {
+    expired = true;
+    clearStreams();
+    deps.onStatus();
+  }
+
   function scheduleBatch(stream: Stream<T>) {
     const { signal } = stream.controller;
     if (signal.aborted || stream.flush || stream.fetching || !stream.pending.size) return;
@@ -103,8 +109,10 @@ export function createLiveWatcher<T extends WatchTarget>(deps: WatchDependencies
       stream.fetching = true;
       void Promise.resolve().then(() => {
         if (!signal.aborted) return deps.onItems(stream.target, searchId, ids, signal);
-      }).catch(() => {
-        // A failed batch does not close its socket or retry stale listings.
+      }).catch((error) => {
+        if (!signal.aborted && error instanceof TradeAuthError) {
+          expireSession();
+        }
       }).finally(() => {
         stream.fetching = false;
         scheduleBatch(stream);
@@ -125,24 +133,23 @@ export function createLiveWatcher<T extends WatchTarget>(deps: WatchDependencies
       if (ended || signal.aborted) return;
       ended = true;
       if (httpStatus === 401 || httpStatus === 403) {
-        expired = true;
-        clearStreams();
-      } else {
-        disconnect(stream);
-        if (httpStatus === 400 || httpStatus === 404) stream.searchId = undefined;
-        const delay = Math.max(retryDelayMs, Math.min(60_000, 1000 * 2 ** Math.min(stream.attempts++, 6)));
-        const waitLabel = formatCooldown(delay);
-        if (httpStatus === 429) {
-          stream.lastError = `Trade2 rate limit (HTTP 429). Retrying in ${waitLabel}.`;
-        } else if (httpStatus) {
-          stream.lastError = `Trade2 live search returned HTTP ${httpStatus}. Retrying in ${waitLabel}.`;
-        } else if (reason) {
-          stream.lastError = `Trade2 live search failed (${reason}). Retrying in ${waitLabel}.`;
-        } else {
-          stream.lastError = `Trade2 live search disconnected. Retrying in ${waitLabel}.`;
-        }
-        stream.retry = setTimeout(() => void start(stream, credential), delay);
+        expireSession();
+        return;
       }
+      disconnect(stream);
+      if (httpStatus === 400 || httpStatus === 404) stream.searchId = undefined;
+      const delay = Math.max(retryDelayMs, Math.min(60_000, 1000 * 2 ** Math.min(stream.attempts++, 6)));
+      const waitLabel = formatCooldown(delay);
+      if (httpStatus === 429) {
+        stream.lastError = `Trade2 rate limit (HTTP 429). Retrying in ${waitLabel}.`;
+      } else if (httpStatus) {
+        stream.lastError = `Trade2 live search returned HTTP ${httpStatus}. Retrying in ${waitLabel}.`;
+      } else if (reason) {
+        stream.lastError = `Trade2 live search failed (${reason}). Retrying in ${waitLabel}.`;
+      } else {
+        stream.lastError = `Trade2 live search disconnected. Retrying in ${waitLabel}.`;
+      }
+      stream.retry = setTimeout(() => void start(stream, credential), delay);
       deps.onStatus();
     }
 

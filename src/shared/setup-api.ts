@@ -12,6 +12,10 @@ export const MAX_POE_SESSION_LENGTH = 256;
 export const MAX_DISCORD_WEBHOOK_LENGTH = 512;
 export const MAX_INSTALLATION_PATH_LENGTH = 4096;
 
+export function validPoeSession(value: string): boolean {
+  return value.length <= MAX_POE_SESSION_LENGTH && value.trim() === value && /^[a-zA-Z0-9_-]+$/.test(value);
+}
+
 export type CredentialKind = "poeSession" | "discordWebhook";
 export type CredentialSource = "missing" | "stored" | "developer";
 

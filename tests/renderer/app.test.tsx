@@ -1612,3 +1612,33 @@ it("strips Electron IPC invocation prefix from Trade2 search errors", async () =
   expect(alert).toHaveTextContent("Trade2 fetch failed (ECONNRESET)");
   expect(alert).not.toHaveTextContent("Error invoking remote method");
 });
+
+it.each([
+  [
+    "TradeRateLimitError",
+    'Trade2 rate limit exceeded for "fetch". Try again in 10m.'
+  ],
+  [
+    "TradeAuthError",
+    "Trade2 rejected your session (HTTP 401). Update POESESSID in Setup Wizard."
+  ]
+])("strips %s class prefix from Electron IPC search errors", async (errorClass, body) => {
+  const user = userEvent.setup();
+  const { ws } = createTestWorkspace(() => new Date());
+  const profileId = (await ws.getWorkspaceState()).activeProfileId;
+  await ws.importSnapshot(profileId, createDiffSnapshotPob2Xml());
+  await ws.saveTargetBuild(profileId, { rawInput: createTargetBuildPob2Xml(), guideUrl: "", guideNotes: "" });
+  const failingApi = {
+    ...ws,
+    searchSlotListings: vi.fn(async () => {
+      throw new Error(`Error invoking remote method 'planner:search-slot-listings': ${errorClass}: ${body}`);
+    })
+  };
+  render(<App api={failingApi} />);
+  await user.click(await screen.findByRole("button", { name: "Trade" }));
+  await user.click(await screen.findByRole("button", { name: "Search Trade2" }));
+  const alert = await screen.findByRole("alert");
+  expect(alert).toHaveTextContent(body);
+  expect(alert).not.toHaveTextContent(errorClass);
+  expect(alert).not.toHaveTextContent("Error invoking remote method");
+});

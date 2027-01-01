@@ -311,6 +311,57 @@ describe("TradeRateLimiter", () => {
     expect(followUp).not.toHaveBeenCalled();
   });
 
+  it("fails fast and reports the server -State penalty when it exceeds a shorter 429 Retry-After", async () => {
+    const fake = makeFakeClock();
+    const failFastLimiter = new TradeRateLimiter({
+      clock: fake.clock,
+      sleep: fake.sleep,
+      maxWaitMs: 15_000,
+      maxRetries: 3
+    });
+
+    const failFastError = await failFastLimiter
+      .schedule(
+        "fetch",
+        async () =>
+          new Response("Rate limited", {
+            status: 429,
+            headers: headers({
+              "Retry-After": "5",
+              "X-Rate-Limit-Ip-State": "12:4:600"
+            })
+          })
+      )
+      .catch((error: unknown) => error);
+    expect(failFastError).toBeInstanceOf(TradeRateLimitError);
+    expect((failFastError as TradeRateLimitError).retryAfterMs).toBe(600_000);
+    expect((failFastError as TradeRateLimitError).message).toMatch(/10m/);
+    expect(fake.sleeps).toEqual([]);
+
+    const exhaustedLimiter = new TradeRateLimiter({
+      clock: fake.clock,
+      sleep: fake.sleep,
+      maxWaitMs: 1_000_000,
+      maxRetries: 0
+    });
+    const exhaustedError = await exhaustedLimiter
+      .schedule(
+        "fetch",
+        async () =>
+          new Response("Rate limited", {
+            status: 429,
+            headers: headers({
+              "Retry-After": "5",
+              "X-Rate-Limit-Ip-State": "12:4:600"
+            })
+          })
+      )
+      .catch((error: unknown) => error);
+    expect(exhaustedError).toBeInstanceOf(TradeRateLimitError);
+    expect((exhaustedError as TradeRateLimitError).retryAfterMs).toBe(600_000);
+    expect((exhaustedError as TradeRateLimitError).message).toMatch(/10m/);
+  });
+
   it("uses per-scope queues so sleeping on fetch does not block settings while global penalties still apply", async () => {
     let nowMs = 1_000_000;
     let releaseFetchSleep!: () => void;

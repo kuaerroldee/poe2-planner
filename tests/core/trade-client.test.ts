@@ -540,6 +540,44 @@ describe("Trade2Client session auth, timeouts, and error surfacing", () => {
     }
   });
 
+  it("keeps the request timeout active through response body reading and cleans up timers", async () => {
+    vi.useFakeTimers();
+    try {
+      const fetchFn = vi.fn<typeof fetch>(async (_input, init) => {
+        const body = new ReadableStream({
+          start(controller) {
+            init?.signal?.addEventListener("abort", () => {
+              controller.error(init.signal?.reason ?? new Error("aborted"));
+            });
+          }
+        });
+        return new Response(body, {
+          status: 200,
+          headers: { "Content-Type": "application/json" }
+        });
+      });
+      const client = new Trade2Client({
+        fetchFn,
+        requestTimeoutMs: 500,
+        rateLimiter: new TradeRateLimiter({ clock: () => 0, sleep: async () => undefined })
+      });
+
+      const leaguesPending = client.syncLeagues();
+      const leaguesAssertion = expect(leaguesPending).rejects.toThrow(/timed out/i);
+      await vi.advanceTimersByTimeAsync(500);
+      await leaguesAssertion;
+      expect(vi.getTimerCount()).toBe(0);
+
+      const searchPending = client.searchSlot("Standard", { query: {} }, SAMPLE_RATES);
+      const searchAssertion = expect(searchPending).rejects.toThrow(/timed out/i);
+      await vi.advanceTimersByTimeAsync(500);
+      await searchAssertion;
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("includes Trade2 JSON error.message in non-OK search errors", async () => {
     const fetchFn = vi.fn<typeof fetch>(async () =>
       jsonResponse({ error: { code: 2, message: "Invalid query" } }, 400)

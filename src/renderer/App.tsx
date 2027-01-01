@@ -44,7 +44,7 @@ const AGE_REFRESH_INTERVAL_MS = 30_000;
 function formatIpcError(err: unknown, fallback: string): string {
   const message = err instanceof Error ? err.message : fallback;
   return (
-    message.replace(/^Error invoking remote method '[^']+': (?:(?:Type|Range)?Error: )?/, "") ||
+    message.replace(/^Error invoking remote method '[^']+': (?:[A-Za-z]*Error: )?/, "") ||
     fallback
   );
 }
