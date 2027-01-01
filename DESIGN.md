@@ -95,7 +95,7 @@ components:
 
 **Upgrade comparison**
 
-These visual tokens govern the approved redesign shown in the [offline prototype](docs/poe2-build-planner-redesign.html) and implemented in the desktop app's Upgrade plan, Trade, Character, Guide, and listing drawer views (see [PROGRESS.md](PROGRESS.md) for remaining issues).
+These visual tokens govern the approved redesign shown in the [offline prototype](docs/poe2-build-planner-redesign.html) and implemented in the desktop app's Upgrade plan, Trade, Character, Guide, and listing drawer views (see [PROGRESS.md](PROGRESS.md) for implementation status).
 
 Use [Path of Exile 2 inventory and passive icons](docs/redesign/README.md) so players recognise the same item in the plan and in the game. Preserve the image proportions, especially for tall weapons and armour.
 
