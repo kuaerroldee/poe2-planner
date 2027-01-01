@@ -1,6 +1,6 @@
 import { afterEach, expect, it, vi } from "vitest";
 import { TradeAuthError } from "../../src/core/trade/client";
-import { TradeRateLimitError } from "../../src/core/trade/rate-limiter";
+import { TradeCloudflareError, TradeRateLimitError } from "../../src/core/trade/rate-limiter";
 import { createLiveWatcher, type WatchTarget, type LiveSocketEvents } from "../../src/core/watcher/watcher";
 
 afterEach(() => vi.useRealTimers());
@@ -288,5 +288,43 @@ it("stops all watches and marks the session expired when onItems throws TradeAut
   expect(sockets.every((socket) => socket.close.mock.calls.length === 1)).toBe(true);
   expect(watcher.status()).toEqual({ activeCount: 0, session: "expired" });
   expect(onStatus.mock.calls.length).toBeGreaterThan(callsBeforeExpiry);
+  watcher.stop();
+});
+
+it("stops all watches without retrying on Cloudflare challenge and recovers when session token changes", async () => {
+  vi.useFakeTimers();
+  const sockets: Array<{ events: LiveSocketEvents; close: ReturnType<typeof vi.fn> }> = [];
+  const search = vi.fn<(target: WatchTarget) => Promise<string>>()
+    .mockRejectedValueOnce(new TradeCloudflareError(429, "search"))
+    .mockResolvedValue("search-id");
+  const watcher = createLiveWatcher({
+    search,
+    connect: (_target, _search, _secret, events) => {
+      const close = vi.fn();
+      sockets.push({ events, close });
+      return close;
+    },
+    onItems: vi.fn(),
+    onStatus: vi.fn()
+  });
+
+  watcher.reconcile([makeTarget(1)], 6, "browser:0");
+  await vi.advanceTimersByTimeAsync(750);
+  expect(watcher.status()).toEqual({ activeCount: 0, session: "challenge" });
+  await vi.advanceTimersByTimeAsync(120_000);
+  expect(search).toHaveBeenCalledTimes(1);
+
+  watcher.reconcile([makeTarget(1)], 6, "browser:1");
+  await vi.advanceTimersByTimeAsync(750);
+  expect(search).toHaveBeenCalledTimes(2);
+  sockets[0]!.events.end(429, 60_000, undefined, true);
+  expect(watcher.status()).toEqual({ activeCount: 0, session: "challenge" });
+  await vi.advanceTimersByTimeAsync(120_000);
+  expect(sockets).toHaveLength(1);
+
+  watcher.reconcile([makeTarget(1)], 6, "browser:2");
+  await vi.advanceTimersByTimeAsync(750);
+  sockets[1]!.events.open();
+  expect(watcher.status()).toEqual({ activeCount: 1, session: "ready" });
   watcher.stop();
 });

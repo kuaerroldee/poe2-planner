@@ -1,5 +1,5 @@
 import { TradeAuthError } from "../trade/client";
-import { TradeRateLimitError, formatCooldown } from "../trade/rate-limiter";
+import { TradeCloudflareError, TradeRateLimitError, formatCooldown } from "../trade/rate-limiter";
 
 export const DEFAULT_WATCH_CAP = 6;
 export const MAX_WATCH_CAP = 12;
@@ -14,13 +14,13 @@ export interface WatchTarget {
 export interface LiveSocketEvents {
   open(): void;
   items(ids: string[], fetchAlone?: boolean): void;
-  end(httpStatus?: number, retryDelayMs?: number, reason?: string): void;
+  end(httpStatus?: number, retryDelayMs?: number, reason?: string, cloudflareChallenge?: boolean): void;
 }
 
 export interface WatchStatus {
   activeCount: number;
   pendingCount?: number;
-  session: "missing" | "ready" | "expired";
+  session: "missing" | "ready" | "expired" | "challenge";
   lastError?: string;
 }
 
@@ -51,6 +51,7 @@ export function createLiveWatcher<T extends WatchTarget>(deps: WatchDependencies
   const streams = new Map<string, Stream<T>>();
   let session: string | undefined;
   let expired = false;
+  let challengeRequired = false;
   let searchRetryAt = 0;
 
   const status = (): WatchStatus => {
@@ -58,13 +59,13 @@ export function createLiveWatcher<T extends WatchTarget>(deps: WatchDependencies
     const pendingCount = [...streams.values()].filter(
       (stream) => !stream.active && !stream.controller.signal.aborted
     ).length;
-    const lastError = expired
+    const lastError = expired || challengeRequired
       ? undefined
       : [...streams.values()].find((stream) => stream.lastError)?.lastError;
     return {
       activeCount,
       ...(pendingCount > 0 ? { pendingCount } : {}),
-      session: expired ? "expired" : session ? "ready" : "missing",
+      session: expired ? "expired" : challengeRequired ? "challenge" : session ? "ready" : "missing",
       ...(lastError ? { lastError } : {})
     };
   };
@@ -96,6 +97,12 @@ export function createLiveWatcher<T extends WatchTarget>(deps: WatchDependencies
     deps.onStatus();
   }
 
+  function requireChallenge() {
+    challengeRequired = true;
+    clearStreams();
+    deps.onStatus();
+  }
+
   function scheduleBatch(stream: Stream<T>) {
     const { signal } = stream.controller;
     if (signal.aborted || stream.flush || stream.fetching || !stream.pending.size) return;
@@ -112,6 +119,8 @@ export function createLiveWatcher<T extends WatchTarget>(deps: WatchDependencies
       }).catch((error) => {
         if (!signal.aborted && error instanceof TradeAuthError) {
           expireSession();
+        } else if (!signal.aborted && error instanceof TradeCloudflareError) {
+          requireChallenge();
         }
       }).finally(() => {
         stream.fetching = false;
@@ -129,9 +138,13 @@ export function createLiveWatcher<T extends WatchTarget>(deps: WatchDependencies
     const { signal } = stream.controller;
     let ended = false;
 
-    function end(httpStatus?: number, retryDelayMs = 0, reason?: string) {
+    function end(httpStatus?: number, retryDelayMs = 0, reason?: string, cloudflareChallenge?: boolean) {
       if (ended || signal.aborted) return;
       ended = true;
+      if (cloudflareChallenge) {
+        requireChallenge();
+        return;
+      }
       if (httpStatus === 401 || httpStatus === 403) {
         expireSession();
         return;
@@ -181,6 +194,10 @@ export function createLiveWatcher<T extends WatchTarget>(deps: WatchDependencies
       if (ended || signal.aborted) close();
       else stream.disconnect = close;
     } catch (error) {
+      if (error instanceof TradeCloudflareError) {
+        requireChallenge();
+        return;
+      }
       if (error instanceof TradeAuthError) {
         end(error.status);
         return;
@@ -203,8 +220,9 @@ export function createLiveWatcher<T extends WatchTarget>(deps: WatchDependencies
         clearStreams();
         session = credential;
         expired = false;
+        challengeRequired = false;
       }
-      if (session && !expired) {
+      if (session && !expired && !challengeRequired) {
         const desired = new Map(targets.slice(0, Math.max(0, Math.min(MAX_WATCH_CAP, cap)))
           .map((target) => [target.key, target]));
         for (const [key, stream] of streams) {
@@ -232,6 +250,7 @@ export function createLiveWatcher<T extends WatchTarget>(deps: WatchDependencies
       clearStreams();
       session = undefined;
       expired = false;
+      challengeRequired = false;
     }
   };
 }

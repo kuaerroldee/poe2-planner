@@ -20,7 +20,7 @@ POE2Planner is a local desktop app for comparing a Path of Building 2 (**PoB2**)
 ## First launch and background watches
 
 1. Use the **Setup Wizard** to set your league. Import your character’s PoB2 export with **Sync PoB2**, then add a Target Build or import a friend’s **Guide Preset**.
-2. Add your own `POESESSID` in Setup only if you want Live Search (when saved, it is also sent on Trade2 search and fetch requests to `pathofexile.com`, never to public catalog endpoints or `poe.ninja`). Add your own Discord webhook only if you want Discord notifications. The wizard explains both options. On Linux, use a desktop keyring such as GNOME Keyring or KWallet for encrypted credential storage.
+2. Use **Sign in & Verify Trade2** in Setup if you want Live Search or hit a Cloudflare verification prompt (while signed in, that built-in browser session is used for Trade2 search, fetch, and Live Search requests to `pathofexile.com`, never for public catalog endpoints or `poe.ninja`). Manual `POESESSID` entry remains an optional fallback for Live Search and is not attached to unauthenticated Trade2 search or fetch requests. Add your own Discord webhook only if you want Discord notifications. The wizard explains these options. On Linux, use a desktop keyring such as GNOME Keyring or KWallet for encrypted credential storage.
 3. Minimize or close the dashboard to keep Live Search running in the tray. The tray shows the connected watch count, opens the dashboard, and pauses or resumes all watches for the current app session. When paused, the **Live Alerts** drawer also shows the paused status and offers **Resume All Watches** without changing saved slot settings. **Quit POE2Planner** in the tray stops watching and closes the app.
 
 ## Where your data stays

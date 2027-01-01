@@ -24,12 +24,20 @@ export function readDeveloperOverrides(envFile: string, isPackaged: boolean) {
   }
 }
 
+export interface SetupTradeSessionAdapter {
+  isReady(): boolean;
+  fetch: typeof fetch;
+  openVerificationWindow(): Promise<{ signedIn: boolean }>;
+  clearSession(): Promise<void>;
+}
+
 export function createSetupService(
   workspace: Pick<PlannerWorkspace, "readSetup" | "writeSetup" | "refreshSetupLeagues">,
   encryption: EncryptionAdapter,
   overrides: Partial<Record<CredentialKind, string>>,
   tradeRateLimiter: TradeRateLimiter,
-  request: typeof fetch = fetch
+  request: typeof fetch = fetch,
+  tradeSession?: SetupTradeSessionAdapter
 ): SetupApi & { readCredential(kind: CredentialKind): string | undefined } {
   const store = createCredentialStore(encryption, overrides);
   const readCredential = (kind: CredentialKind) => store.get(workspace.readSetup().settings?.credentials ?? {}, kind);
@@ -65,7 +73,8 @@ export function createSetupService(
         credentials: {
           poeSession: store.source(credentials, "poeSession"),
           discordWebhook: store.source(credentials, "discordWebhook")
-        }
+        },
+        ...(tradeSession ? { tradeBrowserSession: tradeSession.isReady() } : {})
       };
     },
 
@@ -89,6 +98,24 @@ export function createSetupService(
 
     verifyPob2Installation,
     testTradeConnection: (draft) => check("poeSession", draft, checks.testTradeConnection),
-    sendDiscordTest: (draft) => check("discordWebhook", draft, checks.sendDiscordTest)
+    sendDiscordTest: (draft) => check("discordWebhook", draft, checks.sendDiscordTest),
+    ...(tradeSession
+      ? {
+          async openTradeSession(): Promise<SetupCheckResult> {
+            const { signedIn } = await tradeSession.openVerificationWindow();
+            if (!signedIn) {
+              return {
+                status: "invalid",
+                message: "Sign in to pathofexile.com in the Trade2 window to enable Live Search."
+              };
+            }
+            return checks.testBrowserTradeSession(tradeSession.fetch);
+          },
+          async clearTradeSession() {
+            await tradeSession.clearSession();
+            return this.getSetupState(false);
+          }
+        }
+      : {})
   };
 }

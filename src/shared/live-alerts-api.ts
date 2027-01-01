@@ -29,7 +29,7 @@ export interface LiveAlert {
 
 export interface LiveAlertsState {
   profileId: string;
-  session: "missing" | "ready" | "expired";
+  session: "missing" | "ready" | "expired" | "challenge";
   activeCount: number;
   pendingCount?: number;
   lastError?: string;

@@ -4,7 +4,7 @@ import {
   TradeAuthError,
   normalizePriceToExalted
 } from "../../src/core/trade/client";
-import { TradeRateLimiter } from "../../src/core/trade/rate-limiter";
+import { TradeCloudflareError, TradeRateLimiter } from "../../src/core/trade/rate-limiter";
 import type { EconomyRatesSnapshot } from "../../src/core/trade/types";
 
 const SAMPLE_RATES: EconomyRatesSnapshot = {
@@ -588,5 +588,78 @@ describe("Trade2Client session auth, timeouts, and error surfacing", () => {
     });
     await expect(client.searchSlot("Standard", { query: {} }, SAMPLE_RATES))
       .rejects.toThrow(/HTTP 400.*Invalid query/);
+  });
+
+  it("uses sessionFetchFn with credentials include and no manual Cookie when browser session is active", async () => {
+    const nodeFetch = vi.fn<typeof fetch>();
+    const browserFetch = vi.fn<typeof fetch>(async (url) => {
+      if (String(url).includes("/search/")) {
+        return jsonResponse({ id: "s1", result: ["a1"] });
+      }
+      return jsonResponse({ result: [] });
+    });
+    const client = new Trade2Client({
+      fetchFn: nodeFetch,
+      sessionFetchFn: browserFetch,
+      hasBrowserSession: () => true,
+      getSession: () => "ignored-cookie-value",
+      rateLimiter: new TradeRateLimiter({ clock: () => 0, sleep: async () => undefined })
+    });
+
+    const result = await client.searchSlot("Standard", { query: {} }, SAMPLE_RATES);
+    expect(result.searchId).toBe("s1");
+    expect(nodeFetch).not.toHaveBeenCalled();
+    expect(browserFetch).toHaveBeenCalledTimes(2);
+    const searchInit = browserFetch.mock.calls[0]?.[1];
+    expect(searchInit?.credentials).toBe("include");
+    expect(searchInit?.redirect).toBe("error");
+    const searchHeaders = searchInit?.headers as Record<string, string>;
+    expect(searchHeaders.Cookie).toBeUndefined();
+    expect(searchHeaders["User-Agent"]).toBeUndefined();
+
+    const authFailFetch = vi.fn<typeof fetch>(async () => jsonResponse({}, 403));
+    const authClient = new Trade2Client({
+      fetchFn: nodeFetch,
+      sessionFetchFn: authFailFetch,
+      hasBrowserSession: () => true,
+      rateLimiter: new TradeRateLimiter({ clock: () => 0, sleep: async () => undefined })
+    });
+    await expect(authClient.searchSlot("Standard", { query: {} }, SAMPLE_RATES))
+      .rejects.toThrow(TradeAuthError);
+
+    const cfFetch = vi.fn<typeof fetch>(async () =>
+      new Response("Just a moment...", { status: 429, headers: { "cf-mitigated": "challenge" } })
+    );
+    const cfClient = new Trade2Client({
+      fetchFn: nodeFetch,
+      sessionFetchFn: cfFetch,
+      hasBrowserSession: () => true,
+      rateLimiter: new TradeRateLimiter({ clock: () => 0, sleep: async () => undefined })
+    });
+    await expect(cfClient.searchSlot("Standard", { query: {} }, SAMPLE_RATES))
+      .rejects.toThrow(TradeCloudflareError);
+  });
+
+  it("clears request timeout timers and abort listeners on non-429 Cloudflare challenges", async () => {
+    vi.useFakeTimers();
+    try {
+      const controller = new AbortController();
+      const removeListener = vi.spyOn(controller.signal, "removeEventListener");
+      const fetchFn = vi.fn<typeof fetch>(async () =>
+        new Response("Forbidden", { status: 403, headers: { "cf-mitigated": "challenge" } })
+      );
+      const client = new Trade2Client({
+        fetchFn,
+        requestTimeoutMs: 5_000,
+        rateLimiter: new TradeRateLimiter({ clock: () => 0, sleep: async () => undefined })
+      });
+
+      await expect(client.createLiveSearch("Standard", { query: {} }, controller.signal))
+        .rejects.toThrow(TradeCloudflareError);
+      expect(vi.getTimerCount()).toBe(0);
+      expect(removeListener).toHaveBeenCalledWith("abort", expect.any(Function));
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

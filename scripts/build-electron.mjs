@@ -23,5 +23,15 @@ await Promise.all([
     bundle: true,
     sourcemap: true,
     external: ["electron", ...nodeExternals]
+  }),
+  build({
+    entryPoints: ["src/preload/trade-live-bridge.ts"],
+    outfile: "dist/preload/trade-live-bridge.cjs",
+    platform: "node",
+    format: "cjs",
+    target: "node22",
+    bundle: true,
+    sourcemap: true,
+    external: ["electron", ...nodeExternals]
   })
 ]);

@@ -1,7 +1,9 @@
 import { describe, expect, it, vi } from "vitest";
 import {
+  TradeCloudflareError,
   TradeRateLimitError,
   TradeRateLimiter,
+  isCloudflareChallenge,
   parseRateLimitPolicy,
   parseRateLimitState
 } from "../../src/core/trade/rate-limiter";
@@ -420,5 +422,39 @@ describe("TradeRateLimiter", () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it("fails fast on cf-mitigated: challenge without retrying or recording a rate-limit penalty", async () => {
+    const fake = makeFakeClock();
+    const limiter = new TradeRateLimiter({
+      clock: fake.clock,
+      sleep: fake.sleep,
+      maxWaitMs: 60_000,
+      maxRetries: 3
+    });
+    const cancel = vi.fn(async () => undefined);
+    const task = vi.fn(async () => {
+      const res = new Response("Just a moment...", {
+        status: 429,
+        headers: headers({
+          "cf-mitigated": "challenge",
+          "Retry-After": "120"
+        })
+      });
+      Object.defineProperty(res, "body", { value: { cancel } });
+      return res;
+    });
+
+    expect(isCloudflareChallenge(headers({ "cf-mitigated": "challenge" }))).toBe(true);
+    expect(isCloudflareChallenge(headers({ server: "cloudflare" }))).toBe(false);
+
+    const err = await limiter.schedule("search", task).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(TradeCloudflareError);
+    expect((err as TradeCloudflareError).status).toBe(429);
+    expect((err as TradeCloudflareError).scope).toBe("search");
+    expect(task).toHaveBeenCalledTimes(1);
+    expect(cancel).toHaveBeenCalledOnce();
+    expect(fake.sleeps).toEqual([]);
+    expect(limiter.requiredDelayMs("search")).toBe(0);
   });
 });

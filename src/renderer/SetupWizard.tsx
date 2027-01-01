@@ -131,6 +131,9 @@ export function SetupWizard({ api, onChoosePob2Installation, initial, profileId,
   const [verifying, setVerifying] = useState(false);
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
+  const [tradeBrowserSession, setTradeBrowserSession] = useState(Boolean(initial.tradeBrowserSession));
+  const [browserSessionBusy, setBrowserSessionBusy] = useState(false);
+  const [browserSessionResult, setBrowserSessionResult] = useState<SetupCheckResult | null>(null);
   const poeSession = useRef<HTMLInputElement>(null);
   const discordWebhook = useRef<HTMLInputElement>(null);
   const [removePoe, setRemovePoe] = useState(false);
@@ -281,6 +284,67 @@ export function SetupWizard({ api, onChoosePob2Installation, initial, profileId,
           </details>
         </section>
         <section hidden={step !== 1}>
+          {api.openTradeSession ? (
+            <div className="setup-fields">
+              <p><strong>Trade2 browser session (recommended)</strong> — sign in and complete Cloudflare verification directly in a built-in browser window so Live Search can connect without copying cookies.</p>
+              <div className="setup-input-row">
+                <button
+                  type="button"
+                  className="action"
+                  disabled={browserSessionBusy}
+                  onClick={() => {
+                    setBrowserSessionBusy(true);
+                    setBrowserSessionResult(null);
+                    void api.openTradeSession!()
+                      .then(async (result) => {
+                        setBrowserSessionResult(result);
+                        try {
+                          const next = await api.getSetupState(false);
+                          setTradeBrowserSession(Boolean(next.tradeBrowserSession));
+                        } catch {
+                          if (result.status === "ok") setTradeBrowserSession(true);
+                          else if (result.status === "invalid") setTradeBrowserSession(false);
+                        }
+                      })
+                      .catch(() => {
+                        setBrowserSessionResult({ status: "unavailable", message: "Could not open the Trade2 browser window. Try again." });
+                      })
+                      .finally(() => setBrowserSessionBusy(false));
+                  }}
+                >
+                  {browserSessionBusy ? "Waiting for Trade2 window…" : tradeBrowserSession ? "Verify Trade2 Session" : "Sign in & Verify Trade2"}
+                </button>
+                {tradeBrowserSession && api.clearTradeSession ? (
+                  <button
+                    type="button"
+                    className="quiet"
+                    disabled={browserSessionBusy}
+                    onClick={() => {
+                      setBrowserSessionBusy(true);
+                      setBrowserSessionResult(null);
+                      void api.clearTradeSession!()
+                        .then((next) => {
+                          setTradeBrowserSession(Boolean(next.tradeBrowserSession));
+                          setBrowserSessionResult({ status: "ok", message: "Signed out of the Trade2 browser session." });
+                        })
+                        .catch(() => {
+                          setBrowserSessionResult({ status: "unavailable", message: "Could not clear the Trade2 browser session." });
+                        })
+                        .finally(() => setBrowserSessionBusy(false));
+                    }}
+                  >
+                    Sign out
+                  </button>
+                ) : null}
+              </div>
+              {tradeBrowserSession ? <p className="muted">Browser session active.</p> : null}
+              {browserSessionResult ? (
+                <p className="setup-result" role={browserSessionResult.status === "ok" ? "status" : "alert"}>
+                  {browserSessionResult.message}
+                </p>
+              ) : null}
+            </div>
+          ) : null}
           <p>Optional. POESESSID is only needed for Live Search alerts. It grants access to your account, so keep it private. To rotate it, sign out on Path of Exile, sign back in, and copy the new value.</p>
           <details className="setup-guide">
             <summary>Find POESESSID in your browser</summary>

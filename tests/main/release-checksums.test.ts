@@ -35,7 +35,7 @@ it("stages compiled app files and leaves developer config and databases out", ()
       name: "poe2-planner", version: "1.0.0", main: "dist/main/index.cjs"
     }));
     const ship = [
-      "dist/main/index.cjs", "dist/preload/index.cjs", "dist/renderer/index.html",
+      "dist/main/index.cjs", "dist/preload/index.cjs", "dist/preload/trade-live-bridge.cjs", "dist/renderer/index.html",
       "dist/renderer/assets/index-fixture.js", "assets/desktop/icon.png",
       "assets/desktop/tray.png", "assets/desktop/trayTemplate.png", "assets/desktop/trayTemplate@2x.png"
     ];

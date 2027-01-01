@@ -30,6 +30,26 @@ export function formatCooldown(ms: number): string {
   return seconds === 0 ? `${minutes}m` : `${minutes}m ${seconds}s`;
 }
 
+export function isCloudflareChallenge(headers: Headers): boolean {
+  return (headers.get("cf-mitigated") ?? "").toLowerCase().includes("challenge");
+}
+
+export class TradeCloudflareError extends Error {
+  readonly status: number;
+  readonly scope: string;
+
+  constructor(
+    status: number,
+    scope: string,
+    message = "Trade2 requires Cloudflare verification. Click Verify Trade2 Session to continue."
+  ) {
+    super(message);
+    this.name = "TradeCloudflareError";
+    this.status = status;
+    this.scope = scope;
+  }
+}
+
 export class TradeRateLimitError extends Error {
   readonly scope: string;
   readonly retryAfterMs: number | null;
@@ -162,6 +182,10 @@ export class TradeRateLimiter {
 
         signal?.throwIfAborted();
         const response = await task();
+        if (isCloudflareChallenge(response.headers)) {
+          await response.body?.cancel().catch(() => undefined);
+          throw new TradeCloudflareError(response.status, scope);
+        }
         this.observeHeaders(scope, response.headers);
 
         if (response.status !== 429) {

@@ -351,7 +351,17 @@ describe("registerSetupIpcHandlers", () => {
       saveSetup: vi.fn(),
       verifyPob2Installation: vi.fn(),
       testTradeConnection: vi.fn(),
-      sendDiscordTest: vi.fn()
+      sendDiscordTest: vi.fn(),
+      openTradeSession: vi.fn(async () => ({ status: "ok" as const, message: "ok" })),
+      clearTradeSession: vi.fn(async () => ({
+        complete: true,
+        secureStorage: true,
+        leagues: [],
+        pob2Directory: "",
+        luaJitPath: "",
+        credentials: { poeSession: "missing" as const, discordWebhook: "missing" as const },
+        tradeBrowserSession: false
+      }))
     };
     const appDocument = {};
     registerSetupIpcHandlers(ipcMain as never, api, (event) => event === appDocument);
@@ -363,5 +373,11 @@ describe("registerSetupIpcHandlers", () => {
     await save(appDocument, input);
     expect(api.saveSetup).toHaveBeenCalledWith(input);
     expect(() => handlers.get(SETUP_CHANNELS.testTradeConnection)!(appDocument, {})).toThrow("must be a string");
+    expect(() => handlers.get(SETUP_CHANNELS.openTradeSession)!(null)).toThrow("Setup is available only from the planner window");
+    expect(() => handlers.get(SETUP_CHANNELS.clearTradeSession)!(null)).toThrow("Setup is available only from the planner window");
+    await handlers.get(SETUP_CHANNELS.openTradeSession)!(appDocument);
+    expect(api.openTradeSession).toHaveBeenCalledOnce();
+    await handlers.get(SETUP_CHANNELS.clearTradeSession)!(appDocument);
+    expect(api.clearTradeSession).toHaveBeenCalledOnce();
   });
 });
