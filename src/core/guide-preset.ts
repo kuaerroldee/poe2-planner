@@ -96,6 +96,13 @@ export function parseGuidePreset(raw: string) {
   const decoded = decodePob2Input(pob2Export);
   if (!decoded.ok) throw new Error(`Target Build: ${decoded.error.message}`);
   rejectCredentialText(decoded.data.rawXml, "Target Build PoB2 export");
+  const xmlText = decoded.data.rawXml.replace(/&(?:quot|apos|amp|lt|gt|#\d+|#x[0-9a-f]+);/gi, (entity) => {
+    const named: Record<string, string> = { "&quot;": '"', "&apos;": "'", "&amp;": "&", "&lt;": "<", "&gt;": ">" };
+    if (named[entity.toLowerCase()]) return named[entity.toLowerCase()];
+    const code = entity[2].toLowerCase() === "x" ? parseInt(entity.slice(3, -1), 16) : parseInt(entity.slice(2, -1), 10);
+    return code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : entity;
+  });
+  rejectCredentialText(xmlText, "Target Build PoB2 export");
   rejectCredentialText(decoded.data.notes, "Target Build PoB2 notes");
   const guideUrl = text(target.guideUrl, "Guide URL", MAX_URL_LENGTH).trim();
   if (guideUrl) {

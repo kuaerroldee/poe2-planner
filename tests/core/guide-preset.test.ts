@@ -130,6 +130,19 @@ it("rejects a session value followed by prose", () => {
   }
 });
 
+it("rejects XML-encoded credentials outside notes", () => {
+  for (const content of [
+    '<Extra title="POESESSID=&quot;abc123&quot;"/>',
+    '<Extra>https://discord.com/api/webhooks/123/&#97;bc</Extra>'
+  ]) {
+    const xml = createTargetBuildPob2Xml().replace("</PathOfBuilding2>", `${content}</PathOfBuilding2>`);
+    for (const pob2Export of [xml, encodePob2ShareCode(xml)]) {
+      expect(() => parseGuidePreset(JSON.stringify({ ...preset, targetBuild: { ...preset.targetBuild, pob2Export } })))
+        .toThrow(/credential/i);
+    }
+  }
+});
+
 it("rejects long session tokens in prose but accepts length descriptions", () => {
   const secret = "abcdefabcdefabcdefabcdefabcdefab";
   for (const notes of [`POESESSID: ${secret} is my cookie`, `POESESSID: ${secret.toUpperCase()} is my cookie`]) {

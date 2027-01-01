@@ -1283,6 +1283,12 @@ it("persists live alert deduplication and seller cooldown and pauses a bought sl
     });
     if (!target.ok) throw new Error(target.error.message);
     const key = "gear:Ring 1";
+    await ws.saveSlotFilter(profileId, { ...target.state.slotFilters[key]!, watchEnabled: true, maxPriceEx: 10 });
+    const budgetOnly = JSON.parse((await ws.exportGuidePreset(profileId))!);
+    expect(budgetOnly.slotDefaults).toContainEqual({ upgradeKey: key, maxPriceEx: 10, weights: {} });
+    await ws.resetSlotFilter(profileId, key);
+    const reset = JSON.parse((await ws.exportGuidePreset(profileId))!);
+    expect(reset.slotDefaults.find((slot: { upgradeKey: string }) => slot.upgradeKey === key)).toBeUndefined();
     await ws.saveSlotFilter(profileId, {
       ...target.state.slotFilters[key]!, watchEnabled: true, minScore: 10, maxPriceEx: 30
     });
@@ -1610,6 +1616,8 @@ it("round-trips only Guide Preset data and atomically rejects invalid imports", 
     await ws.saveSlotFilter(profileId, {
       ...target.state.slotFilters[key]!, watchEnabled: true, maxPriceEx: 42, weights: { life: 0.75 }
     });
+    expect(JSON.parse((await ws.exportGuidePreset(profileId))!).slotDefaults)
+      .toContainEqual({ upgradeKey: key, maxPriceEx: 42, weights: { life: 0.75 } });
     const watch = ws.getLiveWatchPlan().targets[0]!;
     ws.recordLiveOffers(watch, [{
       id: "private-alert-sentinel", seller: "seller", name: "Live Ring", baseType: "Prismatic Ring",
@@ -1687,6 +1695,9 @@ it("round-trips only Guide Preset data and atomically rejects invalid imports", 
     });
     expect(ws.readSetup().settings?.credentials).toEqual(credentials);
     expect(ws.readLiveAlerts().unreadCount).toBe(1);
+    await ws.resetSlotFilter(profileId, key);
+    expect(JSON.parse((await ws.exportGuidePreset(profileId))!).slotDefaults
+      .find((slot: { upgradeKey: string }) => slot.upgradeKey === key)).toBeUndefined();
   } finally {
     ws.close();
   }

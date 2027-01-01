@@ -396,14 +396,21 @@ export function openPlannerWorkspace(options: OpenPlannerWorkspaceOptions): Plan
     ).run(profileId, title, guideUrl, guideNotes, rawXml, parsedJson, updatedAt);
   }
 
-  function writeSlotFilter(profileId: string, filter: SlotFilterConfig, updatedAt: string): void {
+  function writeSlotFilter(profileId: string, filter: SlotFilterConfig, updatedAt: string, tunedWeights: boolean): void {
     db.prepare(
       `INSERT INTO slot_trade_filters (profile_id, upgrade_key, filter_json, updated_at)
        VALUES (?, ?, ?, ?)
        ON CONFLICT(profile_id, upgrade_key) DO UPDATE SET
          filter_json = excluded.filter_json,
          updated_at = excluded.updated_at`
-    ).run(profileId, filter.upgradeKey, JSON.stringify(filter), updatedAt);
+    ).run(profileId, filter.upgradeKey, JSON.stringify({ ...filter, tunedWeights }), updatedAt);
+  }
+
+  function hasTunedWeights(profileId: string, upgradeKey: string): boolean {
+    const row = db.prepare("SELECT filter_json FROM slot_trade_filters WHERE profile_id = ? AND upgrade_key = ?")
+      .get(profileId, upgradeKey) as { filter_json: string } | undefined;
+    if (!row) return false;
+    try { return JSON.parse(row.filter_json).tunedWeights === true; } catch { return false; }
   }
 
   function insertMilestoneBundle(
@@ -486,7 +493,8 @@ export function openPlannerWorkspace(options: OpenPlannerWorkspaceOptions): Plan
     const out: Record<string, SlotFilterConfig> = {};
     for (const row of rows) {
       try {
-        out[row.upgrade_key] = JSON.parse(row.filter_json) as SlotFilterConfig;
+        const { tunedWeights: _tunedWeights, ...filter } = JSON.parse(row.filter_json);
+        out[row.upgrade_key] = filter as SlotFilterConfig;
       } catch {
         // Ignore corrupt cached filter rows safely.
       }
@@ -1202,7 +1210,7 @@ export function openPlannerWorkspace(options: OpenPlannerWorkspaceOptions): Plan
             maxPriceEx,
             weights: Object.fromEntries(TRADE_STAT_KEYS.flatMap((key) => {
               const weight = weights[key];
-              return weight !== undefined
+              return hasTunedWeights(profileId, upgradeKey) && weight !== undefined
                 ? [[key, weight]]
                 : [];
             }))
@@ -1249,7 +1257,7 @@ export function openPlannerWorkspace(options: OpenPlannerWorkspaceOptions): Plan
           writeSlotFilter(profileId, {
             ...local, upgradeKey, maxPriceEx: imported?.maxPriceEx ?? null, weights,
             rankingMode: !currentFilters[upgradeKey] && Object.keys(weights).length > 0 ? "score" : local.rankingMode
-          }, updatedAt);
+          }, updatedAt, Object.keys(weights).length > 0);
         }
 
         db.prepare("DELETE FROM slot_trade_results_cache WHERE profile_id = ?").run(profileId);
@@ -1521,7 +1529,9 @@ export function openPlannerWorkspace(options: OpenPlannerWorkspaceOptions): Plan
           : filter;
 
       const updatedAt = clock().toISOString();
-      writeSlotFilter(profileId, clamped, updatedAt);
+      const previous = currentState.slotFilters[filter.upgradeKey]?.weights ?? {};
+      const changed = TRADE_STAT_KEYS.some((key) => previous[key] !== clamped.weights[key]);
+      writeSlotFilter(profileId, clamped, updatedAt, changed || hasTunedWeights(profileId, filter.upgradeKey));
 
       return readWorkspaceState();
     },
