@@ -97,12 +97,7 @@ export function createSetupService(
     },
 
     verifyPob2Installation,
-    testTradeConnection: (draft) => {
-      if (draft === undefined && tradeSession?.isReady()) {
-        return checks.testBrowserTradeSession(tradeSession.fetch);
-      }
-      return check("poeSession", draft, checks.testTradeConnection);
-    },
+    testTradeConnection: (draft) => check("poeSession", draft, checks.testTradeConnection),
     sendDiscordTest: (draft) => check("discordWebhook", draft, checks.sendDiscordTest),
     ...(tradeSession
       ? {

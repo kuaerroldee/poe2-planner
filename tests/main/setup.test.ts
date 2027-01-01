@@ -121,6 +121,22 @@ describe("Setup Wizard persistence", () => {
         await local.testTradeConnection();
         expect(request.mock.lastCall?.[1]?.headers).toMatchObject({ Cookie: "POESESSID=fixture-session" });
 
+        const browserFetch = vi.fn<typeof fetch>();
+        const withBrowser = createSetupService(
+          reopened, encryption, readDeveloperOverrides(envFile, true), new TradeRateLimiter(), request,
+          {
+            isReady: () => true,
+            fetch: browserFetch,
+            openVerificationWindow: vi.fn(async () => ({ signedIn: true })),
+            clearSession: vi.fn(async () => undefined)
+          }
+        );
+        await expect(withBrowser.testTradeConnection()).resolves.toMatchObject({
+          status: "ok", message: "Trade2 accepted your session."
+        });
+        expect(browserFetch).not.toHaveBeenCalled();
+        expect(request.mock.lastCall?.[1]?.headers).toMatchObject({ Cookie: "POESESSID=fixture-session" });
+
         const dev = createSetupService(reopened, encryption, readDeveloperOverrides(envFile, false), new TradeRateLimiter(), request);
         expect(await dev.getSetupState()).toMatchObject({ credentials: { poeSession: "developer" } });
         await dev.testTradeConnection();
