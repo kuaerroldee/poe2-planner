@@ -1,3 +1,4 @@
+import { assertNativeUserDataIsolation } from "./workspace/paths";
 import { createDesktopLifecycle } from "./desktop-lifecycle";
 import { createDesktopTray } from "./desktop-tray";
 import { registerGuidePresetFileHandlers } from "./guide-preset-files";
@@ -114,14 +115,16 @@ function createMainWindow(): BrowserWindow {
   return window;
 }
 
+const installDir = app.isPackaged
+  ? path.resolve(process.resourcesPath, process.platform === "darwin" ? "../.." : "..")
+  : app.getAppPath();
 const userDataDir = resolveUserDataDir({
   platform: process.platform,
   env: process.env,
   homeDir: os.homedir(),
-  appDir: app.isPackaged
-    ? path.resolve(process.resourcesPath, process.platform === "darwin" ? "../.." : "..")
-    : app.getAppPath()
+  appDir: installDir
 });
+assertNativeUserDataIsolation(userDataDir, installDir);
 app.setPath("userData", userDataDir);
 
 app.on("before-quit", desktop.beforeQuit);

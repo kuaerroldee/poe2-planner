@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import { mkdtemp, rm } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
@@ -12,10 +12,23 @@ if (process.platform !== "linux" || !binary) {
 }
 const configDir = await mkdtemp(path.join(os.tmpdir(), "poe2planner-smoke-"));
 const credential = "synthetic-release-smoke-cookie";
+const env = { ...process.env, XDG_CONFIG_HOME: configDir };
+
+function dashboardMapped() {
+  try {
+    const windows = execFileSync("xprop", ["-root", "_NET_CLIENT_LIST"], { encoding: "utf8" });
+    return (windows.match(/0x[0-9a-f]+/gi) ?? []).some((id) => {
+      const title = execFileSync("xprop", ["-id", id, "_NET_WM_NAME"], { encoding: "utf8" });
+      return title.includes("POE2Planner");
+    });
+  } catch {
+    return false;
+  }
+}
 
 async function launch() {
   const child = spawn(path.resolve(binary), ["--inspect=127.0.0.1:0", "--password-store=gnome-libsecret", "--disable-gpu"], {
-    env: { ...process.env, XDG_CONFIG_HOME: configDir },
+    env,
     stdio: ["ignore", "ignore", "pipe"]
   });
   const exited = once(child, "exit");
@@ -26,10 +39,10 @@ async function launch() {
     let endpoint;
     for (let attempt = 0; attempt < 100 && child.exitCode === null; attempt++) {
       endpoint = notice.match(/Debugger listening on (ws:\/\/127\.0\.0\.1:\d+\/[^\s]+)/)?.[1];
-      if (endpoint) break;
+      if (endpoint && dashboardMapped()) break;
       await wait(100);
     }
-    assert.ok(endpoint, "Packaged Electron did not expose its test inspector.");
+    assert.ok(endpoint && dashboardMapped(), "Packaged Electron did not show its dashboard and test inspector.");
     socket = new WebSocket(endpoint);
     await Promise.race([once(socket, "open"), wait(5_000).then(() => { throw new Error("Inspector did not open."); })]);
 
@@ -62,7 +75,7 @@ async function launch() {
         socket.addEventListener("close", closed);
         socket.send(JSON.stringify({
           id: request, method: "Runtime.evaluate",
-          params: { expression, awaitPromise: true, returnByValue: true }
+          params: { expression, returnByValue: true }
         }));
       });
       return result;
@@ -70,7 +83,23 @@ async function launch() {
 
     const electron = "process.mainModule?.require('electron')";
     const window = `${electron}?.BrowserWindow.getAllWindows()[0]`;
-    const runInDashboard = (source) => evaluate(`${window}.webContents.executeJavaScript(${JSON.stringify(source)})`);
+    async function runInDashboard(source) {
+      await evaluate(`(() => {
+        globalThis.__poe2SmokeResult = null;
+        ${window}.webContents.executeJavaScript(${JSON.stringify(source)}).then(
+          (value) => { globalThis.__poe2SmokeResult = { value }; },
+          (error) => { globalThis.__poe2SmokeResult = { error: error.message }; }
+        );
+        return true;
+      })()`);
+      for (let attempt = 0; attempt < 80; attempt++) {
+        const result = await evaluate("globalThis.__poe2SmokeResult");
+        if (result?.error) throw new Error(result.error);
+        if (result) return result.value;
+        await wait(125);
+      }
+      throw new Error("Packaged dashboard request timed out.");
+    }
     let ready = false;
     for (let attempt = 0; attempt < 80; attempt++) {
       ready = await evaluate(`Boolean(${window}?.webContents.getURL().startsWith("file:") && !${window}.webContents.isLoading())`);
@@ -85,10 +114,10 @@ async function launch() {
     return {
       evaluate, electron, window, runInDashboard,
       async close() {
-        await evaluate(`setTimeout(() => ${electron}.app.quit(), 0).unref(); true`, true).catch(() => {});
+        await evaluate(`Boolean(setTimeout(() => ${electron}.app.quit(), 0).unref())`, true).catch(() => {});
         socket.close();
         const [code] = await Promise.race([exited, wait(5_000).then(() => { throw new Error("Packaged Electron did not quit."); })]);
-        assert.equal(code, 0);
+        assert.equal(code, 0, `Packaged Electron exited with status ${code}.`);
       },
       stop() { socket.close(); child.kill(); }
     };
@@ -113,9 +142,33 @@ try {
     assert.equal(stored.secureStorage, true);
     assert.equal(stored.credentials.poeSession, "stored");
 
-    await app.evaluate(`${app.window}.close(); true`);
+    await app.evaluate(`(${app.window}.close(), true)`);
     assert.equal(await app.evaluate(`${app.window}.isVisible()`), false);
-    assert.equal(await app.evaluate(`${app.electron}.app.emit("activate"); ${app.window}.isVisible()`), true);
+    const secondInstance = spawn(path.resolve(binary), ["--disable-gpu"], { env, stdio: "ignore" });
+    try {
+      const [code] = await Promise.race([
+        once(secondInstance, "exit"), wait(15_000).then(() => { throw new Error("Second launch did not exit."); })
+      ]);
+      assert.equal(code, 0);
+      let restored = false;
+      for (let attempt = 0; attempt < 40; attempt++) {
+        restored = await app.evaluate(`${app.window}.isVisible()`);
+        if (restored) break;
+        await wait(125);
+      }
+      assert.ok(restored, "Second launch did not reopen the existing dashboard.");
+    } finally {
+      secondInstance.kill();
+    }
+    await app.evaluate(`(${app.window}.minimize(), true)`);
+    let hidden = false;
+    for (let attempt = 0; attempt < 40; attempt++) {
+      hidden = await app.evaluate(`!${app.window}.isVisible()`);
+      if (hidden) break;
+      await wait(125);
+    }
+    assert.ok(hidden, "Minimize did not hide the dashboard.");
+    assert.equal(await app.evaluate(`(${app.electron}.app.emit("activate"), ${app.window}.isVisible())`), true);
     await app.close();
   } finally {
     app.stop();

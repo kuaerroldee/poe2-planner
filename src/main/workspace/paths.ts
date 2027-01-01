@@ -1,3 +1,4 @@
+import { realpathSync } from "node:fs";
 import path from "node:path";
 
 export interface ResolveUserDataDirOptions {
@@ -32,6 +33,22 @@ function isInsideOrEqual(target: string, parent: string, platform: NodeJS.Platfo
     normalizePath(target, platform)
   );
   return relative === "" || (!relative.startsWith(`..${pathImpl.sep}`) && relative !== ".." && !pathImpl.isAbsolute(relative));
+}
+
+function resolveNativePath(target: string): string {
+  try {
+    return realpathSync.native(target);
+  } catch (error) {
+    const parent = path.dirname(target);
+    if ((error as NodeJS.ErrnoException).code !== "ENOENT" || parent === target) throw error;
+    return path.join(resolveNativePath(parent), path.basename(target));
+  }
+}
+
+export function assertNativeUserDataIsolation(userDataDir: string, installDir: string): void {
+  if (isInsideOrEqual(resolveNativePath(userDataDir), resolveNativePath(installDir), process.platform)) {
+    throw new Error(`Refusing to store POE2Planner data inside the application directory (${installDir}).`);
+  }
 }
 
 export function resolveUserDataDir(options: ResolveUserDataDirOptions): string {

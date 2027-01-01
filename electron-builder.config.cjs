@@ -27,7 +27,8 @@ module.exports = {
   mac: {
     icon: "assets/desktop/icon.png",
     category: "public.app-category.utilities",
-    identity: null,
+    identity: "-",
+    notarize: false,
     target: [{ target: "dmg", arch: ["x64", "arm64"] }]
   },
   linux: {

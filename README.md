@@ -14,7 +14,7 @@ POE2Planner is a local desktop app for comparing a Path of Building 2 (**PoB2**)
 | Linux x64 | `.AppImage` | Terminal: `sha256sum "YOUR-FILE.AppImage"` |
 
 - **Windows.** Run the verified executable. For the unsigned build, SmartScreen may show **Windows protected your PC**. If you trust the source and the checksum matches, choose **More info → Run anyway** when Windows offers it. If a device policy blocks unsigned apps, ask the device administrator. [Microsoft’s SmartScreen guidance](https://learn.microsoft.com/windows/apps/package-and-deploy/smartscreen-reputation)
-- **macOS.** Open the disk image and drag **POE2Planner** into **Applications**. Try opening it once. For an unidentified developer warning on a verified build you trust, open **System Settings → Privacy & Security**, then choose **Open Anyway** for POE2Planner and confirm. Use this exception for that app only. [Apple’s Gatekeeper steps](https://support.apple.com/en-us/102445)
+- **macOS.** Open the disk image and drag **POE2Planner** into **Applications**. Try opening it once. The build uses an ad-hoc signature and is unnotarized. For an unidentified developer warning on a verified build you trust, open **System Settings → Privacy & Security**, then choose **Open Anyway** for POE2Planner and confirm. Use this exception for that app only. [Apple’s Gatekeeper steps](https://support.apple.com/en-us/102445)
 - **Linux.** Mark the AppImage executable in your file manager or run `chmod +x "YOUR-FILE.AppImage"`. Open it with FUSE available. If your desktop lacks a tray indicator, launch POE2Planner again to restore the running dashboard.
 
 ## First launch and background watches

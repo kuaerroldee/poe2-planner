@@ -20,7 +20,7 @@ The [product scope](docs/poe2-build-planner-design.md) and [original prototype](
 
 ## Where to resume
 
-**Next step.** [Issue #9](https://github.com/kuaerroldee/poe2-planner/issues/9) is unblocked. The branch `feat/9-desktop-release` is ready. The tray lifecycle, session-only pause, packaging scripts and install guide are implemented. The local Linux AppImage build, checksum and packaged GNOME Keyring smoke test passed. Windows and macOS artifact builds are configured in the manual workflow. Review and final verification are in progress.
+**Next step.** [Issue #9](https://github.com/kuaerroldee/poe2-planner/issues/9) is unblocked. The branch `feat/9-desktop-release` is ready. The tray lifecycle, session-only pause, packaging scripts and install guide are implemented. The local Linux AppImage build, checksum and packaged GNOME Keyring smoke test passed. Standards and Spec findings were addressed. Windows and macOS artifact builds are configured in the manual workflow and still need native verification. Run no-mistakes with `--closes 9` to validate and open the PR.
 
 1. **Aligned #4 and #5 with the redesign.** Issues [#4](https://github.com/kuaerroldee/poe2-planner/issues/4) (closed via PR #15) and [#5](https://github.com/kuaerroldee/poe2-planner/issues/5) (closed via PR #16) match [PR #13](https://github.com/kuaerroldee/poe2-planner/pull/13). [AGENTS.md](AGENTS.md) points implementation and review sessions to [the redesign plan](docs/poe2-build-planner-redesign.md) and [interactive prototype](docs/poe2-build-planner-redesign.html).
 2. **Keep upgrade order and listing order separate.** Start with `buildUpgradePlan` in [plan.ts](src/core/pob/diff/plan.ts) and [UpgradePlanView.tsx](src/renderer/views/UpgradePlanView.tsx). Preserve requirement fixes and milestone locks when adding damage and effective HP gains per unit of currency. Within a slot, apply hard requirements before ranking offers. Use the cheapest eligible offer for plan and alert prices. Omit unavailable prices and flag unknown requirements.
@@ -30,7 +30,7 @@ The [product scope](docs/poe2-build-planner-design.md) and [original prototype](
 | --- | --- |
 | [#7, optional headless PoB2 verification and copy fallback](https://github.com/kuaerroldee/poe2-planner/issues/7) | none |
 | [#8, secret-free Guide Preset export and import](https://github.com/kuaerroldee/poe2-planner/issues/8) | none |
-| [#9, packaging, system tray and friend installation](https://github.com/kuaerroldee/poe2-planner/issues/9) | #7, #8 |
+| [#9, packaging, system tray and friend installation](https://github.com/kuaerroldee/poe2-planner/issues/9) | #6, #7, #8 |
 
 ## Redesign decisions and fixes · PR #13
 
@@ -166,7 +166,7 @@ Implemented on `feat/7-headless-pob2-verifier` from `c1ffab6` after approval of 
 
 - Close and minimize send the dashboard to the tray while the Live Search service remains active. The tray opens the dashboard, shows connected watch count, pauses or resumes the session, and cleans up live sockets, the PoB2 verifier and SQLite on quit.
 - The locked Electron runtime builds Windows x64 installer and portable artifacts, macOS Intel and Apple Silicon disk images, and a Linux x64 AppImage. The build stages compiled output and desktop icons and writes SHA-256 manifests for distributable files.
-- The Linux packaged smoke test exercises the tray window lifecycle, SQLite persistence in isolated XDG config, and real OS keyring encryption and decryption across relaunches. See the [friend installation and build guide](README.md).
+- The Linux smoke test opens the extracted AppImage, verifies minimize, close, second-launch recovery, SQLite persistence in isolated XDG config, and real GNOME Keyring encryption and decryption across relaunches. The AppImage checksum matched, and its ASAR excludes developer files. Typecheck, production build, and 187 tests across 19 files passed with LuaJIT enabled. See the [friend installation and build guide](README.md).
 
 ## App decisions to preserve
 
@@ -180,7 +180,7 @@ Implemented on `feat/7-headless-pob2-verifier` from `c1ffab6` after approval of 
 
 - Bundle keys currently represent a whole passive tree or gem group (`passives:tree`, `gem:<group>`). Individual clusters and supports lack separate keys. Single-piece bundles are allowed, removal has no confirmation, and `sort_order` is reserved for later reordering.
 - [format.ts](src/renderer/format.ts) warns below 50% Chaos resistance. The diff engine caps a positive Target Build requirement at 75% and raises it to meet any higher minimum from an incomplete bundle. The two can disagree.
-- The implementation uses `src/main/workspace/` and a separate `milestone_bundles` table. The original blueprint refers to `src/main/storage/` and an inline column. Setup settings and credential ciphertext share the `setup_settings` entry in `app_state`, not the blueprint's `encrypted_secrets` table. Live alerts use `live_alert_history` and `live_watch_pauses`, not the blueprint's `alert_history` and `slot_watches`. The packaged `app.asar` sibling path check remains part of #9.
+- The implementation uses `src/main/workspace/` and a separate `milestone_bundles` table. The original blueprint refers to `src/main/storage/` and an inline column. Setup settings and credential ciphertext share the `setup_settings` entry in `app_state`, not the blueprint's `encrypted_secrets` table. Live alerts use `live_alert_history` and `live_watch_pauses`, not the blueprint's `alert_history` and `slot_watches`. The desktop bootstrap checks the whole install directory, including filesystem aliases, before opening SQLite.
 - The Live Search message shapes (`new`, and `result` as a token or list) and Trade2's handling of a price cap without a currency are covered only by mocks and have not been confirmed against an authenticated Trade2 session.
 - Node 22 can print an experimental SQLite warning during Vitest. The warning alone does not indicate a test failure.
 
