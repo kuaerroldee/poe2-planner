@@ -761,3 +761,12 @@ dialog.alerts-dialog .modal-body { max-height: none; }
 
 .pob2-verification { margin-block: 12px; }
 .pob2-verification p { margin-top: 6px; }
+
+.preset-summary { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px }
+.preset-summary h3, .preset-section h3 { margin: 0 0 8px }
+.preset-summary p { margin: 0; color: var(--body) }
+.preset-section { border-top: 1px solid var(--line); margin-top: 16px; padding-top: 16px }
+.preset-inputs { border: 0; padding: 0; margin: 0; min-width: 0 }
+.preset-inputs > button { margin-bottom: 12px }
+.preset-section textarea { width: 100%; resize: vertical }
+.preset-actions { flex-wrap: wrap; gap: 8px }

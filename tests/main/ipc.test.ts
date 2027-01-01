@@ -40,6 +40,8 @@ describe("registerPlannerIpcHandlers", () => {
 
     const api: PlannerApi = {
       getWorkspaceState: vi.fn(async () => EMPTY_STATE),
+      exportGuidePreset: vi.fn(async () => null),
+      importGuidePreset: vi.fn(async () => ({ ok: false as const, error: "Invalid preset" })),
       createProfile: vi.fn(async () => EMPTY_STATE),
       selectProfile: vi.fn(async () => EMPTY_STATE),
       importSnapshot: vi.fn(async () => ({

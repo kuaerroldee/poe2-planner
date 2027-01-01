@@ -1,3 +1,5 @@
+import { isPresetSlotKey, parseGuidePreset, serializeGuidePreset } from "../../core/guide-preset";
+import type { GuidePresetDestination, GuidePresetV1, ImportGuidePresetResult } from "../../shared/guide-preset-api";
 import { randomUUID } from "node:crypto";
 import { mkdirSync } from "node:fs";
 import path from "node:path";
@@ -23,6 +25,7 @@ import {
   buildTrade2SearchPayload,
   clampFilterToRequiredFloors,
   computePriceComparison,
+  createDefaultSlotFilter,
   deriveSlotTradeDefaults,
   matching,
   normalizePriceToExalted,
@@ -37,9 +40,11 @@ import {
 import {
   DEFAULT_LEAGUE,
   ECONOMY_RATES_TTL_MS,
+  MAX_TITLE_LENGTH,
   PREREQ_KEYS,
   SLOT_SEARCH_TTL_MS,
-  TRADE_CATALOG_TTL_MS
+  TRADE_CATALOG_TTL_MS,
+  TRADE_STAT_KEYS
 } from "../../shared/constants";
 import type { Pob2Installation } from "../../shared/setup-api";
 import type { VerifyFinalistsInput } from "../../shared/pob2-verifier-api";
@@ -295,6 +300,7 @@ export function openPlannerWorkspace(options: OpenPlannerWorkspaceOptions): Plan
   };
 
   let verificationRevision = 0;
+  const presetImportRevisions = new Map<string, number>();
   const setAppState = (key: string, value: string): void => {
     if (key === ACTIVE_PROFILE_KEY && getAppState(key) !== value) verificationRevision++;
     db.prepare(
@@ -363,6 +369,77 @@ export function openPlannerWorkspace(options: OpenPlannerWorkspaceOptions): Plan
     return fallback;
   };
 
+  function readTargetBuildRow(profileId: string): TargetBuildRow | undefined {
+    return db.prepare(
+      `SELECT profile_id, title, guide_url, guide_notes, raw_xml, parsed_json, updated_at
+       FROM target_builds WHERE profile_id = ?`
+    ).get(profileId) as TargetBuildRow | undefined;
+  }
+
+  function writeTargetBuild(
+    profileId: string,
+    { title, guideUrl, guideNotes, rawXml, parsedJson, updatedAt }: {
+      title: string; guideUrl: string; guideNotes: string; rawXml: string; parsedJson: string; updatedAt: string;
+    }
+  ): void {
+    db.prepare(
+      `INSERT INTO target_builds (
+         profile_id, title, guide_url, guide_notes, raw_xml, parsed_json, updated_at
+       ) VALUES (?, ?, ?, ?, ?, ?, ?)
+       ON CONFLICT(profile_id) DO UPDATE SET
+         title = excluded.title,
+         guide_url = excluded.guide_url,
+         guide_notes = excluded.guide_notes,
+         raw_xml = excluded.raw_xml,
+         parsed_json = excluded.parsed_json,
+         updated_at = excluded.updated_at`
+    ).run(profileId, title, guideUrl, guideNotes, rawXml, parsedJson, updatedAt);
+  }
+
+  function writeSlotFilter(profileId: string, filter: SlotFilterConfig, updatedAt: string, tunedWeights: readonly string[]): void {
+    db.prepare(
+      `INSERT INTO slot_trade_filters (profile_id, upgrade_key, filter_json, updated_at)
+       VALUES (?, ?, ?, ?)
+       ON CONFLICT(profile_id, upgrade_key) DO UPDATE SET
+         filter_json = excluded.filter_json,
+         updated_at = excluded.updated_at`
+    ).run(profileId, filter.upgradeKey, JSON.stringify({ ...filter, tunedWeights }), updatedAt);
+  }
+
+  function readTunedWeights(profileId: string, upgradeKey: string): string[] {
+    const row = db.prepare("SELECT filter_json FROM slot_trade_filters WHERE profile_id = ? AND upgrade_key = ?")
+      .get(profileId, upgradeKey) as { filter_json: string } | undefined;
+    if (!row) return [];
+    try {
+      const saved = JSON.parse(row.filter_json);
+      if (Array.isArray(saved.tunedWeights)) return TRADE_STAT_KEYS.filter((key) => saved.tunedWeights.includes(key));
+      return saved.tunedWeights === true ? TRADE_STAT_KEYS.filter((key) => saved.weights?.[key] !== undefined) : [];
+    } catch { return []; }
+  }
+
+  function insertMilestoneBundle(
+    profileId: string,
+    { name, notes, prerequisites, memberKeys }: GuidePresetV1["milestoneBundles"][number],
+    sortOrder: number,
+    nowIso: string
+  ): void {
+    db.prepare(
+      `INSERT INTO milestone_bundles (
+         id, profile_id, name, notes, prerequisites_json, member_keys_json, sort_order, created_at, updated_at
+       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
+    ).run(
+      randomUUID(),
+      profileId,
+      name,
+      notes,
+      JSON.stringify(prerequisites),
+      JSON.stringify(memberKeys),
+      sortOrder,
+      nowIso,
+      nowIso
+    );
+  }
+
   const readMilestoneBundles = (profileId: string): MilestoneBundleDefinition[] => {
     const rows = db
       .prepare(
@@ -420,7 +497,8 @@ export function openPlannerWorkspace(options: OpenPlannerWorkspaceOptions): Plan
     const out: Record<string, SlotFilterConfig> = {};
     for (const row of rows) {
       try {
-        out[row.upgrade_key] = JSON.parse(row.filter_json) as SlotFilterConfig;
+        const { tunedWeights: _tunedWeights, ...filter } = JSON.parse(row.filter_json);
+        out[row.upgrade_key] = filter as SlotFilterConfig;
       } catch {
         // Ignore corrupt cached filter rows safely.
       }
@@ -609,13 +687,7 @@ export function openPlannerWorkspace(options: OpenPlannerWorkspaceOptions): Plan
     const profile = profiles.find((p) => p.id === profileId);
     const league = profile?.league ?? DEFAULT_LEAGUE;
     const latestRow = readLatestSnapshotRow(profileId);
-    const targetRow = db
-      .prepare(
-        `SELECT profile_id, title, guide_url, guide_notes, raw_xml, parsed_json, updated_at
-         FROM target_builds
-         WHERE profile_id = ?`
-      )
-      .get(profileId) as TargetBuildRow | undefined;
+    const targetRow = readTargetBuildRow(profileId);
 
     const parsedSnapshot = latestRow
       ? (JSON.parse(latestRow.parsed_json) as Omit<ParsedPob2Build, "rawXml">)
@@ -1119,6 +1191,91 @@ export function openPlannerWorkspace(options: OpenPlannerWorkspaceOptions): Plan
       return { ok: true, state, snapshot };
     },
 
+    async exportGuidePreset(profileId) {
+      assertProfileExists(profileId);
+      const target = readTargetBuildRow(profileId);
+      if (!target) return null;
+      const preset: GuidePresetV1 = {
+        schemaVersion: 1,
+        targetBuild: {
+          title: target.title,
+          pob2Export: target.raw_xml,
+          guideUrl: target.guide_url,
+          guideNotes: target.guide_notes
+        },
+        milestoneBundles: readMilestoneBundles(profileId).map(({ name, notes, prerequisites, memberKeys }) => ({
+          name, notes, prerequisites, memberKeys
+        })),
+        slotDefaults: Object.entries(readSlotFilters(profileId))
+          .filter(([key]) => isPresetSlotKey(key))
+          .sort(([a], [b]) => a.localeCompare(b))
+          .map(([upgradeKey, { maxPriceEx, weights }]) => {
+            const tuned = readTunedWeights(profileId, upgradeKey);
+            return { upgradeKey, maxPriceEx, weights: Object.fromEntries(TRADE_STAT_KEYS.flatMap((key) => {
+              const weight = weights[key];
+              return tuned.includes(key) && weight !== undefined
+                ? [[key, weight]]
+                : [];
+            })) };
+          })
+          .filter(({ maxPriceEx, weights }) => maxPriceEx !== null || Object.keys(weights).length > 0)
+      };
+      const { preset: validated } = parseGuidePreset(JSON.stringify(preset));
+      return serializeGuidePreset(validated);
+    },
+
+    async importGuidePreset(raw: string, destination: GuidePresetDestination): Promise<ImportGuidePresetResult> {
+      let decoded: ReturnType<typeof parseGuidePreset>;
+      try {
+        decoded = parseGuidePreset(raw);
+      } catch (error) {
+        return { ok: false, error: error instanceof Error ? error.message : "Could not read Guide Preset." };
+      }
+      const { preset, decodedTarget: { rawXml, ...parsed } } = decoded;
+      const { title, guideUrl, guideNotes } = preset.targetBuild;
+      const updatedAt = clock().toISOString();
+      const newProfile = "newProfile" in destination ? destination.newProfile : null;
+      const name = newProfile?.name.trim() ?? "";
+      const league = newProfile?.league.trim() ?? "";
+      if (newProfile && (!name || !league || name.length > MAX_TITLE_LENGTH || league.length > MAX_TITLE_LENGTH)) {
+        return { ok: false, error: "Enter a valid profile name and league." };
+      }
+
+      const importedProfileId = runInTransaction(db, () => {
+        const profileId = "profileId" in destination ? destination.profileId : insertProfile(name, league);
+        assertProfileExists(profileId);
+        const snapshot = readLatestSnapshotRow(profileId);
+        if (snapshot && readLocalOverlayChanges(profileId, snapshot.id).length > 0) return null;
+        writeTargetBuild(profileId, { title, guideUrl, guideNotes, rawXml, parsedJson: JSON.stringify(parsed), updatedAt });
+        db.prepare("DELETE FROM milestone_bundles WHERE profile_id = ?").run(profileId);
+        preset.milestoneBundles.forEach((bundle, index) => insertMilestoneBundle(profileId, bundle, index, updatedAt));
+
+        const currentFilters = readSlotFilters(profileId);
+        const defaults = new Map(preset.slotDefaults.map((entry) => [entry.upgradeKey, entry]));
+        const keys = new Set([...Object.keys(currentFilters).filter(isPresetSlotKey), ...defaults.keys()]);
+        for (const upgradeKey of keys) {
+          const local = currentFilters[upgradeKey] ?? createDefaultSlotFilter(upgradeKey);
+          const imported = defaults.get(upgradeKey);
+          const weights = imported?.weights ?? {};
+          writeSlotFilter(profileId, {
+            ...local, upgradeKey, maxPriceEx: imported?.maxPriceEx ?? null, weights,
+            rankingMode: !currentFilters[upgradeKey] && Object.keys(weights).length > 0 ? "score" : local.rankingMode
+          }, updatedAt, Object.keys(weights));
+        }
+
+        db.prepare("DELETE FROM slot_trade_results_cache WHERE profile_id = ?").run(profileId);
+        db.prepare("UPDATE profiles SET updated_at = ? WHERE id = ?").run(updatedAt, profileId);
+        setAppState(ACTIVE_PROFILE_KEY, profileId);
+        return profileId;
+      });
+      if (importedProfileId === null) {
+        return { ok: false, error: "Sync PoB2 or undo unverified local changes in this profile before replacing its guide." };
+      }
+      presetImportRevisions.set(importedProfileId, (presetImportRevisions.get(importedProfileId) ?? 0) + 1);
+      verificationRevision++;
+      return { ok: true, state: readWorkspaceState() };
+    },
+
     async saveTargetBuild(
       profileId: string,
       input: SaveTargetBuildInput
@@ -1168,18 +1325,7 @@ export function openPlannerWorkspace(options: OpenPlannerWorkspaceOptions): Plan
             ? formatFallbackTargetTitle(parsedWithoutRaw)
             : existing?.title || formatFallbackTargetTitle(parsedWithoutRaw));
 
-        db.prepare(
-          `INSERT INTO target_builds (
-             profile_id, title, guide_url, guide_notes, raw_xml, parsed_json, updated_at
-           ) VALUES (?, ?, ?, ?, ?, ?, ?)
-           ON CONFLICT(profile_id) DO UPDATE SET
-             title = excluded.title,
-             guide_url = excluded.guide_url,
-             guide_notes = excluded.guide_notes,
-             raw_xml = excluded.raw_xml,
-             parsed_json = excluded.parsed_json,
-             updated_at = excluded.updated_at`
-        ).run(profileId, title, guideUrl, guideNotes, rawXml, parsedJson, updatedAt);
+        writeTargetBuild(profileId, { title, guideUrl, guideNotes, rawXml, parsedJson, updatedAt });
         db.prepare("UPDATE profiles SET updated_at = ? WHERE id = ?").run(updatedAt, profileId);
         setAppState(ACTIVE_PROFILE_KEY, profileId);
         return true;
@@ -1238,21 +1384,7 @@ export function openPlannerWorkspace(options: OpenPlannerWorkspaceOptions): Plan
             )
             .get(profileId) as { max_order: number } | undefined;
           const sortOrder = Number(maxOrderRow?.max_order ?? -1) + 1;
-          db.prepare(
-            `INSERT INTO milestone_bundles (
-               id, profile_id, name, notes, prerequisites_json, member_keys_json, sort_order, created_at, updated_at
-             ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
-          ).run(
-            randomUUID(),
-            profileId,
-            name,
-            notes,
-            prerequisitesJson,
-            memberKeysJson,
-            sortOrder,
-            nowIso,
-            nowIso
-          );
+          insertMilestoneBundle(profileId, { name, notes, prerequisites, memberKeys }, sortOrder, nowIso);
         }
         db.prepare("UPDATE profiles SET updated_at = ? WHERE id = ?").run(nowIso, profileId);
         setAppState(ACTIVE_PROFILE_KEY, profileId);
@@ -1353,10 +1485,13 @@ export function openPlannerWorkspace(options: OpenPlannerWorkspaceOptions): Plan
         filter,
         catalog
       );
+      const presetRevision = presetImportRevisions.get(profileId);
       const raw = await tradeClient.searchSlot(league, payload, rates);
       const current = db.prepare("SELECT league FROM profiles WHERE id = ?")
         .get(profileId) as { league: string };
-      if (current.league !== league) return readWorkspaceState();
+      if (current.league !== league || presetImportRevisions.get(profileId) !== presetRevision) {
+        return readWorkspaceState();
+      }
       const allWarnings = [...queryWarnings, ...raw.warnings];
 
       db.prepare(
@@ -1386,7 +1521,7 @@ export function openPlannerWorkspace(options: OpenPlannerWorkspaceOptions): Plan
 
     async saveSlotFilter(profileId: string, filter: SlotFilterConfig): Promise<WorkspaceState> {
       assertProfileExists(profileId);
-      const currentState = readWorkspaceState();
+      const currentState = readProfilePlanState(profileId);
       const item = currentState.upgradePlan?.queue.find((entry) => entry.key === filter.upgradeKey);
       const clamped =
         item && currentState.upgradePlan
@@ -1397,13 +1532,15 @@ export function openPlannerWorkspace(options: OpenPlannerWorkspaceOptions): Plan
           : filter;
 
       const updatedAt = clock().toISOString();
-      db.prepare(
-        `INSERT INTO slot_trade_filters (profile_id, upgrade_key, filter_json, updated_at)
-         VALUES (?, ?, ?, ?)
-         ON CONFLICT(profile_id, upgrade_key) DO UPDATE SET
-           filter_json = excluded.filter_json,
-           updated_at = excluded.updated_at`
-      ).run(profileId, clamped.upgradeKey, JSON.stringify(clamped), updatedAt);
+      const previous = currentState.effectiveFilters[filter.upgradeKey]?.weights ?? readSlotFilters(profileId)[filter.upgradeKey]?.weights ?? {};
+      const tuned = new Set(readTunedWeights(profileId, filter.upgradeKey));
+      for (const key of TRADE_STAT_KEYS) {
+        if (previous[key] !== clamped.weights[key]) {
+          if (clamped.weights[key] === undefined) tuned.delete(key);
+          else tuned.add(key);
+        }
+      }
+      writeSlotFilter(profileId, clamped, updatedAt, [...tuned]);
 
       return readWorkspaceState();
     },

@@ -1,3 +1,4 @@
+import { GUIDE_PRESET_FILE_CHANNELS, type GuidePresetFilesApi } from "../shared/guide-preset-api";
 import { POB2_VERIFIER_CHANNELS, type Pob2VerifierApi } from "../shared/pob2-verifier-api";
 import { LIVE_ALERTS_CHANNELS, type LiveAlertsApi, type LiveAlertsUpdate } from "../shared/live-alerts-api";
 import type { IpcRendererEvent } from "electron";
@@ -16,6 +17,8 @@ import type {
 
 const plannerApi: PlannerApi = {
   getWorkspaceState: () => ipcRenderer.invoke(IPC_CHANNELS.getWorkspaceState),
+  exportGuidePreset: (profileId) => ipcRenderer.invoke(IPC_CHANNELS.exportGuidePreset, profileId),
+  importGuidePreset: (raw, destination) => ipcRenderer.invoke(IPC_CHANNELS.importGuidePreset, raw, destination),
   createProfile: (input: CreateProfileInput) =>
     ipcRenderer.invoke(IPC_CHANNELS.createProfile, input),
   selectProfile: (profileId: string) =>
@@ -85,3 +88,9 @@ const pob2VerifierApi: Pob2VerifierApi = {
   verifyFinalists: (input) => ipcRenderer.invoke(POB2_VERIFIER_CHANNELS.verifyFinalists, input)
 };
 contextBridge.exposeInMainWorld("pob2VerifierApi", pob2VerifierApi);
+
+const guidePresetFiles: GuidePresetFilesApi = {
+  open: () => ipcRenderer.invoke(GUIDE_PRESET_FILE_CHANNELS.open),
+  save: (json) => ipcRenderer.invoke(GUIDE_PRESET_FILE_CHANNELS.save, json)
+};
+contextBridge.exposeInMainWorld("guidePresetFiles", guidePresetFiles);

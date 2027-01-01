@@ -285,13 +285,25 @@ export function registerPlannerIpcHandlers(
 ): void {
   const handle: IpcMain["handle"] = (channel, listener) => ipcMain.handle(channel, (event, ...args) => {
     const result = listener(event, ...args);
-    if (!afterMutation || channel === IPC_CHANNELS.getWorkspaceState) return result;
+    if (!afterMutation || channel === IPC_CHANNELS.getWorkspaceState || channel === IPC_CHANNELS.exportGuidePreset) return result;
     return Promise.resolve(result).then((state) => {
       afterMutation();
       return state;
     });
   });
   handle(IPC_CHANNELS.getWorkspaceState, () => workspace.getWorkspaceState());
+  handle(IPC_CHANNELS.exportGuidePreset, (_event, profileId: unknown) =>
+    workspace.exportGuidePreset(assertNonEmptyString(profileId, "Profile ID"))
+  );
+  handle(IPC_CHANNELS.importGuidePreset, (_event, raw: string, input: unknown) => {
+    const destination = assertObject(input, "Guide Preset destination");
+    if (Object.hasOwn(destination, "profileId") === Object.hasOwn(destination, "newProfile")) {
+      throw new Error("Choose an existing or a new profile.");
+    }
+    return workspace.importGuidePreset(raw, Object.hasOwn(destination, "profileId")
+      ? { profileId: assertNonEmptyString(destination.profileId, "Profile ID") }
+      : { newProfile: assertCreateProfileInput(destination.newProfile) });
+  });
   handle(IPC_CHANNELS.createProfile, (_event, input: unknown) =>
     workspace.createProfile(assertCreateProfileInput(input))
   );
