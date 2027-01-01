@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   TradeRateLimitError,
   TradeRateLimiter,
@@ -273,5 +273,101 @@ describe("TradeRateLimiter", () => {
     ).rejects.toBeInstanceOf(TradeRateLimitError);
     expect(attempts).toBe(2);
     expect(fake.sleeps).toEqual([2000]);
+  });
+
+  it("fails fast on long Retry-After cooldowns, cancels the body, and enforces cached cooldown on follow-up calls", async () => {
+    const fake = makeFakeClock();
+    const limiter = new TradeRateLimiter({
+      clock: fake.clock,
+      sleep: fake.sleep,
+      maxWaitMs: 15_000,
+      maxRetries: 3
+    });
+
+    const cancel = vi.fn(async () => undefined);
+    const response = new Response("Rate limited", {
+      status: 429,
+      headers: headers({ "Retry-After": "600" })
+    });
+    vi.spyOn(response.body!, "cancel").mockImplementation(cancel);
+
+    const firstError = await limiter
+      .schedule("fetch", async () => response)
+      .catch((error: unknown) => error);
+    expect(firstError).toBeInstanceOf(TradeRateLimitError);
+    expect((firstError as TradeRateLimitError).retryAfterMs).toBe(600_000);
+    expect((firstError as TradeRateLimitError).message).toMatch(/10m/);
+    expect(cancel).toHaveBeenCalledOnce();
+    expect(fake.sleeps).toEqual([]);
+
+    await fake.sleep(10_000);
+    const followUp = vi.fn(async () => new Response("{}", { status: 200 }));
+    const secondError = await limiter
+      .schedule("fetch", followUp)
+      .catch((error: unknown) => error);
+    expect(secondError).toBeInstanceOf(TradeRateLimitError);
+    expect((secondError as TradeRateLimitError).retryAfterMs).toBe(590_000);
+    expect((secondError as TradeRateLimitError).message).toMatch(/9m 50s/);
+    expect(followUp).not.toHaveBeenCalled();
+  });
+
+  it("uses per-scope queues so sleeping on fetch does not block settings while global penalties still apply", async () => {
+    let nowMs = 1_000_000;
+    let releaseFetchSleep!: () => void;
+    let fetchSleeping!: () => void;
+    const fetchStartedSleep = new Promise<void>((resolve) => { fetchSleeping = resolve; });
+    let firstSleep = true;
+    const sleep = (ms: number) => {
+      if (firstSleep && ms === 5_000) {
+        firstSleep = false;
+        fetchSleeping();
+        return new Promise<void>((resolve) => {
+          releaseFetchSleep = () => {
+            nowMs += ms;
+            resolve();
+          };
+        });
+      }
+      nowMs += ms;
+      return Promise.resolve();
+    };
+    const limiter = new TradeRateLimiter({
+      clock: () => nowMs,
+      sleep,
+      maxWaitMs: 15_000,
+      maxRetries: 1
+    });
+
+    const fetchPromise = limiter.schedule("fetch", async () =>
+      new Response("Rate limited", { status: 429, headers: headers({ "Retry-After": "5" }) })
+    ).catch((err: unknown) => err);
+
+    await fetchStartedSleep;
+    const settingsRes = await limiter.schedule("settings", async () =>
+      new Response(JSON.stringify({ ok: true }), { status: 200 })
+    );
+    expect(settingsRes.status).toBe(200);
+    releaseFetchSleep();
+    expect(await fetchPromise).toBeInstanceOf(TradeRateLimitError);
+  });
+
+  it("aborts cleanly while waiting in backoff without invoking the task again", async () => {
+    vi.useFakeTimers();
+    try {
+      const limiter = new TradeRateLimiter({ maxWaitMs: 15_000, maxRetries: 2 });
+      const controller = new AbortController();
+      const task = vi.fn(async () =>
+        new Response("Rate limited", { status: 429, headers: headers({ "Retry-After": "10" }) })
+      );
+      const pending = limiter.schedule("search", task, controller.signal);
+      await vi.waitFor(() => expect(task).toHaveBeenCalledTimes(1));
+      controller.abort(new DOMException("Aborted", "AbortError"));
+      await expect(pending).rejects.toThrow();
+      await vi.advanceTimersByTimeAsync(15_000);
+      expect(task).toHaveBeenCalledTimes(1);
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

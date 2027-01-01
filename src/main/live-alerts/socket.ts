@@ -49,7 +49,12 @@ export function connectTradeLiveSocket(
     response.destroy();
     events.end(response.statusCode, delay);
   });
-  socket.on("error", () => events.end());
+  socket.on("error", (err: NodeJS.ErrnoException) => {
+    const code = typeof err?.code === "string" && /^[A-Z0-9_.-]{1,64}$/i.test(err.code)
+      ? err.code
+      : "connection error";
+    events.end(undefined, undefined, code);
+  });
   socket.on("close", () => {
     clearInterval(heartbeat);
     events.end();

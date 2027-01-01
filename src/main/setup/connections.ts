@@ -1,5 +1,5 @@
 import { DEFAULT_TRADE_USER_AGENT, TRADE2_ORIGIN } from "../../core/trade/client";
-import { TradeRateLimitError, type TradeRateLimiter } from "../../core/trade/rate-limiter";
+import { TradeRateLimitError, formatCooldown, type TradeRateLimiter } from "../../core/trade/rate-limiter";
 import {
   MAX_DISCORD_WEBHOOK_LENGTH, MAX_POE_SESSION_LENGTH, type SetupCheckResult
 } from "../../shared/setup-api";
@@ -46,7 +46,11 @@ export function createConnectionChecks(request: typeof fetch, tradeRateLimiter: 
         return { status: "unavailable", message: `Trade2 could not verify the session (HTTP ${response.status}). Try again later.` };
       } catch (error) {
         if (error instanceof TradeRateLimitError) {
-          return { status: "unavailable", message: "Trade2 is rate-limiting requests (HTTP 429). Wait before testing again." };
+          const waitNote =
+            error.retryAfterMs !== null && error.retryAfterMs > 0
+              ? ` Try again in ${formatCooldown(error.retryAfterMs)}.`
+              : " Wait before testing again.";
+          return { status: "unavailable", message: `Trade2 is rate-limiting requests (HTTP 429).${waitNote}` };
         }
         return { status: "network", message: "Could not reach Trade2. Check your connection and try again." };
       }

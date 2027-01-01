@@ -31,6 +31,8 @@ export interface LiveAlertsState {
   profileId: string;
   session: "missing" | "ready" | "expired";
   activeCount: number;
+  pendingCount?: number;
+  lastError?: string;
   unreadCount: number;
   paused: boolean;
   settings: LiveAlertSettings;

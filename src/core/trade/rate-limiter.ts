@@ -18,7 +18,16 @@ export interface TradeRateLimiterOptions {
   random?: () => number;
   baseBackoffMs?: number;
   maxBackoffMs?: number;
+  maxWaitMs?: number;
   maxRetries?: number;
+}
+
+export function formatCooldown(ms: number): string {
+  const totalSeconds = Math.max(1, Math.ceil(ms / 1000));
+  if (totalSeconds < 60) return `${totalSeconds}s`;
+  const minutes = Math.floor(totalSeconds / 60);
+  const seconds = totalSeconds % 60;
+  return seconds === 0 ? `${minutes}m` : `${minutes}m ${seconds}s`;
 }
 
 export class TradeRateLimitError extends Error {
@@ -91,29 +100,67 @@ export class TradeRateLimiter {
   private readonly random: () => number;
   private readonly baseBackoffMs: number;
   private readonly maxBackoffMs: number;
+  private readonly maxWaitMs: number;
   private readonly maxRetries: number;
+  private readonly customSleep: boolean;
   private readonly bucketsByKey = new Map<string, TrackedBucket[]>();
   private readonly globalPenaltiesByRule = new Map<string, number>();
-  private queue: Promise<void> = Promise.resolve();
+  private readonly scopePenalties = new Map<string, number>();
+  private readonly queuesByScope = new Map<string, Promise<void>>();
 
   constructor(options: TradeRateLimiterOptions = {}) {
     this.clock = options.clock ?? (() => Date.now());
+    this.customSleep = options.sleep !== undefined;
     this.sleep =
       options.sleep ?? ((ms) => new Promise((resolve) => setTimeout(resolve, ms)));
     this.random = options.random ?? (() => Math.random());
     this.baseBackoffMs = options.baseBackoffMs ?? 1000;
     this.maxBackoffMs = options.maxBackoffMs ?? 60_000;
+    this.maxWaitMs = options.maxWaitMs ?? this.maxBackoffMs;
     this.maxRetries = options.maxRetries ?? 3;
   }
 
-  async schedule(scope: string, task: () => Promise<Response>): Promise<Response> {
+  private async waitMs(ms: number, signal?: AbortSignal): Promise<void> {
+    signal?.throwIfAborted();
+    if (this.customSleep || !signal) {
+      await this.sleep(ms);
+      signal?.throwIfAborted();
+      return;
+    }
+    await new Promise<void>((resolve, reject) => {
+      const onAbort = () => {
+        clearTimeout(timer);
+        reject(signal.reason ?? new DOMException("Aborted", "AbortError"));
+      };
+      const timer = setTimeout(() => {
+        signal.removeEventListener("abort", onAbort);
+        resolve();
+      }, ms);
+      signal.addEventListener("abort", onAbort, { once: true });
+    });
+  }
+
+  async schedule(
+    scope: string,
+    task: () => Promise<Response>,
+    signal?: AbortSignal
+  ): Promise<Response> {
     const run = async (): Promise<Response> => {
       for (let attempt = 0; ; attempt += 1) {
+        signal?.throwIfAborted();
         const waitMs = this.requiredDelayMs(scope);
+        if (waitMs > this.maxWaitMs) {
+          throw new TradeRateLimitError(
+            `Trade2 rate limit exceeded for "${scope}". Try again in ${formatCooldown(waitMs)}.`,
+            scope,
+            waitMs
+          );
+        }
         if (waitMs > 0) {
-          await this.sleep(waitMs);
+          await this.waitMs(waitMs, signal);
         }
 
+        signal?.throwIfAborted();
         const response = await task();
         this.observeHeaders(scope, response.headers);
 
@@ -121,28 +168,42 @@ export class TradeRateLimiter {
           return response;
         }
 
+        await response.body?.cancel().catch(() => undefined);
         const nowMs = this.clock();
         const retryAfterMs = parseRetryAfterMs(response.headers.get("Retry-After"), nowMs);
-        if (attempt >= this.maxRetries) {
-          throw new TradeRateLimitError(
-            `Trade2 rate limit exceeded for "${scope}" after ${attempt + 1} attempts.`,
-            scope,
-            retryAfterMs
-          );
-        }
-
         const expDelay = Math.min(this.maxBackoffMs, this.baseBackoffMs * 2 ** attempt);
         const jitterFactor = 1 + this.random() * 0.25;
         const backoffMs = retryAfterMs !== null ? retryAfterMs : Math.round(expDelay * jitterFactor);
-        await this.sleep(backoffMs);
+        if (attempt >= this.maxRetries || backoffMs > this.maxWaitMs) {
+          const observedWait = this.requiredDelayMs(scope);
+          const effectiveRetryAfter = retryAfterMs ?? (observedWait > 0 ? observedWait : null);
+          const waitNote =
+            effectiveRetryAfter !== null && effectiveRetryAfter > 0
+              ? ` Try again in ${formatCooldown(effectiveRetryAfter)}.`
+              : "";
+          const message =
+            backoffMs > this.maxWaitMs
+              ? `Trade2 rate limit exceeded for "${scope}".${waitNote}`
+              : `Trade2 rate limit exceeded for "${scope}" after ${attempt + 1} attempts.${waitNote}`;
+          throw new TradeRateLimitError(message, scope, effectiveRetryAfter);
+        }
+
+        await this.waitMs(backoffMs, signal);
       }
     };
 
-    const resultPromise = this.queue.then(run, run);
-    this.queue = resultPromise.then(
+    const prior = this.queuesByScope.get(scope) ?? Promise.resolve();
+    const resultPromise = prior.then(run, run);
+    const tail = resultPromise.then(
       () => undefined,
       () => undefined
     );
+    this.queuesByScope.set(scope, tail);
+    void tail.finally(() => {
+      if (this.queuesByScope.get(scope) === tail) {
+        this.queuesByScope.delete(scope);
+      }
+    });
     return resultPromise;
   }
 
@@ -154,6 +215,11 @@ export class TradeRateLimiter {
       if (blockedUntilMs > nowMs) {
         maxWaitMs = Math.max(maxWaitMs, blockedUntilMs - nowMs);
       }
+    }
+
+    const scopeBlockedUntilMs = this.scopePenalties.get(scope) ?? 0;
+    if (scopeBlockedUntilMs > nowMs) {
+      maxWaitMs = Math.max(maxWaitMs, scopeBlockedUntilMs - nowMs);
     }
 
     for (const ruleName of RULE_NAMES) {
@@ -179,6 +245,11 @@ export class TradeRateLimiter {
 
   observeHeaders(scope: string, headers: Headers): void {
     const nowMs = this.clock();
+    const retryAfterMs = parseRetryAfterMs(headers.get("Retry-After"), nowMs);
+    if (retryAfterMs !== null && retryAfterMs > 0) {
+      const priorScopePenalty = this.scopePenalties.get(scope) ?? 0;
+      this.scopePenalties.set(scope, Math.max(priorScopePenalty, nowMs + retryAfterMs));
+    }
     for (const ruleName of RULE_NAMES) {
       const policy = parseRateLimitPolicy(headers.get(`X-Rate-Limit-${ruleName}`));
       const state = parseRateLimitState(headers.get(`X-Rate-Limit-${ruleName}-State`));

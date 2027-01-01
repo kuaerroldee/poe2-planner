@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import {
   Trade2Client,
+  TradeAuthError,
   normalizePriceToExalted
 } from "../../src/core/trade/client";
 import { TradeRateLimiter } from "../../src/core/trade/rate-limiter";
@@ -429,4 +430,125 @@ it("loads current PoE 2 leagues even when the rest of the Trade2 catalog is unav
   await expect(client.syncLeagues()).resolves.toEqual(["Current Trade League"]);
   await expect(catalog).rejects.toThrow("Failed to fetch Trade2 stats");
   expect(fetchFn.mock.calls.filter(([input]) => String(input).endsWith("/api/trade2/data/leagues"))).toHaveLength(1);
+});
+
+describe("Trade2Client session auth, timeouts, and error surfacing", () => {
+  it("sends POESESSID only on search and fetch requests with redirect:error, and never on catalog or poe.ninja", async () => {
+    const calls: Array<{ url: string; init?: RequestInit }> = [];
+    const fetchFn = vi.fn<typeof fetch>(async (input, init) => {
+      const url = String(input);
+      calls.push({ url, init });
+      if (url.endsWith("/api/trade2/data/leagues")) return jsonResponse({ result: [] });
+      if (url.endsWith("/api/trade2/data/stats")) return jsonResponse({ result: [] });
+      if (url.endsWith("/api/trade2/data/items")) return jsonResponse({ result: [] });
+      if (url.includes("poe.ninja")) {
+        return jsonResponse({ core: { primary: "divine", rates: { divine: 1, exalted: 80 } }, lines: [], items: [] });
+      }
+      if (url.includes("/api/trade2/search/poe2/")) return jsonResponse({ id: "s1", result: ["id-1"] });
+      return jsonResponse({ result: [] });
+    });
+
+    const client = new Trade2Client({
+      fetchFn,
+      getSession: () => "valid_session-123",
+      rateLimiter: new TradeRateLimiter({ clock: () => 0, sleep: async () => undefined }),
+      economyRateLimiter: new TradeRateLimiter({ clock: () => 0, sleep: async () => undefined })
+    });
+
+    await client.syncCatalog();
+    await client.syncEconomyRates("Standard");
+    await client.searchSlot("Standard", { query: {} }, SAMPLE_RATES);
+    await client.createLiveSearch("Standard", { query: {} }, new AbortController().signal);
+
+    for (const call of calls) {
+      const headers = new Headers(call.init?.headers);
+      if (call.url.includes("/api/trade2/search/poe2/") || call.url.includes("/api/trade2/fetch/")) {
+        expect(headers.get("Cookie")).toBe("POESESSID=valid_session-123");
+        expect(call.init?.redirect).toBe("error");
+      } else {
+        expect(headers.get("Cookie")).toBeNull();
+      }
+    }
+  });
+
+  it("ignores malformed POESESSID values from getSession", async () => {
+    const fetchFn = vi.fn<typeof fetch>(async () => jsonResponse({ id: "s1", result: [] }));
+    const client = new Trade2Client({
+      fetchFn,
+      getSession: () => "bad; cookie=value",
+      rateLimiter: new TradeRateLimiter({ clock: () => 0, sleep: async () => undefined })
+    });
+    await client.createLiveSearch("Standard", { query: {} }, new AbortController().signal);
+    const headers = new Headers(fetchFn.mock.calls[0]?.[1]?.headers);
+    expect(headers.get("Cookie")).toBeNull();
+  });
+
+  it.each([401, 403])("throws TradeAuthError on HTTP %i when POESESSID was sent without leaking it", async (status) => {
+    const secret = "super_secret_session_99";
+    const fetchFn = vi.fn<typeof fetch>(async () => new Response(`Rejected ${secret}`, { status }));
+    const client = new Trade2Client({
+      fetchFn,
+      getSession: () => secret,
+      rateLimiter: new TradeRateLimiter({ clock: () => 0, sleep: async () => undefined })
+    });
+
+    const err = await client.createLiveSearch("Standard", { query: {} }, new AbortController().signal)
+      .catch((error: unknown) => error);
+    expect(err).toBeInstanceOf(TradeAuthError);
+    expect((err as TradeAuthError).status).toBe(status);
+    expect((err as TradeAuthError).message).toMatch(/Setup Wizard/i);
+    expect((err as TradeAuthError).message).not.toContain(secret);
+  });
+
+  it("unwraps TypeError fetch failed cause codes cleanly without leaking POESESSID", async () => {
+    const secret = "secret_token_42";
+    const cause = Object.assign(new Error(`connect ECONNRESET POESESSID=${secret}`), { code: "ECONNRESET" });
+    const fetchFn = vi.fn<typeof fetch>(async () => {
+      throw new TypeError("fetch failed", { cause });
+    });
+    const client = new Trade2Client({
+      fetchFn,
+      getSession: () => secret,
+      rateLimiter: new TradeRateLimiter({ clock: () => 0, sleep: async () => undefined })
+    });
+
+    const err = await client.searchSlot("Standard", { query: {} }, SAMPLE_RATES)
+      .catch((error: unknown) => error);
+    expect(err).toBeInstanceOf(Error);
+    expect((err as Error).message).toContain("ECONNRESET");
+    expect((err as Error).message).not.toContain(secret);
+  });
+
+  it("times out a hanging fetchFn and leaves no lingering timers", async () => {
+    vi.useFakeTimers();
+    try {
+      const fetchFn = vi.fn<typeof fetch>((_input, init) => new Promise((_resolve, reject) => {
+        init?.signal?.addEventListener("abort", () => reject(init.signal?.reason ?? new Error("aborted")));
+      }));
+      const client = new Trade2Client({
+        fetchFn,
+        requestTimeoutMs: 500,
+        rateLimiter: new TradeRateLimiter({ clock: () => 0, sleep: async () => undefined })
+      });
+      const pending = client.searchSlot("Standard", { query: {} }, SAMPLE_RATES);
+      const assertion = expect(pending).rejects.toThrow(/timed out/i);
+      await vi.advanceTimersByTimeAsync(500);
+      await assertion;
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("includes Trade2 JSON error.message in non-OK search errors", async () => {
+    const fetchFn = vi.fn<typeof fetch>(async () =>
+      jsonResponse({ error: { code: 2, message: "Invalid query" } }, 400)
+    );
+    const client = new Trade2Client({
+      fetchFn,
+      rateLimiter: new TradeRateLimiter({ clock: () => 0, sleep: async () => undefined })
+    });
+    await expect(client.searchSlot("Standard", { query: {} }, SAMPLE_RATES))
+      .rejects.toThrow(/HTTP 400.*Invalid query/);
+  });
 });
