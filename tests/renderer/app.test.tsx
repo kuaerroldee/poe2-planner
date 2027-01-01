@@ -1700,3 +1700,57 @@ it("shows Cloudflare verification banner and drawer action and triggers openTrad
   await user.click(drawer.getByRole("button", { name: "Verify Trade2 Session" }));
   expect(openTradeSession).toHaveBeenCalledTimes(2);
 });
+
+it("refreshes tradeBrowserSession in SetupWizard when openTradeSession returns unavailable", async () => {
+  const user = userEvent.setup();
+  const { ws } = createTestWorkspace(() => new Date());
+  let signedIn = false;
+  const setup: SetupApi = {
+    getSetupState: vi.fn<SetupApi["getSetupState"]>(async () => ({
+      complete: true,
+      secureStorage: true,
+      leagues: ["Standard"],
+      pob2Directory: "",
+      luaJitPath: "",
+      credentials: { poeSession: "missing", discordWebhook: "missing" },
+      tradeBrowserSession: signedIn
+    })),
+    saveSetup: vi.fn(() => ws.getWorkspaceState()),
+    verifyPob2Installation: vi.fn(),
+    testTradeConnection: vi.fn(),
+    sendDiscordTest: vi.fn(),
+    openTradeSession: vi.fn<NonNullable<SetupApi["openTradeSession"]>>(async () => {
+      signedIn = true;
+      return {
+        status: "unavailable",
+        message: "Trade2 requires Cloudflare verification. Click Sign in & Verify Trade2."
+      };
+    }),
+    clearTradeSession: vi.fn<NonNullable<SetupApi["clearTradeSession"]>>(async () => {
+      signedIn = false;
+      return {
+        complete: true,
+        secureStorage: true,
+        leagues: ["Standard"],
+        pob2Directory: "",
+        luaJitPath: "",
+        credentials: { poeSession: "missing", discordWebhook: "missing" },
+        tradeBrowserSession: false
+      };
+    })
+  };
+
+  render(<App api={ws} setupApi={setup} />);
+  const setupButton = await screen.findByRole("button", { name: "Setup" });
+  await vi.waitFor(() => expect(setupButton).toBeEnabled());
+  await user.click(setupButton);
+  const dialog = within(await screen.findByRole("dialog", { name: "Setup Wizard" }));
+  await user.click(dialog.getByRole("button", { name: "Next" }));
+  expect(dialog.getByRole("button", { name: "Sign in & Verify Trade2" })).toBeVisible();
+  expect(dialog.queryByRole("button", { name: "Sign out" })).not.toBeInTheDocument();
+
+  await user.click(dialog.getByRole("button", { name: "Sign in & Verify Trade2" }));
+  expect(await dialog.findByRole("button", { name: "Verify Trade2 Session" })).toBeVisible();
+  expect(dialog.getByRole("button", { name: "Sign out" })).toBeVisible();
+  expect(dialog.getByRole("alert")).toHaveTextContent("Cloudflare verification");
+});

@@ -16,6 +16,12 @@ interface CapturedResponse {
   headers: Headers;
 }
 
+interface BridgeLoadResult {
+  ready: boolean;
+  statusCode?: number;
+  cloudflareChallenge?: boolean;
+}
+
 interface ActiveBridgeSocket {
   url: string;
   opened: boolean;
@@ -71,7 +77,7 @@ export function createTradeBrowserSession({
   let verifyPromise: Promise<{ signedIn: boolean }> | null = null;
 
   let bridgeWindow: BrowserWindow | null = null;
-  let bridgeLoadPromise: Promise<boolean> | null = null;
+  let bridgeLoadPromise: Promise<BridgeLoadResult> | null = null;
   const activeSockets = new Map<string, ActiveBridgeSocket>();
   const capturedResponses = new Map<string, CapturedResponse>();
 
@@ -203,8 +209,8 @@ export function createTradeBrowserSession({
 
   ipcMain.on("trade-live:event", onBridgeEvent);
 
-  function ensureBridgeReady(): Promise<boolean> {
-    if (stopped) return Promise.resolve(false);
+  function ensureBridgeReady(): Promise<BridgeLoadResult> {
+    if (stopped) return Promise.resolve({ ready: false });
     if (bridgeLoadPromise && bridgeWindow && !bridgeWindow.isDestroyed()) {
       return bridgeLoadPromise;
     }
@@ -229,7 +235,7 @@ export function createTradeBrowserSession({
       }
     });
 
-    const resetFailedBridge = () => {
+    const resetFailedBridge = (failure: Omit<BridgeLoadResult, "ready"> = {}): BridgeLoadResult => {
       if (bridgeWindow === win) {
         bridgeWindow = null;
         bridgeLoadPromise = null;
@@ -237,23 +243,33 @@ export function createTradeBrowserSession({
       if (!win.isDestroyed()) {
         win.destroy();
       }
-      return false;
+      return { ready: false, ...failure };
+    };
+
+    const readBridgeFailure = (): Omit<BridgeLoadResult, "ready"> => {
+      if (bridgeWindow !== win) return {};
+      const captured = capturedResponses.get(BRIDGE_PAGE_URL);
+      if (!captured) return {};
+      return {
+        statusCode: captured.statusCode,
+        ...(isCloudflareChallenge(captured.headers) ? { cloudflareChallenge: true } : {})
+      };
     };
 
     capturedResponses.delete(BRIDGE_PAGE_URL);
     bridgeLoadPromise = win
       .loadURL(BRIDGE_PAGE_URL)
-      .then(() => {
+      .then((): BridgeLoadResult => {
         if (stopped || bridgeWindow !== win || win.isDestroyed()) {
           return resetFailedBridge();
         }
-        const captured = capturedResponses.get(BRIDGE_PAGE_URL);
-        if (captured && isCloudflareChallenge(captured.headers)) {
-          return resetFailedBridge();
+        const failure = readBridgeFailure();
+        if (failure.cloudflareChallenge) {
+          return resetFailedBridge(failure);
         }
-        return true;
+        return { ready: true };
       })
-      .catch(resetFailedBridge);
+      .catch(() => resetFailedBridge(readBridgeFailure()));
     return bridgeLoadPromise;
   }
 
@@ -364,16 +380,15 @@ export function createTradeBrowserSession({
       clearCapturedResponse(url);
 
       let cancelled = false;
-      void ensureBridgeReady().then((ready) => {
+      void ensureBridgeReady().then((result) => {
         if (cancelled || entry.ended || stopped) return;
-        if (!ready || !bridgeWindow || bridgeWindow.isDestroyed()) {
+        if (!result.ready || !bridgeWindow || bridgeWindow.isDestroyed()) {
           activeSockets.delete(id);
           entry.ended = true;
-          const captured = capturedResponses.get(BRIDGE_PAGE_URL);
-          if (captured && isCloudflareChallenge(captured.headers)) {
-            entry.events.end(captured.statusCode, 0, undefined, true);
+          if (result.cloudflareChallenge) {
+            entry.events.end(result.statusCode, 0, undefined, true);
           } else {
-            entry.events.end(captured?.statusCode, undefined, "bridge unavailable");
+            entry.events.end(result.statusCode, undefined, "bridge unavailable");
           }
           return;
         }

@@ -296,10 +296,15 @@ export function SetupWizard({ api, onChoosePob2Installation, initial, profileId,
                     setBrowserSessionBusy(true);
                     setBrowserSessionResult(null);
                     void api.openTradeSession!()
-                      .then((result) => {
+                      .then(async (result) => {
                         setBrowserSessionResult(result);
-                        if (result.status === "ok") setTradeBrowserSession(true);
-                        else if (result.status === "invalid") setTradeBrowserSession(false);
+                        try {
+                          const next = await api.getSetupState(false);
+                          setTradeBrowserSession(Boolean(next.tradeBrowserSession));
+                        } catch {
+                          if (result.status === "ok") setTradeBrowserSession(true);
+                          else if (result.status === "invalid") setTradeBrowserSession(false);
+                        }
                       })
                       .catch(() => {
                         setBrowserSessionResult({ status: "unavailable", message: "Could not open the Trade2 browser window. Try again." });
