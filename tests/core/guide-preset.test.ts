@@ -86,3 +86,32 @@ it("rejects colon-separated session values across preset fields and encoded buil
     }))).not.toThrow();
   }
 });
+
+it("preserves session warnings and rejects encoded webhook URLs", () => {
+  const warning = "POESESSID: never share this cookie";
+  for (const input of [
+    { ...preset, targetBuild: { ...preset.targetBuild, guideNotes: warning } },
+    { ...preset, targetBuild: { ...preset.targetBuild, pob2Export: encodePob2ShareCode(
+      createTargetBuildPob2Xml().replace("</PathOfBuilding2>", `<Notes>${warning}</Notes></PathOfBuilding2>`)
+    ) } }
+  ]) expect(() => parseGuidePreset(JSON.stringify(input))).not.toThrow();
+
+  for (const url of [
+    "https://discord.com/api/webhooks/123/%61bc",
+    "https://%64iscord.com/%61pi/%77ebhooks/123/a%62c",
+    "https://discord.com/api/%2577ebhooks/123/abc"
+  ]) {
+    for (const input of [
+      { ...preset, targetBuild: { ...preset.targetBuild, guideUrl: url } },
+      { ...preset, milestoneBundles: [{ ...preset.milestoneBundles[0], notes: url }] },
+      { ...preset, targetBuild: { ...preset.targetBuild, pob2Export: encodePob2ShareCode(
+        createTargetBuildPob2Xml().replace("</PathOfBuilding2>", `<Notes>${url}</Notes></PathOfBuilding2>`)
+      ) } }
+    ]) {
+      let message = "";
+      try { parseGuidePreset(JSON.stringify(input)); } catch (error) { message = (error as Error).message; }
+      expect(message).toMatch(/credential/i);
+      expect(message).not.toContain(url);
+    }
+  }
+});
