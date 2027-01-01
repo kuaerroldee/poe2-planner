@@ -2,7 +2,7 @@ import { formatTradeItemForPob2 } from "./pob2-item-text";
 import { isSafePoeCdnUrl } from "../../shared/constants";
 import { validPoeSession } from "../../shared/setup-api";
 import { extractStatContribution } from "../pob/diff/stats";
-import { TradeRateLimiter } from "./rate-limiter";
+import { TradeRateLimiter, isCloudflareChallenge } from "./rate-limiter";
 import type {
   EconomyRatesSnapshot,
   RawSlotSearchResponse,
@@ -357,46 +357,52 @@ export class Trade2Client {
       timedOut: false,
       release: () => undefined
     };
-    const response = await limiter.schedule(
-      scope,
-      async () => {
-        signal?.throwIfAborted();
-        const controller = new AbortController();
-        attempt.timedOut = false;
-        const onAbort = () => controller.abort(signal?.reason);
-        const timer = setTimeout(() => {
-          attempt.timedOut = true;
-          controller.abort(new Error(`${label} timed out.`));
-        }, timeoutMs);
-        signal?.addEventListener("abort", onAbort, { once: true });
-        const release = () => {
-          clearTimeout(timer);
-          signal?.removeEventListener("abort", onAbort);
-        };
-        attempt.release = release;
-        try {
-          const res = await fetchFn(url, { ...init, signal: controller.signal });
-          if (res.status === 429) {
-            try {
-              await res.body?.cancel().catch(() => undefined);
-            } finally {
-              release();
+    let response: Response;
+    try {
+      response = await limiter.schedule(
+        scope,
+        async () => {
+          signal?.throwIfAborted();
+          const controller = new AbortController();
+          attempt.timedOut = false;
+          const onAbort = () => controller.abort(signal?.reason);
+          const timer = setTimeout(() => {
+            attempt.timedOut = true;
+            controller.abort(new Error(`${label} timed out.`));
+          }, timeoutMs);
+          signal?.addEventListener("abort", onAbort, { once: true });
+          const release = () => {
+            clearTimeout(timer);
+            signal?.removeEventListener("abort", onAbort);
+          };
+          attempt.release = release;
+          try {
+            const res = await fetchFn(url, { ...init, signal: controller.signal });
+            if (res.status === 429 || isCloudflareChallenge(res.headers)) {
+              try {
+                await res.body?.cancel().catch(() => undefined);
+              } finally {
+                release();
+              }
             }
+            return res;
+          } catch (error) {
+            release();
+            if (attempt.timedOut) {
+              throw new Error(`${label} timed out.`);
+            }
+            if (signal?.aborted) {
+              throw error;
+            }
+            throw new Error(`${label} (${extractErrorDetail(error, session)}).`);
           }
-          return res;
-        } catch (error) {
-          release();
-          if (attempt.timedOut) {
-            throw new Error(`${label} timed out.`);
-          }
-          if (signal?.aborted) {
-            throw error;
-          }
-          throw new Error(`${label} (${extractErrorDetail(error, session)}).`);
-        }
-      },
-      signal
-    );
+        },
+        signal
+      );
+    } catch (error) {
+      attempt.release();
+      throw error;
+    }
     try {
       return await consume(response);
     } catch (error) {

@@ -1,5 +1,5 @@
 import { setTimeout as wait } from "node:timers/promises";
-import { parseRetryAfterMs, type TradeRateLimiter } from "../../core/trade/rate-limiter";
+import { isCloudflareChallenge, parseRetryAfterMs, type TradeRateLimiter } from "../../core/trade/rate-limiter";
 import type { Trade2Client } from "../../core/trade/client";
 import { createLiveWatcher, type LiveSocketEvents, type WatchTarget } from "../../core/watcher/watcher";
 import type { LiveAlertsApi, LiveAlertsUpdate } from "../../shared/live-alerts-api";
@@ -47,6 +47,7 @@ export function createLiveAlertsService(
     },
     connect: (target, searchId, session, events) => {
       const observe = (headers: Headers, status: number) => {
+        if (isCloudflareChallenge(headers)) return 0;
         tradeLimiter.observeHeaders("live", headers);
         if (status === 429) {
           const now = Date.now();

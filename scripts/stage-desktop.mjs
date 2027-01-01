@@ -14,6 +14,7 @@ const rendererAssets = await readdir(path.join(root, rendererAssetsDir), { withF
 const output = [
   "dist/main/index.cjs",
   "dist/preload/index.cjs",
+  "dist/preload/trade-live-bridge.cjs",
   "dist/renderer/index.html",
   "assets/desktop/icon.png",
   "assets/desktop/tray.png",

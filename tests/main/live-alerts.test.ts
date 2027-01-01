@@ -323,15 +323,22 @@ it("publishes pendingCount and lastError through LiveAlertsService when Live Sea
 
 it("signals cloudflareChallenge on cf-mitigated: challenge handshake and prefers tradeSession adapter", async () => {
   const end = vi.fn();
+  const observe = vi.fn(() => 60_000);
   connectTradeLiveSocket(
     { key: "gear:Ring 1", revision: "v1", league: "Standard" },
-    "search-id", "fixture-session", { open: vi.fn(), items: vi.fn(), end }
+    "search-id", "fixture-session", { open: vi.fn(), items: vi.fn(), end }, observe
   );
   lastSocket().emit("unexpected-response", {}, {
     statusCode: 429,
-    headers: { "cf-mitigated": "challenge" },
+    headers: {
+      "cf-mitigated": "challenge",
+      "retry-after": "120",
+      "x-rate-limit-ip": "1:60:60",
+      "x-rate-limit-ip-state": "1:60:60"
+    },
     destroy: vi.fn()
   });
+  expect(observe).not.toHaveBeenCalled();
   expect(end).toHaveBeenCalledWith(429, 0, undefined, true);
 
   vi.useFakeTimers();
@@ -352,7 +359,17 @@ it("signals cloudflareChallenge on cf-mitigated: challenge handshake and prefers
   const closeAdapter = vi.fn();
   const tradeSession = {
     sessionToken: () => "browser:1",
-    connectLiveSocket: vi.fn(() => closeAdapter)
+    connectLiveSocket: vi.fn((_target, _searchId, events, obs) => {
+      const challengeHeaders = new Headers({
+        "cf-mitigated": "challenge",
+        "Retry-After": "120",
+        "X-Rate-Limit-Ip": "1:60:60",
+        "X-Rate-Limit-Ip-State": "1:60:60"
+      });
+      expect(obs?.(challengeHeaders, 429)).toBe(0);
+      events.end(429, 0, undefined, true);
+      return closeAdapter;
+    })
   };
   const search = vi.fn<typeof fetch>(async () => Response.json({ id: "search-id", result: [] }));
   const limiter = new TradeRateLimiter();
@@ -364,8 +381,10 @@ it("signals cloudflareChallenge on cf-mitigated: challenge handshake and prefers
     service.reconcile();
     await vi.advanceTimersByTimeAsync(750);
     expect(tradeSession.connectLiveSocket).toHaveBeenCalledOnce();
-    service.stop();
+    expect(limiter.requiredDelayMs("live")).toBe(0);
+    expect(service.status().session).toBe("challenge");
     expect(closeAdapter).toHaveBeenCalledOnce();
+    service.stop();
   } finally {
     service.stop();
   }

@@ -50,7 +50,8 @@ export function connectTradeLiveSocket(
   };
   const observeResponse = (response: IncomingMessage) => {
     const headers = toHeaders(response);
-    return { headers, delay: observe?.(headers, response.statusCode ?? 0) };
+    const challenge = isCloudflareChallenge(headers);
+    return { challenge, delay: challenge ? 0 : observe?.(headers, response.statusCode ?? 0) };
   };
   socket.on("upgrade", (response) => {
     observeResponse(response);
@@ -67,8 +68,7 @@ export function connectTradeLiveSocket(
   });
   socket.on("pong", () => { responsive = true; });
   socket.on("unexpected-response", (_request, response) => {
-    const { headers, delay } = observeResponse(response);
-    const challenge = isCloudflareChallenge(headers);
+    const { challenge, delay } = observeResponse(response);
     response.destroy();
     if (challenge) {
       events.end(response.statusCode, 0, undefined, true);

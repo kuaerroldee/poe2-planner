@@ -639,4 +639,27 @@ describe("Trade2Client session auth, timeouts, and error surfacing", () => {
     await expect(cfClient.searchSlot("Standard", { query: {} }, SAMPLE_RATES))
       .rejects.toThrow(TradeCloudflareError);
   });
+
+  it("clears request timeout timers and abort listeners on non-429 Cloudflare challenges", async () => {
+    vi.useFakeTimers();
+    try {
+      const controller = new AbortController();
+      const removeListener = vi.spyOn(controller.signal, "removeEventListener");
+      const fetchFn = vi.fn<typeof fetch>(async () =>
+        new Response("Forbidden", { status: 403, headers: { "cf-mitigated": "challenge" } })
+      );
+      const client = new Trade2Client({
+        fetchFn,
+        requestTimeoutMs: 5_000,
+        rateLimiter: new TradeRateLimiter({ clock: () => 0, sleep: async () => undefined })
+      });
+
+      await expect(client.createLiveSearch("Standard", { query: {} }, controller.signal))
+        .rejects.toThrow(TradeCloudflareError);
+      expect(vi.getTimerCount()).toBe(0);
+      expect(removeListener).toHaveBeenCalledWith("abort", expect.any(Function));
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });

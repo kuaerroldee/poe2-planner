@@ -64,6 +64,7 @@ export function createTradeBrowserSession({
   const tradeSession = session.fromPartition(TRADE2_PARTITION);
   let hasCookie = false;
   let revision = 0;
+  let sessionGeneration = 0;
   let stopped = false;
 
   let verifyWindow: BrowserWindow | null = null;
@@ -91,13 +92,50 @@ export function createTradeBrowserSession({
     }
   );
 
+  function capturedResponseKeys(url: string): [string, string] | [string] {
+    return url.startsWith("wss://")
+      ? [url, `https://${url.slice("wss://".length)}`]
+      : [url];
+  }
+
   function lookupCapturedResponse(url: string): CapturedResponse | undefined {
-    const direct = capturedResponses.get(url);
-    if (direct) return direct;
-    if (url.startsWith("wss://")) {
-      return capturedResponses.get(`https://${url.slice("wss://".length)}`);
+    for (const key of capturedResponseKeys(url)) {
+      const hit = capturedResponses.get(key);
+      if (hit) return hit;
     }
     return undefined;
+  }
+
+  function clearCapturedResponse(url: string) {
+    for (const key of capturedResponseKeys(url)) {
+      capturedResponses.delete(key);
+    }
+  }
+
+  function guardVerificationWindow(target: BrowserWindow) {
+    target.webContents.on("will-navigate", (event, targetUrl) => {
+      if (!isHttpsUrl(targetUrl)) event.preventDefault();
+    });
+    target.webContents.on("will-redirect", (event, targetUrl) => {
+      if (!isHttpsUrl(targetUrl)) event.preventDefault();
+    });
+    target.webContents.setWindowOpenHandler(({ url }) => {
+      if (!isHttpsUrl(url)) return { action: "deny" };
+      return {
+        action: "allow",
+        overrideBrowserWindowOptions: {
+          webPreferences: {
+            partition: TRADE2_PARTITION,
+            contextIsolation: true,
+            nodeIntegration: false,
+            sandbox: true
+          }
+        }
+      };
+    });
+    target.webContents.on("did-create-window", (popup) => {
+      guardVerificationWindow(popup);
+    });
   }
 
   function destroyBridgeWindow() {
@@ -129,7 +167,10 @@ export function createTradeBrowserSession({
     if (message.type === "open") {
       entry.opened = true;
       const captured = lookupCapturedResponse(entry.url);
-      if (captured) entry.observe?.(captured.headers, captured.statusCode);
+      clearCapturedResponse(entry.url);
+      if (captured && !isCloudflareChallenge(captured.headers)) {
+        entry.observe?.(captured.headers, captured.statusCode);
+      }
       entry.events.open();
       return;
     }
@@ -146,13 +187,13 @@ export function createTradeBrowserSession({
       activeSockets.delete(message.id);
       entry.ended = true;
       const captured = lookupCapturedResponse(entry.url);
-      capturedResponses.delete(entry.url);
+      clearCapturedResponse(entry.url);
       if (!entry.opened && captured) {
-        const delay = entry.observe?.(captured.headers, captured.statusCode);
         if (isCloudflareChallenge(captured.headers)) {
           entry.events.end(captured.statusCode, 0, undefined, true);
           return;
         }
+        const delay = entry.observe?.(captured.headers, captured.statusCode);
         entry.events.end(captured.statusCode, delay);
         return;
       }
@@ -184,33 +225,49 @@ export function createTradeBrowserSession({
     win.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
     win.on("closed", () => {
       if (bridgeWindow === win) {
+        destroyBridgeWindow();
+      }
+    });
+
+    const resetFailedBridge = () => {
+      if (bridgeWindow === win) {
         bridgeWindow = null;
         bridgeLoadPromise = null;
       }
-    });
+      if (!win.isDestroyed()) {
+        win.destroy();
+      }
+      return false;
+    };
 
     capturedResponses.delete(BRIDGE_PAGE_URL);
     bridgeLoadPromise = win
       .loadURL(BRIDGE_PAGE_URL)
       .then(() => {
-        if (stopped || bridgeWindow !== win || win.isDestroyed()) return false;
+        if (stopped || bridgeWindow !== win || win.isDestroyed()) {
+          return resetFailedBridge();
+        }
         const captured = capturedResponses.get(BRIDGE_PAGE_URL);
         if (captured && isCloudflareChallenge(captured.headers)) {
-          return false;
+          return resetFailedBridge();
         }
         return true;
       })
-      .catch(() => false);
+      .catch(resetFailedBridge);
     return bridgeLoadPromise;
   }
 
   async function refreshCookieStatus(): Promise<boolean> {
+    const generation = sessionGeneration;
+    let next = false;
     try {
       const cookies = await tradeSession.cookies.get({ url: TRADE2_ORIGIN, name: "POESESSID" });
-      hasCookie = cookies.some((cookie) => Boolean(cookie.value) && validPoeSession(cookie.value));
+      next = cookies.some((cookie) => Boolean(cookie.value) && validPoeSession(cookie.value));
     } catch {
-      hasCookie = false;
+      next = false;
     }
+    if (generation !== sessionGeneration) return false;
+    hasCookie = next;
     return hasCookie;
   }
 
@@ -248,34 +305,27 @@ export function createTradeBrowserSession({
       });
       verifyWindow = win;
 
-      win.webContents.on("will-navigate", (event, targetUrl) => {
-        if (!isHttpsUrl(targetUrl)) event.preventDefault();
-      });
-      win.webContents.setWindowOpenHandler(({ url }) => {
-        if (!isHttpsUrl(url)) return { action: "deny" };
-        return {
-          action: "allow",
-          overrideBrowserWindowOptions: {
-            webPreferences: {
-              partition: TRADE2_PARTITION,
-              contextIsolation: true,
-              nodeIntegration: false,
-              sandbox: true
-            }
-          }
-        };
-      });
+      guardVerificationWindow(win);
 
       verifyPromise = new Promise<{ signedIn: boolean }>((resolve) => {
+        const generation = sessionGeneration;
         win.once("closed", () => {
           if (verifyWindow === win) {
             verifyWindow = null;
             verifyPromise = null;
           }
+          if (generation !== sessionGeneration || stopped) {
+            resolve({ signedIn: false });
+            return;
+          }
           void refreshCookieStatus().then((signedIn) => {
+            if (generation !== sessionGeneration || stopped) {
+              resolve({ signedIn: false });
+              return;
+            }
             revision += 1;
             destroyBridgeWindow();
-            if (!stopped) onSessionChanged();
+            onSessionChanged();
             resolve({ signedIn });
           });
         });
@@ -289,6 +339,8 @@ export function createTradeBrowserSession({
     },
 
     async clearSession() {
+      sessionGeneration += 1;
+      hasCookie = false;
       destroyBridgeWindow();
       if (verifyWindow && !verifyWindow.isDestroyed()) {
         verifyWindow.destroy();
@@ -309,7 +361,7 @@ export function createTradeBrowserSession({
       const url = TRADE_LIVE_ORIGIN + pathname;
       const entry: ActiveBridgeSocket = { url, opened: false, ended: false, events, observe };
       activeSockets.set(id, entry);
-      capturedResponses.delete(url);
+      clearCapturedResponse(url);
 
       let cancelled = false;
       void ensureBridgeReady().then((ready) => {
