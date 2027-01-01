@@ -143,6 +143,26 @@ it("rejects XML-encoded credentials outside notes", () => {
   }
 });
 
+it("rejects percent-encoded session credentials in shareable content", () => {
+  for (const value of ["POESESSID%3Dabc123", "%50OESESSID%3A%20%61bc123", "POESESSID%253Dabc123"]) {
+    const xml = createTargetBuildPob2Xml().replace("</PathOfBuilding2>", `<Extra title="${value.replace("%3D", "&#x3d;")}"/></PathOfBuilding2>`);
+    for (const input of [
+      { ...preset, targetBuild: { ...preset.targetBuild, guideNotes: value } },
+      { ...preset, milestoneBundles: [{ ...preset.milestoneBundles[0], notes: value }] },
+      { ...preset, targetBuild: { ...preset.targetBuild, pob2Export: encodePob2ShareCode(xml) } }
+    ]) {
+      let message = "";
+      try { parseGuidePreset(JSON.stringify(input)); } catch (error) { message = (error as Error).message; }
+      expect(message).toMatch(/credential/i);
+      expect(message).not.toContain("abc123");
+      expect(message).not.toContain(value);
+    }
+  }
+  for (const guideNotes of ["POESESSID%3A%20never%20share%20this%20cookie", "POESESSID%3A%2032%20characters%20long"]) {
+    expect(() => parseGuidePreset(JSON.stringify({ ...preset, targetBuild: { ...preset.targetBuild, guideNotes } }))).not.toThrow();
+  }
+});
+
 it("rejects long session tokens in prose but accepts length descriptions", () => {
   const secret = "abcdefabcdefabcdefabcdefabcdefab";
   for (const notes of [`POESESSID: ${secret} is my cookie`, `POESESSID: ${secret.toUpperCase()} is my cookie`]) {

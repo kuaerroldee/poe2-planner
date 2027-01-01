@@ -29,7 +29,7 @@ function rejectCredentialText(value: string, label: string): void {
   for (let i = 0; i < 3; i++) {
     normalized = normalized.replace(/%([0-9a-f]{2})/gi, (_, hex: string) => String.fromCharCode(parseInt(hex, 16)));
   }
-  const webhook = (normalized.match(/https?:\/\/[^\s<>"']+/gi) ?? []).some((candidate) => {
+  const webhook = [value, normalized].some((text) => (text.match(/https?:\/\/[^\s<>"']+/gi) ?? []).some((candidate) => {
     try {
       const url = new URL(candidate);
       return /^(?:[a-z0-9-]+\.)?discord(?:app)?\.com$/i.test(url.hostname)
@@ -37,8 +37,8 @@ function rejectCredentialText(value: string, label: string): void {
     } catch {
       return false;
     }
-  });
-  if (session.test(value) || webhook) {
+  }));
+  if (session.test(value) || session.test(normalized) || webhook) {
     throw new Error(`${label} appears to contain account credentials. Remove the credential before sharing.`);
   }
 }
