@@ -27,7 +27,7 @@ export function playAlertChime(): void {
 }
 
 export function LiveAlertsDrawer({
-  state, api, open, waitingKeys, onClose, onSetup, onBought
+  state, api, open, waitingKeys, onClose, onSetup, onVerifyTradeSession, onBought
 }: {
   state: LiveAlertsState | null;
   waitingKeys: string[];
@@ -35,6 +35,7 @@ export function LiveAlertsDrawer({
   open: boolean;
   onClose: () => void;
   onSetup: () => void;
+  onVerifyTradeSession?: () => void;
   onBought: (id: string) => Promise<void>;
 }) {
   const titleId = useId();
@@ -152,11 +153,23 @@ export function LiveAlertsDrawer({
               </button>
             </div>
           ) : null}
-          {state.session !== "ready" ? (
+          {state.session === "challenge" ? (
+            <div className="notice" role="alert">
+              <span>Trade2 requires Cloudflare verification. Live Search watches are paused.</span>
+              <button className="quiet" type="button" onClick={onVerifyTradeSession ?? onSetup}>
+                Verify Trade2 Session
+              </button>
+            </div>
+          ) : state.session !== "ready" ? (
             <div className="notice">
               <span>{state.session === "expired"
                 ? "Session expired. Update POESESSID in Setup Wizard."
                 : "Add POESESSID in Setup Wizard to activate Live Search."}</span>
+              {onVerifyTradeSession ? (
+                <button className="quiet" type="button" onClick={onVerifyTradeSession}>
+                  Verify Trade2 Session
+                </button>
+              ) : null}
               <button className="quiet" type="button" onClick={onSetup}>Open Setup Wizard</button>
             </div>
           ) : null}

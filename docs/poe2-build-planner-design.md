@@ -276,7 +276,7 @@ To ensure an implementer can build `POE2Planner` without referring back to the g
 
 No grill questions were deferred. The following optional v2+ enhancements were intentionally kept out of v1 scope and can be reopened if needed:
 
-- **Optional in-app `pathofexile.com` sign-in window (Q17B):** Reopen if non-technical friends consistently struggle with the illustrated DevTools `POESESSID` copy walkthrough.
+- **Optional in-app `pathofexile.com` sign-in window (Q17B — implemented for Cloudflare verification):** Implemented in `src/main/trade-session/trade-session.ts` with a persistent `persist:trade2` Chromium partition, visible **Sign in & Verify Trade2** window, Chromium-backed `session.fetch`, and a sandboxed hidden WebSocket bridge preload (`src/preload/trade-live-bridge.ts`) because `pathofexile.com` can return HTTP 429 `cf-mitigated: challenge` to raw Node `ws` Live Search upgrades. Manual `POESESSID` entry remains available as a fallback.
 - **Telegram bot alert channel (Q9C):** Reopen if any friend prefers Telegram over Discord webhooks.
 - **Paid code signing & automated Electron auto-updater:** Reopen if `POE2Planner` grows beyond a trusted friend group to public distribution.
 - **Bundled LuaJIT / `PathOfBuilding-PoE2` runtime inside the installer:** Reopen if friends want zero-setup Headless PoB2 verification out of the box without pointing Settings to a local PoB2 installation.

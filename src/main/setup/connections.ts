@@ -1,5 +1,5 @@
 import { DEFAULT_TRADE_USER_AGENT, TRADE2_ORIGIN } from "../../core/trade/client";
-import { TradeRateLimitError, formatCooldown, type TradeRateLimiter } from "../../core/trade/rate-limiter";
+import { TradeCloudflareError, TradeRateLimitError, formatCooldown, type TradeRateLimiter } from "../../core/trade/rate-limiter";
 import {
   MAX_DISCORD_WEBHOOK_LENGTH, validPoeSession, type SetupCheckResult
 } from "../../shared/setup-api";
@@ -42,6 +42,51 @@ export function createConnectionChecks(request: typeof fetch, tradeRateLimiter: 
         }
         return { status: "unavailable", message: `Trade2 could not verify the session (HTTP ${response.status}). Try again later.` };
       } catch (error) {
+        if (error instanceof TradeCloudflareError) {
+          return {
+            status: "unavailable",
+            message: "Trade2 requires Cloudflare verification. Click Sign in & Verify Trade2."
+          };
+        }
+        if (error instanceof TradeRateLimitError) {
+          const waitNote =
+            error.retryAfterMs !== null && error.retryAfterMs > 0
+              ? ` Try again in ${formatCooldown(error.retryAfterMs)}.`
+              : " Wait before testing again.";
+          return { status: "unavailable", message: `Trade2 is rate-limiting requests (HTTP 429).${waitNote}` };
+        }
+        return { status: "network", message: "Could not reach Trade2. Check your connection and try again." };
+      }
+    },
+
+    async testBrowserTradeSession(sessionFetch: typeof fetch): Promise<SetupCheckResult> {
+      try {
+        const response = await tradeRateLimiter.schedule("settings", () =>
+          sessionFetch(`${TRADE2_ORIGIN}/api/trade2/settings`, {
+            redirect: "error",
+            credentials: "include",
+            signal: AbortSignal.timeout(TIMEOUT_MS),
+            headers: { Accept: "application/json" }
+          })
+        );
+        await response.body?.cancel();
+        if (response.status === 401 || response.status === 403) {
+          return {
+            status: "rejected",
+            message: `Trade2 rejected the browser session (HTTP ${response.status}). Sign in again via Sign in & Verify Trade2.`
+          };
+        }
+        if (response.status === 200 && response.headers.get("content-type")?.includes("application/json")) {
+          return { status: "ok", message: "Trade2 accepted your browser session." };
+        }
+        return { status: "unavailable", message: `Trade2 could not verify the session (HTTP ${response.status}). Try again later.` };
+      } catch (error) {
+        if (error instanceof TradeCloudflareError) {
+          return {
+            status: "unavailable",
+            message: "Trade2 requires Cloudflare verification. Click Sign in & Verify Trade2."
+          };
+        }
         if (error instanceof TradeRateLimitError) {
           const waitNote =
             error.retryAfterMs !== null && error.retryAfterMs > 0

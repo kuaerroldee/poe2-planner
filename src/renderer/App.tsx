@@ -214,6 +214,18 @@ export function App({ api, setupApi, guidePresetFiles, liveAlertsApi, pob2Verifi
     }
   }
 
+  async function handleVerifyTradeSession() {
+    if (!setupApi?.openTradeSession) return;
+    try {
+      const result = await setupApi.openTradeSession();
+      if (result.status !== "ok") {
+        setActionError(result.message);
+      }
+    } catch (error) {
+      setActionError(formatIpcError(error, "Could not open the Trade2 verification window."));
+    }
+  }
+
   useEffect(() => {
     if (!liveAlertsApi) return;
     let active = true;
@@ -818,7 +830,24 @@ export function App({ api, setupApi, guidePresetFiles, liveAlertsApi, pob2Verifi
           </div>
         ) : null}
 
-        {liveAlerts?.session === "expired" ? (
+        {liveAlerts?.session === "challenge" ? (
+          <div className="notice" role="alert">
+            <span>Trade2 requires Cloudflare verification. Live Search watches are paused.</span>
+            {setupApi?.openTradeSession ? (
+              <span className="notice-actions">
+                <button type="button" className="text" onClick={() => void handleVerifyTradeSession()}>
+                  Verify Trade2 Session
+                </button>
+              </span>
+            ) : setupApi ? (
+              <span className="notice-actions">
+                <button type="button" className="text" onClick={() => void openSetup()}>
+                  Open Setup Wizard
+                </button>
+              </span>
+            ) : null}
+          </div>
+        ) : liveAlerts?.session === "expired" ? (
           <div className="notice" role="alert">
             <span>Trade2 session expired. Live Search watches are paused.</span>
             {setupApi ? (
@@ -1066,6 +1095,9 @@ export function App({ api, setupApi, guidePresetFiles, liveAlertsApi, pob2Verifi
             closeLiveAlerts();
             void openSetup();
           }}
+          onVerifyTradeSession={setupApi?.openTradeSession ? () => {
+            void handleVerifyTradeSession();
+          } : undefined}
           onBought={(id) => runOverlayAction(() => liveAlertsApi.markLiveAlertBought(id), "Failed to record purchase.", undefined, true)}
         />
       ) : null}

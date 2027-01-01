@@ -61,7 +61,9 @@ const setupApi: SetupApi = {
   saveSetup: (input) => ipcRenderer.invoke(SETUP_CHANNELS.saveSetup, input),
   verifyPob2Installation: (input) => ipcRenderer.invoke(SETUP_CHANNELS.verifyPob2Installation, input),
   testTradeConnection: (value) => ipcRenderer.invoke(SETUP_CHANNELS.testTradeConnection, value),
-  sendDiscordTest: (value) => ipcRenderer.invoke(SETUP_CHANNELS.sendDiscordTest, value)
+  sendDiscordTest: (value) => ipcRenderer.invoke(SETUP_CHANNELS.sendDiscordTest, value),
+  openTradeSession: () => ipcRenderer.invoke(SETUP_CHANNELS.openTradeSession),
+  clearTradeSession: () => ipcRenderer.invoke(SETUP_CHANNELS.clearTradeSession)
 };
 
 contextBridge.exposeInMainWorld("setupApi", setupApi);

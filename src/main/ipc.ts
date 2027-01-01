@@ -461,6 +461,22 @@ export function registerSetupIpcHandlers(
   handle(SETUP_CHANNELS.sendDiscordTest, (value) =>
     setup.sendDiscordTest(value === undefined ? undefined : assertString(value, "Discord webhook", MAX_DISCORD_WEBHOOK_LENGTH))
   );
+  handle(SETUP_CHANNELS.openTradeSession, () => {
+    if (!setup.openTradeSession) throw new Error("Trade2 browser sign-in is unavailable.");
+    const result = setup.openTradeSession();
+    return afterSave ? result.then((res) => {
+      afterSave();
+      return res;
+    }) : result;
+  });
+  handle(SETUP_CHANNELS.clearTradeSession, () => {
+    if (!setup.clearTradeSession) throw new Error("Trade2 browser sign-in is unavailable.");
+    const result = setup.clearTradeSession();
+    return afterSave ? result.then((res) => {
+      afterSave();
+      return res;
+    }) : result;
+  });
 }
 
 

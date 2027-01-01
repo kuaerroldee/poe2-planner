@@ -30,6 +30,8 @@ export class TradeAuthError extends Error {
 
 export interface Trade2ClientOptions {
   fetchFn?: typeof fetch;
+  sessionFetchFn?: typeof fetch;
+  hasBrowserSession?: () => boolean;
   rateLimiter?: TradeRateLimiter;
   economyRateLimiter?: TradeRateLimiter;
   getSession?: () => string | undefined;
@@ -281,6 +283,8 @@ function buildTradeUrl(league: string, searchId: string | null): string {
 
 export class Trade2Client {
   private readonly fetchFn: typeof fetch;
+  private readonly sessionFetchFn?: typeof fetch;
+  private readonly hasBrowserSession?: () => boolean;
   private readonly rateLimiter: TradeRateLimiter;
   private readonly economyRateLimiter: TradeRateLimiter;
   private readonly getSession?: () => string | undefined;
@@ -291,12 +295,22 @@ export class Trade2Client {
 
   constructor(options: Trade2ClientOptions = {}) {
     this.fetchFn = options.fetchFn ?? fetch;
+    this.sessionFetchFn = options.sessionFetchFn;
+    this.hasBrowserSession = options.hasBrowserSession;
     this.rateLimiter = options.rateLimiter ?? new TradeRateLimiter();
     this.economyRateLimiter = options.economyRateLimiter ?? new TradeRateLimiter();
     this.getSession = options.getSession;
     this.requestTimeoutMs = options.requestTimeoutMs ?? DEFAULT_REQUEST_TIMEOUT_MS;
     this.clock = options.clock ?? (() => new Date());
     this.userAgent = options.userAgent ?? DEFAULT_TRADE_USER_AGENT;
+  }
+
+  private useBrowserSession(): boolean {
+    try {
+      return Boolean(this.sessionFetchFn && this.hasBrowserSession?.());
+    } catch {
+      return false;
+    }
   }
 
   private defaultHeaders(): Record<string, string> {
@@ -336,9 +350,9 @@ export class Trade2Client {
     init: RequestInit,
     label: string,
     consume: (response: Response) => Promise<T>,
-    options: { signal?: AbortSignal; session?: string | null; timeoutMs?: number } = {}
+    options: { signal?: AbortSignal; session?: string | null; timeoutMs?: number; fetchFn?: typeof fetch } = {}
   ): Promise<T> {
-    const { signal, session = null, timeoutMs = this.requestTimeoutMs } = options;
+    const { signal, session = null, timeoutMs = this.requestTimeoutMs, fetchFn = this.fetchFn } = options;
     const attempt: { timedOut: boolean; release: () => void } = {
       timedOut: false,
       release: () => undefined
@@ -361,7 +375,7 @@ export class Trade2Client {
         };
         attempt.release = release;
         try {
-          const res = await this.fetchFn(url, { ...init, signal: controller.signal });
+          const res = await fetchFn(url, { ...init, signal: controller.signal });
           if (res.status === 429) {
             try {
               await res.body?.cancel().catch(() => undefined);
@@ -636,20 +650,38 @@ export class Trade2Client {
 
   private requestSearch(league: string, payload: TradeSearchQueryPayload, signal?: AbortSignal) {
     const searchUrl = `${TRADE2_ORIGIN}/api/trade2/search/poe2/${encodeURIComponent(league)}`;
-    const { headers, redirect, session } = this.sessionInit();
+    const browserSession = this.useBrowserSession();
+    const { headers, redirect, session } = browserSession
+      ? {
+          headers: { Accept: "application/json", "Content-Type": "application/json" },
+          redirect: "error" as RequestRedirect,
+          session: null
+        }
+      : {
+          ...this.sessionInit(),
+          headers: { ...this.sessionInit().headers, "Content-Type": "application/json" }
+        };
     return this.scheduleRequest(
       this.rateLimiter,
       "search",
       searchUrl,
       {
         method: "POST",
-        headers: { ...headers, "Content-Type": "application/json" },
+        headers,
         body: JSON.stringify(payload),
+        ...(browserSession ? { credentials: "include" as RequestCredentials } : {}),
         ...(redirect ? { redirect } : {})
       },
       "Trade2 search failed",
       async (response) => {
         if (!response.ok) {
+          if (browserSession && (response.status === 401 || response.status === 403)) {
+            await response.body?.cancel().catch(() => undefined);
+            throw new TradeAuthError(
+              response.status,
+              `Trade2 rejected your session (HTTP ${response.status}). Sign in again via Verify Trade2 Session.`
+            );
+          }
           if (session && (response.status === 401 || response.status === 403)) {
             await response.body?.cancel().catch(() => undefined);
             throw new TradeAuthError(
@@ -662,7 +694,7 @@ export class Trade2Client {
         }
         return asRecord(await response.json());
       },
-      { signal, session }
+      { signal, session, fetchFn: browserSession ? this.sessionFetchFn : this.fetchFn }
     );
   }
 
@@ -683,16 +715,34 @@ export class Trade2Client {
       const batch = ids.slice(i, i + FETCH_BATCH_SIZE);
       const querySuffix = searchId ? `?query=${encodeURIComponent(searchId)}&realm=poe2` : "?realm=poe2";
       const fetchUrl = `${TRADE2_ORIGIN}/api/trade2/fetch/${batch.map(encodeURIComponent).join(",")}${querySuffix}`;
-      const { headers, redirect, session } = this.sessionInit();
+      const browserSession = this.useBrowserSession();
+      const { headers, redirect, session } = browserSession
+        ? {
+            headers: { Accept: "application/json" },
+            redirect: "error" as RequestRedirect,
+            session: null
+          }
+        : this.sessionInit();
 
       const batchResult = await this.scheduleRequest(
         this.rateLimiter,
         "fetch",
         fetchUrl,
-        { headers, ...(redirect ? { redirect } : {}) },
+        {
+          headers,
+          ...(browserSession ? { credentials: "include" as RequestCredentials } : {}),
+          ...(redirect ? { redirect } : {})
+        },
         "Trade2 fetch failed",
         async (fetchRes) => {
           if (!fetchRes.ok) {
+            if (browserSession && (fetchRes.status === 401 || fetchRes.status === 403)) {
+              await fetchRes.body?.cancel().catch(() => undefined);
+              throw new TradeAuthError(
+                fetchRes.status,
+                `Trade2 rejected your session (HTTP ${fetchRes.status}). Sign in again via Verify Trade2 Session.`
+              );
+            }
             if (session && (fetchRes.status === 401 || fetchRes.status === 403)) {
               await fetchRes.body?.cancel().catch(() => undefined);
               throw new TradeAuthError(
@@ -708,7 +758,7 @@ export class Trade2Client {
           }
           return { warning: null, json: asRecord(await fetchRes.json()) };
         },
-        { signal, session }
+        { signal, session, fetchFn: browserSession ? this.sessionFetchFn : this.fetchFn }
       );
 
       if (batchResult.warning) {

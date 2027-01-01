@@ -5,7 +5,9 @@ export const SETUP_CHANNELS = {
   saveSetup: "planner:save-setup",
   verifyPob2Installation: "planner:verify-pob2-installation",
   testTradeConnection: "planner:test-trade-connection",
-  sendDiscordTest: "planner:send-discord-test"
+  sendDiscordTest: "planner:send-discord-test",
+  openTradeSession: "planner:open-trade-session",
+  clearTradeSession: "planner:clear-trade-session"
 } as const;
 
 export const MAX_POE_SESSION_LENGTH = 256;
@@ -29,6 +31,7 @@ export interface SetupState extends Pob2Installation {
   secureStorage: boolean;
   leagues: string[];
   credentials: Record<CredentialKind, CredentialSource>;
+  tradeBrowserSession?: boolean;
 }
 
 export interface SaveSetupInput extends Pob2Installation {
@@ -50,4 +53,6 @@ export interface SetupApi {
   verifyPob2Installation(input: Pob2Installation): Promise<SetupCheckResult>;
   testTradeConnection(value?: string): Promise<SetupCheckResult>;
   sendDiscordTest(value?: string): Promise<SetupCheckResult>;
+  openTradeSession?(): Promise<SetupCheckResult>;
+  clearTradeSession?(): Promise<SetupState>;
 }

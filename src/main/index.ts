@@ -15,6 +15,7 @@ import { createLiveAlertsService } from "./live-alerts/service";
 import { canonicalInstallation, resolveWorkspacePob2Runtime } from "./pob2/installation";
 import { createFinalistVerifier } from "./pob2/verifier";
 import { createSetupService, readDeveloperOverrides } from "./setup/service";
+import { createTradeBrowserSession, type TradeBrowserSession } from "./trade-session/trade-session";
 import {
   openPlannerWorkspace,
   resolveUserDataDir,
@@ -25,6 +26,7 @@ const PRODUCTION_CSP =
   "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: https://web.poecdn.com; font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'self'";
 
 let liveAlerts: ReturnType<typeof createLiveAlertsService> | null = null;
+let tradeBrowserSession: TradeBrowserSession | null = null;
 let pob2Verifier: ReturnType<typeof createFinalistVerifier> | null = null;
 let workspace: PlannerWorkspace | null = null;
 let mainWindow: BrowserWindow | null = null;
@@ -43,6 +45,8 @@ const desktop = createDesktopLifecycle({
     pob2Verifier = null;
     liveAlerts?.stop();
     liveAlerts = null;
+    tradeBrowserSession?.stop();
+    tradeBrowserSession = null;
     workspace?.close();
     workspace = null;
   }
@@ -157,10 +161,17 @@ async function start() {
   }
 
   const tradeRateLimiter = new TradeRateLimiter({ maxWaitMs: 15_000 });
-  let readPoeSession: () => string | undefined = () => undefined;
+  const browserSession = createTradeBrowserSession({
+    onSessionChanged: () => liveAlerts?.reconcile(),
+    getParentWindow: () => mainWindow
+  });
+  tradeBrowserSession = browserSession;
+  await browserSession.refreshCookieStatus();
+  if (desktop.isQuitting()) return;
   const tradeClient = new Trade2Client({
     rateLimiter: tradeRateLimiter,
-    getSession: () => readPoeSession()
+    sessionFetchFn: browserSession.fetch,
+    hasBrowserSession: () => browserSession.isReady()
   });
   workspace = openPlannerWorkspace({ userDataDir, tradeClient });
   await workspace.adoptSavedPob2Installation();
@@ -175,15 +186,10 @@ async function start() {
       decryptString: (value) => safeStorage.decryptString(value)
     },
     readDeveloperOverrides(path.join(app.getAppPath(), ".env.local"), app.isPackaged),
-    tradeRateLimiter
+    tradeRateLimiter,
+    fetch,
+    browserSession
   );
-  readPoeSession = () => {
-    try {
-      return setup.readCredential("poeSession");
-    } catch {
-      return undefined;
-    }
-  };
   const isPlannerDocument = (event: IpcMainInvokeEvent) => {
     const frame = event.senderFrame;
     return event.sender === mainWindow?.webContents &&
@@ -195,7 +201,7 @@ async function start() {
     if (contents && !contents.isDestroyed() && isPlannerUrl(contents.getURL())) {
       contents.send(LIVE_ALERTS_CHANNELS.update, update);
     }
-  });
+  }, browserSession);
   const reconcileWatches = () => liveAlerts?.reconcile();
   registerPlannerIpcHandlers(ipcMain, workspace, reconcileWatches);
   registerGuidePresetFileHandlers(ipcMain, dialog, () => mainWindow, isPlannerDocument);
