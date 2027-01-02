@@ -1396,6 +1396,72 @@ it("leaves the weighted score floor to the local gate in Live Search queries", a
   }
 });
 
+it("honors maxPriceEquivalent and skips zero non-exalted budgets in Live Search watches", async () => {
+  const fetchedAt = new Date().toISOString();
+  const ws = openPlannerWorkspace({
+    userDataDir: createTempUserDataDir(),
+    tradeClient: {
+      syncCatalog: async () => ({
+        fetchedAt, leagues: [], itemBases: [],
+        stats: [{ id: "explicit.stat_fire", text: "+#% to Fire Resistance", type: "explicit" }]
+      }),
+      syncEconomyRates: async (league: string) => ({
+        league, fetchedAt, exaltedPerDivine: 85, ratesInExalted: { exalted: 1, divine: 85 }, itemPricesInExalted: {}
+      })
+    } as unknown as Trade2Client
+  });
+  try {
+    const profileId = (await ws.getWorkspaceState()).activeProfileId;
+    await ws.importSnapshot(profileId, createDiffSnapshotPob2Xml());
+    const target = await ws.saveTargetBuild(profileId, {
+      rawInput: createTargetBuildPob2Xml(), guideUrl: "", guideNotes: ""
+    });
+    if (!target.ok) throw new Error(target.error.message);
+    await ws.refreshMarketData(profileId, true);
+    const filter = target.state.slotFilters["gear:Ring 1"]!;
+
+    await ws.saveSlotFilter(profileId, {
+      ...filter,
+      watchEnabled: true,
+      maxPriceCurrency: "divine",
+      maxPriceAmount: 2,
+      maxPriceEx: 170,
+      maxPriceEquivalent: false
+    });
+    const exactWatch = ws.getLiveWatchPlan().targets[0]!;
+    expect(
+      (exactWatch.payload.query.filters as { trade_filters: { filters: { price: { option?: string; max: number } } } })
+        .trade_filters.filters.price
+    ).toEqual({ option: "divine", max: 2 });
+
+    await ws.saveSlotFilter(profileId, {
+      ...filter,
+      watchEnabled: true,
+      maxPriceCurrency: "divine",
+      maxPriceAmount: 2,
+      maxPriceEx: 170,
+      maxPriceEquivalent: true
+    });
+    const equivWatch = ws.getLiveWatchPlan().targets[0]!;
+    expect(equivWatch.revision).not.toBe(exactWatch.revision);
+    expect(
+      (equivWatch.payload.query.filters as { trade_filters: { filters: { price: { option?: string; max: number } } } })
+        .trade_filters.filters.price
+    ).toEqual({ max: 170 });
+
+    await ws.saveSlotFilter(profileId, {
+      ...filter,
+      watchEnabled: true,
+      maxPriceCurrency: "divine",
+      maxPriceAmount: 0,
+      maxPriceEx: 170
+    });
+    expect(ws.getLiveWatchPlan().targets).toEqual([]);
+  } finally {
+    ws.close();
+  }
+});
+
 const liveOffer = {
   id: "listing", name: "Live Item", baseType: "Prismatic Ring", seller: "seller",
   priceAmount: 24, priceCurrency: "exalted", normalizedPriceEx: 24,
@@ -1708,12 +1774,28 @@ it("round-trips only Guide Preset data and atomically rejects invalid imports", 
       .resolves.toMatchObject({ ok: false, error: /unverified/i });
     expect(await ws.getWorkspaceState()).toEqual(unverified);
     await ws.undoLastLocalChange(profileId);
+    await ws.saveSlotFilter(profileId, {
+      ...(await ws.getWorkspaceState()).slotFilters[key]!,
+      maxPriceCurrency: "divine",
+      maxPriceAmount: 2,
+      maxPriceEx: 170,
+      maxPriceEquivalent: false
+    });
     const applied = await ws.importGuidePreset(JSON.stringify(changed), { profileId });
     expect(applied).toMatchObject({
       ok: true,
       state: {
         activeSnapshot: { id: snapshot.snapshot.id }, activeTargetBuild: { title: "Updated guide" },
-        milestoneBundles: [], slotFilters: { [key]: { maxPriceEx: 19, watchEnabled: true } }
+        milestoneBundles: [],
+        slotFilters: {
+          [key]: {
+            maxPriceEx: 19,
+            maxPriceCurrency: "exalted",
+            maxPriceAmount: 19,
+            maxPriceEquivalent: true,
+            watchEnabled: true
+          }
+        }
       }
     });
     expect(ws.readSetup().settings?.credentials).toEqual(credentials);

@@ -475,6 +475,8 @@ export function buildUpgradePlan(input: BuildUpgradePlanInput): UpgradePlan {
       addressesDeficits,
       details: candidate.details,
       baseType: candidate.baseType,
+      targetRarity: candidate.targetRarity,
+      targetName: candidate.targetName,
       estimatedCostEx: priceInfo.estimatedCostEx,
       priceSource: priceInfo.priceSource,
       materials: priceInfo.materials,

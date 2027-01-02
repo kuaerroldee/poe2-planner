@@ -31,6 +31,22 @@ it("requires both thresholds and always scores using weights independent of brow
   expect(eligibleLiveOffer({ ...offer, inPerson: true }, defaults, filter)).toBeNull();
 });
 
+it("falls back to exact-currency matching without using stale maxPriceEx when rates are null", () => {
+  const filter = {
+    ...defaults.defaultFilter,
+    maxPriceCurrency: "divine" as const,
+    maxPriceAmount: 2,
+    maxPriceEx: 170,
+    maxPriceEquivalent: true
+  };
+  const oneDiv: TradeListingOffer = { ...offer, id: "div-1", priceCurrency: "divine", priceAmount: 1, normalizedPriceEx: null };
+  const twoDiv: TradeListingOffer = { ...offer, id: "div-2", priceCurrency: "divine", priceAmount: 2, normalizedPriceEx: null };
+  const exOffer: TradeListingOffer = { ...offer, id: "ex-100", priceCurrency: "exalted", priceAmount: 100, normalizedPriceEx: null };
+  expect(eligibleLiveOffer(oneDiv, defaults, filter, null)?.id).toBe("div-1");
+  expect(eligibleLiveOffer(twoDiv, defaults, filter, null)).toBeNull();
+  expect(eligibleLiveOffer(exOffer, defaults, filter, null)).toBeNull();
+});
+
 it("formats the trade link, mods, normalized price, purchase type and estimated match score", () => {
   const payload = formatDiscordAlert("Ring 2", { ...offer, score: 30 });
   expect(payload).toMatchObject({
@@ -39,4 +55,22 @@ it("formats the trade link, mods, normalized price, purchase type and estimated 
   });
   expect(payload.embeds[0]?.fields.map((field) => field.value))
     .toEqual(["28 ex", "Instant Buyout", "30 points (estimated)"]);
+
+  const unnormalized = formatDiscordAlert("Ring 2", {
+    ...offer,
+    normalizedPriceEx: null,
+    priceAmount: 1,
+    priceCurrency: "divine",
+    score: 30
+  });
+  expect(unnormalized.embeds[0]?.fields[0]).toEqual({ name: "Normalized price", value: "1 div", inline: true });
+
+  const unpriced = formatDiscordAlert("Ring 2", {
+    ...offer,
+    normalizedPriceEx: null,
+    priceAmount: null,
+    priceCurrency: "",
+    score: 30
+  });
+  expect(unpriced.embeds[0]?.fields[0]).toEqual({ name: "Normalized price", value: "Unpriced", inline: true });
 });

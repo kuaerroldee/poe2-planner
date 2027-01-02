@@ -1,5 +1,6 @@
-import type { TRADE_STAT_KEYS } from "../../shared/constants";
+import type { TRADE_PRICE_CURRENCIES, TRADE_STAT_KEYS } from "../../shared/constants";
 
+export type TradePriceCurrency = (typeof TRADE_PRICE_CURRENCIES)[number];
 export type TradeStatKey = (typeof TRADE_STAT_KEYS)[number];
 export type TradeRankingMode = "" | "priorities" | "score";
 export type TradeShowFirst = "price" | TradeStatKey;
@@ -28,6 +29,9 @@ export interface TradeCatalogSnapshot {
 export interface SlotFilterConfig {
   upgradeKey: string;
   maxPriceEx: number | null;
+  maxPriceCurrency?: TradePriceCurrency;
+  maxPriceAmount?: number | null;
+  maxPriceEquivalent?: boolean;
   includeInPerson: boolean;
   minItemLevel: number;
   minOpenSockets: number;
@@ -99,6 +103,7 @@ export interface SlotTradeDefaults {
   samplePriorities: TradeStatKey[];
   supportsOpenSockets: boolean;
   isWeapon: boolean;
+  uniqueName?: string | null;
   defaultFilter: SlotFilterConfig;
 }
 

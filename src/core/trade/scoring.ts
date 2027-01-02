@@ -1,12 +1,15 @@
 import type { HardDeficit, UpgradeQueueItem } from "../pob/plan-types";
+import { normalizeCurrencyKey, normalizePriceToExalted } from "./client";
 import {
   TRADE_STAT_META,
   type CreditedRuneDeficit,
+  type EconomyRatesSnapshot,
   type RuneCreditInfo,
   type SlotFilterConfig,
   type SlotTradeDefaults,
   type TradeCatalogSnapshot,
   type TradeListingOffer,
+  type TradePriceCurrency,
   type TradeSearchQueryPayload,
   type TradeStatKey
 } from "./types";
@@ -57,6 +60,58 @@ export function formatTradeModValue(stat: TradeStatKey, value: number): string {
 export function formatPointTotal(points: number): string {
   const rounded = round2(points);
   return `${rounded} ${rounded === 1 ? "point" : "points"}`;
+}
+
+export function isUniqueTargetItem(
+  item: Pick<UpgradeQueueItem, "targetRarity" | "targetName">
+): boolean {
+  return Boolean(
+    item.targetRarity &&
+      /^unique$/i.test(item.targetRarity.trim()) &&
+      item.targetName?.trim()
+  );
+}
+
+export function currencyShortLabel(currency: TradePriceCurrency | string): string {
+  const key = normalizeCurrencyKey(currency);
+  if (key === "exalted") return "ex";
+  if (key === "divine") return "div";
+  return key;
+}
+
+export function resolveMaxPriceEx(
+  filter: Pick<SlotFilterConfig, "maxPriceEx" | "maxPriceCurrency" | "maxPriceAmount">,
+  rates: EconomyRatesSnapshot | null = null
+): number | null {
+  const currency = filter.maxPriceCurrency ?? "exalted";
+  if (currency !== "exalted") {
+    if (filter.maxPriceAmount === null || filter.maxPriceAmount === undefined) {
+      return null;
+    }
+    if (filter.maxPriceAmount === 0) {
+      return normalizePriceToExalted(1, currency, rates) !== null ? 0 : null;
+    }
+    return normalizePriceToExalted(filter.maxPriceAmount, currency, rates);
+  }
+  return filter.maxPriceEx;
+}
+
+export function formatMaxPriceLabel(
+  filter: Pick<SlotFilterConfig, "maxPriceEx" | "maxPriceCurrency" | "maxPriceAmount" | "maxPriceEquivalent">,
+  rates: EconomyRatesSnapshot | null = null
+): string | null {
+  const currency = filter.maxPriceCurrency ?? "exalted";
+  const amount = currency === "exalted" ? filter.maxPriceEx : (filter.maxPriceAmount ?? null);
+  if (amount === null || amount === undefined || !Number.isFinite(amount)) return null;
+  const short = currencyShortLabel(currency);
+  if (filter.maxPriceEquivalent === false) {
+    return `${amount} ${short} only`;
+  }
+  if (currency === "exalted") {
+    return `${amount} ex`;
+  }
+  const eqEx = resolveMaxPriceEx(filter, rates);
+  return eqEx !== null ? `${amount} ${short} (≈ ${eqEx} ex)` : `${amount} ${short}`;
 }
 
 function getSlotStatKeys(item: UpgradeQueueItem): {
@@ -148,13 +203,16 @@ export function deriveSlotTradeDefaults(
     weights[key] = TRADE_STAT_META[key].defaultWeight;
   }
 
+  const uniqueName = isUniqueTargetItem(item) ? item.targetName!.trim() : null;
   const floorParts = Object.entries(requiredFloors).map(([stat, value]) =>
     formatTradeModValue(stat as TradeStatKey, value ?? 0)
   );
   const hint =
     floorParts.length > 0
       ? `You need at least ${floorParts.join(" and ")} to meet your build requirements.`
-      : `Compare key stats for ${item.slot} before picking an Acceptable Item.`;
+      : uniqueName
+        ? `Searching for unique ${uniqueName}${item.baseType ? ` (${item.baseType})` : ""}.`
+        : `Compare key stats for ${item.slot} before picking an Acceptable Item.`;
 
   return {
     upgradeKey: item.key,
@@ -165,6 +223,7 @@ export function deriveSlotTradeDefaults(
     samplePriorities,
     supportsOpenSockets,
     isWeapon,
+    uniqueName,
     defaultFilter: { ...createDefaultSlotFilter(item.key), minStats, weights }
   };
 }
@@ -234,10 +293,11 @@ export function buildTrade2SearchPayload(
   defaults: SlotTradeDefaults,
   filter: SlotFilterConfig,
   catalog: TradeCatalogSnapshot | null,
-  equivalentPrice = false
+  rates: EconomyRatesSnapshot | null = null
 ): { payload: TradeSearchQueryPayload; warnings: string[] } {
   const effective = clampFilterToRequiredFloors(filter, defaults);
   const warnings: string[] = [];
+  const uniqueName = isUniqueTargetItem(item) ? item.targetName!.trim() : null;
   const andFilters: Array<Record<string, unknown>> = [];
   const countGroups: Array<Record<string, unknown>> = [];
   const weightFilters: Array<Record<string, unknown>> = [];
@@ -299,7 +359,7 @@ export function buildTrade2SearchPayload(
     statsGroups.push({ type: "and", filters: andFilters });
   }
   statsGroups.push(...countGroups);
-  if (weightFilters.length > 0) {
+  if (weightFilters.length > 0 && (!uniqueName || effective.rankingMode === "score")) {
     const group: Record<string, unknown> = { type: "weight", filters: weightFilters };
     if (effective.rankingMode === "score" && effective.minScore > 0 && !hasUnmappedWeight) {
       group.value = { min: effective.minScore };
@@ -309,15 +369,49 @@ export function buildTrade2SearchPayload(
 
   const filters: Record<string, unknown> = {};
   const category = trade2CategoryForSlot(item);
-  if (category) {
-    filters.type_filters = { filters: { category: { option: category } } };
+  if (category || uniqueName) {
+    filters.type_filters = {
+      filters: {
+        ...(category ? { category: { option: category } } : {}),
+        ...(uniqueName ? { rarity: { option: "unique" } } : {})
+      }
+    };
   }
-  if (effective.maxPriceEx !== null && Number.isFinite(effective.maxPriceEx)) {
+  const priceCurrency: TradePriceCurrency = effective.maxPriceCurrency ?? "exalted";
+  const priceAmount =
+    priceCurrency === "exalted" ? effective.maxPriceEx : (effective.maxPriceAmount ?? null);
+  const useEquivalent = effective.maxPriceEquivalent !== false;
+  const capEx = resolveMaxPriceEx(effective, rates);
+  if (useEquivalent) {
+    if (capEx !== null && Number.isFinite(capEx)) {
+      filters.trade_filters = {
+        filters: {
+          price: {
+            max: capEx
+          }
+        }
+      };
+    } else if (priceAmount !== null && Number.isFinite(priceAmount)) {
+      filters.trade_filters = {
+        filters: {
+          price: {
+            option: priceCurrency,
+            max: priceAmount
+          }
+        }
+      };
+      if (priceCurrency !== "exalted") {
+        warnings.push(
+          `Economy rates unavailable — filtering Trade2 by ${priceAmount} ${currencyShortLabel(priceCurrency)} listings only.`
+        );
+      }
+    }
+  } else if (priceAmount !== null && Number.isFinite(priceAmount)) {
     filters.trade_filters = {
       filters: {
         price: {
-          ...(equivalentPrice ? {} : { option: "exalted" }),
-          max: effective.maxPriceEx
+          option: priceCurrency,
+          max: priceAmount
         }
       }
     };
@@ -347,13 +441,20 @@ export function buildTrade2SearchPayload(
     };
   }
 
+  const baseType = item.baseType?.trim() || "";
+  const query: Record<string, unknown> = {
+    ...(uniqueName ? { name: uniqueName } : {}),
+    ...(uniqueName && baseType && baseType.toLowerCase() !== uniqueName.toLowerCase()
+      ? { type: baseType }
+      : {}),
+    status: { option: effective.includeInPerson ? "available" : "securable" },
+    stats: statsGroups,
+    filters
+  };
+
   return {
     payload: {
-      query: {
-        status: { option: effective.includeInPerson ? "available" : "securable" },
-        stats: statsGroups,
-        filters
-      },
+      query,
       sort: { price: "asc" }
     },
     warnings
@@ -440,18 +541,43 @@ function compareByNormalizedPrice(a: TradeListingOffer, b: TradeListingOffer): n
 export function matching(
   offers: TradeListingOffer[],
   defaults: SlotTradeDefaults,
-  filter: SlotFilterConfig
+  filter: SlotFilterConfig,
+  rates: EconomyRatesSnapshot | null = null
 ): TradeListingOffer[] {
   const effective = clampFilterToRequiredFloors(filter, defaults);
   const eligible: TradeListingOffer[] = [];
+  const priceCurrency: TradePriceCurrency = effective.maxPriceCurrency ?? "exalted";
+  const priceAmount =
+    priceCurrency === "exalted" ? effective.maxPriceEx : (effective.maxPriceAmount ?? null);
+  const capEx = resolveMaxPriceEx(effective, rates);
+  const uniqueNameLower = defaults.uniqueName?.trim().toLowerCase() ?? null;
 
   for (const offer of offers) {
+    if (uniqueNameLower && offer.name.trim().toLowerCase() !== uniqueNameLower) continue;
     if (offer.inPerson && !effective.includeInPerson) continue;
     if (!effective.allowCorrupted && offer.corrupted) continue;
     if (offer.itemLevel < effective.minItemLevel) continue;
     if (defaults.supportsOpenSockets && offer.openSockets < effective.minOpenSockets) continue;
-    if (effective.maxPriceEx !== null) {
-      if (offer.normalizedPriceEx === null || offer.normalizedPriceEx > effective.maxPriceEx) {
+    if (effective.maxPriceEquivalent === false) {
+      if (priceAmount !== null) {
+        if (
+          normalizeCurrencyKey(offer.priceCurrency) !== priceCurrency ||
+          offer.priceAmount === null ||
+          offer.priceAmount > priceAmount
+        ) {
+          continue;
+        }
+      }
+    } else if (capEx !== null) {
+      if (offer.normalizedPriceEx === null || offer.normalizedPriceEx > capEx) {
+        continue;
+      }
+    } else if (priceCurrency !== "exalted" && priceAmount !== null) {
+      if (
+        normalizeCurrencyKey(offer.priceCurrency) !== priceCurrency ||
+        offer.priceAmount === null ||
+        offer.priceAmount > priceAmount
+      ) {
         continue;
       }
     }
@@ -477,10 +603,11 @@ export function matching(
 export function orderedMatches(
   offers: TradeListingOffer[],
   defaults: SlotTradeDefaults,
-  filter: SlotFilterConfig
+  filter: SlotFilterConfig,
+  rates: EconomyRatesSnapshot | null = null
 ): TradeListingOffer[] {
   const effective = clampFilterToRequiredFloors(filter, defaults);
-  const results = matching(offers, defaults, effective);
+  const results = matching(offers, defaults, effective, rates);
 
   if (effective.rankingMode === "score") {
     return results.sort(
