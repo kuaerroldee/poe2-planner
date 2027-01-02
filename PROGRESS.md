@@ -184,6 +184,12 @@ Implemented on `feat/7-headless-pob2-verifier` from `c1ffab6` after approval of 
 - **UI:** Added **Sign in & Verify Trade2** / **Sign out** in [SetupWizard.tsx](src/renderer/SetupWizard.tsx) (Step 2, refreshing `tradeBrowserSession` from `getSetupState(false)` after closing the window) and Cloudflare verification banners + **Verify Trade2 Session** buttons in [App.tsx](src/renderer/App.tsx) and [LiveAlertsDrawer.tsx](src/renderer/views/LiveAlertsDrawer.tsx).
 - **Status:** Implemented and tested locally on `fix/trade2-cloudflare-session`; rebuild/package on Windows and live-verify **Sign in & Verify Trade2** + **Live Alerts** next.
 
+### Post-release · Unique Trade2 queries & multi-currency Max Price (`fix/trade2-currency-and-uniques`)
+
+- **Unique target search (e.g., Prism of Belief):** Forwarded `targetRarity` and `targetName` from `detectEquipmentUpgrades` and `detectJewelUpgrades` ([detectors.ts](src/core/pob/diff/detectors.ts)) onto `UpgradeQueueItem` ([plan-types.ts](src/core/pob/plan-types.ts), [plan.ts](src/core/pob/diff/plan.ts)). `buildTrade2SearchPayload` ([scoring.ts](src/core/trade/scoring.ts)) now sends `query.name`, `query.type`, and `rarity: "unique"`, skips unrelated rare `weight` groups outside `score` mode, and `matching()` filters out stale/non-matching cached items.
+- **Multi-currency & equivalent Max Price:** Added `TRADE_PRICE_CURRENCIES = ["exalted", "divine", "chaos"]` ([constants.ts](src/shared/constants.ts)) and optional `maxPriceCurrency`, `maxPriceAmount`, and `maxPriceEquivalent` (defaults to `true`) on `SlotFilterConfig` ([types.ts](src/core/trade/types.ts)). `buildTrade2SearchPayload`, `matching`, `orderedMatches`, `eligibleLiveOffer` ([alerts.ts](src/core/watcher/alerts.ts)), and `workspace.ts` convert via `poe.ninja` `economyRates` so equivalent caps omit Trade2's currency `option` and match across currencies, while unchecking **Match equivalent cost in other currencies** restricts both Trade2 and local matching to the selected currency only.
+- **UI:** Added currency selector, live Exalted conversion hint, and **Match equivalent cost in other currencies** toggle in [TradeEditorView.tsx](src/renderer/views/TradeEditorView.tsx), plus formatted non-ex max price and offer prices (e.g., `2 div (≈ 170 ex)`) in [ListingDrawer.tsx](src/renderer/views/ListingDrawer.tsx).
+
 ## App decisions to preserve
 
 - **Queue order.** `cap-fix` → `milestone-ready` → `general` → `milestone-locked`. Clear `addressesDeficits` on locked rows so an unavailable piece cannot appear to solve a requirement.

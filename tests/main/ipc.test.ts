@@ -270,6 +270,44 @@ describe("registerPlannerIpcHandlers", () => {
     expect(() =>
       handlers.get(IPC_CHANNELS.saveSlotFilter)!(null, "p1", {
         upgradeKey: "gear:Ring 1",
+        maxPriceEx: 10,
+        maxPriceCurrency: "mirror",
+        includeInPerson: false,
+        minItemLevel: 0,
+        minOpenSockets: 0,
+        allowCorrupted: true,
+        showFirst: "price",
+        rankingMode: "",
+        priorities: [],
+        minScore: 0,
+        minStats: {},
+        weights: {},
+        watchEnabled: false
+      })
+    ).toThrow(TypeError);
+    expect(() =>
+      handlers.get(IPC_CHANNELS.saveSlotFilter)!(null, "p1", {
+        upgradeKey: "gear:Ring 1",
+        maxPriceEx: 10,
+        maxPriceCurrency: "divine",
+        maxPriceAmount: -1,
+        maxPriceEquivalent: true,
+        includeInPerson: false,
+        minItemLevel: 0,
+        minOpenSockets: 0,
+        allowCorrupted: true,
+        showFirst: "price",
+        rankingMode: "",
+        priorities: [],
+        minScore: 0,
+        minStats: {},
+        weights: {},
+        watchEnabled: false
+      })
+    ).toThrow(RangeError);
+    expect(() =>
+      handlers.get(IPC_CHANNELS.saveSlotFilter)!(null, "p1", {
+        upgradeKey: "gear:Ring 1",
         maxPriceEx: null,
         includeInPerson: false,
         minItemLevel: 0,

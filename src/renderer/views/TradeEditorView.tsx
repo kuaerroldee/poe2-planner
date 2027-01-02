@@ -3,12 +3,17 @@ import { useEffect, useRef, useState } from "react";
 import type { LocalOverlaySummary, UpgradePlan } from "../../core/pob";
 import {
   TRADE_STAT_META,
+  currencyShortLabel,
   deriveSlotTradeDefaults,
   formatPointTotal,
   formatTradeModValue,
   formatTradeStatLabel,
+  normalizeCurrencyKey,
+  normalizePriceToExalted,
+  type EconomyRatesSnapshot,
   type SlotFilterConfig,
   type SlotTradeSearchResult,
+  type TradePriceCurrency,
   type TradeRankingMode,
   type TradeShowFirst,
   type TradeStatKey
@@ -17,7 +22,8 @@ import {
   MAX_FILTER_ITEM_LEVEL,
   MAX_FILTER_PRICE_EX,
   MAX_FILTER_SOCKETS,
-  MAX_FILTER_STAT_VALUE
+  MAX_FILTER_STAT_VALUE,
+  TRADE_PRICE_CURRENCIES
 } from "../../shared/constants";
 import type { SnapshotSummary } from "../../shared/planner-api";
 import { Icon } from "../icons";
@@ -27,6 +33,7 @@ import { OfferSelectionPanel } from "./ListingDrawer";
 export interface TradeEditorViewProps {
   upgradePlan: UpgradePlan | null;
   snapshot: SnapshotSummary | null;
+  economyRates?: EconomyRatesSnapshot | null;
   localOverlay: LocalOverlaySummary | null;
   selectedKey: string;
   slotFilters: Record<string, SlotFilterConfig>;
@@ -53,6 +60,7 @@ export interface TradeEditorViewProps {
 export function TradeEditorView({
   upgradePlan,
   snapshot,
+  economyRates = null,
   localOverlay,
   selectedKey,
   slotFilters,
@@ -636,26 +644,106 @@ export function TradeEditorView({
 
           <p className="muted">{defaults.hint}</p>
 
-          <label className="option">
-            Max price (ex)
-            <input
-              type="number"
-              min={0}
-              max={MAX_FILTER_PRICE_EX}
-              step="any"
-              aria-label="Max price in ex"
-              value={filter.maxPriceEx ?? ""}
-              placeholder="Any"
-              onChange={(event) => {
-                const raw = event.target.value;
-                const parsed =
-                  raw === ""
-                    ? null
-                    : Math.min(MAX_FILTER_PRICE_EX, Math.max(0, Number(raw)));
-                if (parsed === null || Number.isFinite(parsed)) {
-                  updateFilter({ maxPriceEx: parsed });
+          <div className="option">
+            <label htmlFor="max-price-input">
+              Max price ({currencyShortLabel(filter.maxPriceCurrency ?? "exalted")})
+            </label>
+            <span className="line">
+              <input
+                id="max-price-input"
+                type="number"
+                min={0}
+                max={MAX_FILTER_PRICE_EX}
+                step="any"
+                aria-label={`Max price in ${currencyShortLabel(filter.maxPriceCurrency ?? "exalted")}`}
+                value={
+                  (filter.maxPriceCurrency ?? "exalted") === "exalted"
+                    ? (filter.maxPriceEx ?? "")
+                    : (filter.maxPriceAmount ?? "")
                 }
-              }}
+                placeholder="Any"
+                onChange={(event) => {
+                  const currency: TradePriceCurrency = filter.maxPriceCurrency ?? "exalted";
+                  const raw = event.target.value;
+                  const parsed =
+                    raw === ""
+                      ? null
+                      : Math.min(MAX_FILTER_PRICE_EX, Math.max(0, Number(raw)));
+                  if (parsed !== null && !Number.isFinite(parsed)) return;
+                  if (currency === "exalted") {
+                    updateFilter({ maxPriceCurrency: "exalted", maxPriceAmount: parsed, maxPriceEx: parsed });
+                  } else {
+                    const converted =
+                      parsed === null ? null : normalizePriceToExalted(parsed, currency, economyRates);
+                    updateFilter({
+                      maxPriceCurrency: currency,
+                      maxPriceAmount: parsed,
+                      maxPriceEx: converted
+                    });
+                  }
+                }}
+              />
+              <select
+                aria-label="Max price currency"
+                value={filter.maxPriceCurrency ?? "exalted"}
+                onChange={(event) => {
+                  const nextCurrency = event.target.value as TradePriceCurrency;
+                  const currentCurrency: TradePriceCurrency = filter.maxPriceCurrency ?? "exalted";
+                  const currentAmount =
+                    currentCurrency === "exalted"
+                      ? filter.maxPriceEx
+                      : (filter.maxPriceAmount ?? null);
+                  if (nextCurrency === "exalted") {
+                    updateFilter({
+                      maxPriceCurrency: "exalted",
+                      maxPriceAmount: currentAmount,
+                      maxPriceEx: currentAmount
+                    });
+                  } else {
+                    const converted =
+                      currentAmount === null
+                        ? null
+                        : normalizePriceToExalted(currentAmount, nextCurrency, economyRates);
+                    updateFilter({
+                      maxPriceCurrency: nextCurrency,
+                      maxPriceAmount: currentAmount,
+                      maxPriceEx: converted
+                    });
+                  }
+                }}
+              >
+                {TRADE_PRICE_CURRENCIES.map((currency) => (
+                  <option key={currency} value={currency}>
+                    {currencyShortLabel(currency)}
+                  </option>
+                ))}
+              </select>
+            </span>
+          </div>
+          {(() => {
+            const currency: TradePriceCurrency = filter.maxPriceCurrency ?? "exalted";
+            const amount = currency === "exalted" ? filter.maxPriceEx : (filter.maxPriceAmount ?? null);
+            if (currency === "exalted" || amount === null) return null;
+            const unitRate = normalizePriceToExalted(1, currency, economyRates);
+            const eqEx = normalizePriceToExalted(amount, currency, economyRates);
+            const short = currencyShortLabel(currency);
+            return eqEx !== null && unitRate !== null ? (
+              <p className="field-hint">
+                ≈ {eqEx} ex (1 {short} = {unitRate} ex)
+              </p>
+            ) : (
+              <p className="field-hint">
+                Conversion rate unavailable — matching {short} listings only.
+              </p>
+            );
+          })()}
+
+          <label className="option">
+            Match equivalent cost in other currencies
+            <input
+              type="checkbox"
+              checked={filter.maxPriceEquivalent !== false}
+              onChange={(event) => updateFilter({ maxPriceEquivalent: event.target.checked })}
             />
           </label>
 
@@ -689,7 +777,11 @@ export function TradeEditorView({
                     }} />
                 </label>
               ) : null}
-              {!filter.maxPriceEx ? <p className="field-hint">Set a max price above 0 ex to activate this watch.</p> : null}
+              {!filter.maxPriceEx && !filter.maxPriceAmount ? (
+                <p className="field-hint">
+                  Set a max price above 0 {currencyShortLabel(filter.maxPriceCurrency ?? "exalted")} to activate this watch.
+                </p>
+              ) : null}
               {livePausedKeys?.includes(activeItem.key) && onResumeWatch ? (
                 <div className="line spread">
                   <span className="muted">Watch paused</span>

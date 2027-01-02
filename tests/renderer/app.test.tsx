@@ -1754,3 +1754,50 @@ it("refreshes tradeBrowserSession in SetupWizard when openTradeSession returns u
   expect(dialog.getByRole("button", { name: "Sign out" })).toBeVisible();
   expect(dialog.getByRole("alert")).toHaveTextContent("Cloudflare verification");
 });
+
+it("lets players switch Max price currency to div with equivalent ex conversion and toggle exact currency matching", async () => {
+  const user = userEvent.setup();
+  const now = new Date("2027-01-02T00:00:00.000Z");
+  const mock = createMockTradeClient(() => now);
+  const { ws } = createTestWorkspace(() => now, undefined, mock.client);
+  const profileId = (await ws.getWorkspaceState()).activeProfileId;
+
+  await ws.importSnapshot(profileId, createDiffSnapshotPob2Xml({ fireResist: 64, chaosResist: 50, str: 112, reqStr: 114 }));
+  await ws.saveTargetBuild(profileId, {
+    rawInput: createTargetBuildPob2Xml(),
+    guideUrl: "",
+    guideNotes: ""
+  });
+  await ws.refreshMarketData(profileId, true);
+
+  render(<App api={ws} now={() => now} />);
+  await user.click(await screen.findByRole("button", { name: "Trade" }));
+  await user.selectOptions(screen.getByLabelText("Slot"), "gear:Ring 1");
+
+  const priceInput = screen.getByLabelText("Max price in ex");
+  fireEvent.change(priceInput, { target: { value: "2" } });
+  await vi.waitFor(async () => {
+    const state = await ws.getWorkspaceState();
+    expect(state.slotFilters["gear:Ring 1"]?.maxPriceEx).toBe(2);
+  });
+
+  await user.selectOptions(screen.getByLabelText("Max price currency"), "divine");
+  expect(await screen.findByText(/≈ 170 ex \(1 div = 85 ex\)/)).toBeVisible();
+
+  await vi.waitFor(async () => {
+    const state = await ws.getWorkspaceState();
+    expect(state.slotFilters["gear:Ring 1"]).toMatchObject({
+      maxPriceCurrency: "divine",
+      maxPriceAmount: 2,
+      maxPriceEx: 170
+    });
+  });
+
+  const equivBox = screen.getByLabelText("Match equivalent cost in other currencies");
+  expect(equivBox).toBeChecked();
+  await user.click(equivBox);
+  await vi.waitFor(async () => {
+    const state = await ws.getWorkspaceState();
+    expect(state.slotFilters["gear:Ring 1"]?.maxPriceEquivalent).toBe(false);
+  });
+});

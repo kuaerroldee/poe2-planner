@@ -18,6 +18,8 @@ export const TRADE_CATALOG_TTL_MS = 24 * 60 * 60 * 1000;
 export const ECONOMY_RATES_TTL_MS = 30 * 60 * 1000;
 export const SLOT_SEARCH_TTL_MS = 5 * 60 * 1000;
 
+export const TRADE_PRICE_CURRENCIES = ["exalted", "divine", "chaos"] as const;
+
 export const TRADE_STAT_KEYS = [
   "fire",
   "cold",

@@ -106,6 +106,8 @@ export interface UpgradeQueueItem {
   addressesDeficits: string[];
   details: string[];
   baseType?: string;
+  targetRarity?: string;
+  targetName?: string;
   estimatedCostEx?: number | null;
   priceSource?: UpgradePriceSource;
   materials?: UpgradeMaterialCost[];

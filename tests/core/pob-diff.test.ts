@@ -655,4 +655,27 @@ describe("buildUpgradePlan", () => {
     expect(chestRunes.priceSource).toBe("unavailable");
     expect(chestRunes.materials).toBeUndefined();
   });
+
+  it("carries targetRarity and targetName onto unique equipment and jewel queue items", () => {
+    const snapshot = parseBuild(createDiffSnapshotPob2Xml({ spirit: 180 }));
+    const target = parseBuild(createTargetBuildPob2Xml());
+    const targetRing = target.items.find((i) => i.slot === "Ring 1")!;
+    targetRing.rarity = "UNIQUE";
+    targetRing.name = "Grip of Kulemak";
+    targetRing.baseType = "Abyssal Signet";
+
+    const targetJewel = target.jewels[0]!;
+    targetJewel.rarity = "UNIQUE";
+    targetJewel.name = "Prism of Belief";
+    targetJewel.baseType = "Diamond";
+
+    const plan = buildUpgradePlan({ snapshot, targetBuild: target });
+    const ring = plan.queue.find((i) => i.key === "gear:Ring 1")!;
+    expect(ring.targetRarity).toBe("UNIQUE");
+    expect(ring.targetName).toBe("Grip of Kulemak");
+
+    const jewel = plan.queue.find((i) => i.key === `jewel:${targetJewel.nodeId}`)!;
+    expect(jewel.targetRarity).toBe("UNIQUE");
+    expect(jewel.targetName).toBe("Prism of Belief");
+  });
 });

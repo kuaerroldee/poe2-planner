@@ -13,6 +13,7 @@ import { MAX_WATCH_CAP } from "../core/watcher/watcher";
 import type { MilestoneBundlePrerequisites } from "../core/pob";
 import type {
   SlotFilterConfig,
+  TradePriceCurrency,
   TradeRankingMode,
   TradeShowFirst,
   TradeStatKey
@@ -32,6 +33,7 @@ import {
   MAX_TITLE_LENGTH,
   MAX_URL_LENGTH,
   PREREQ_KEYS,
+  TRADE_PRICE_CURRENCIES,
   TRADE_STAT_KEYS
 } from "../shared/constants";
 import { IPC_CHANNELS } from "../shared/ipc-channels";
@@ -146,6 +148,7 @@ function assertSaveMilestoneBundleInput(value: unknown): SaveMilestoneBundleInpu
 }
 
 const VALID_TRADE_STAT_KEY_SET = new Set<string>(TRADE_STAT_KEYS);
+const VALID_TRADE_PRICE_CURRENCY_SET = new Set<string>(TRADE_PRICE_CURRENCIES);
 const VALID_RANKING_MODES = new Set<string>(["", "priorities", "score"]);
 
 function assertOptionalBoolean(value: unknown, label: string): boolean | undefined {
@@ -207,6 +210,30 @@ function assertSlotFilterConfig(value: unknown): SlotFilterConfig {
       ? null
       : assertBoundedNumber(candidate.maxPriceEx, "maxPriceEx", 0, MAX_FILTER_PRICE_EX);
 
+  let maxPriceCurrency: TradePriceCurrency | undefined;
+  if (candidate.maxPriceCurrency !== undefined) {
+    if (
+      typeof candidate.maxPriceCurrency !== "string" ||
+      !VALID_TRADE_PRICE_CURRENCY_SET.has(candidate.maxPriceCurrency)
+    ) {
+      throw new TypeError("maxPriceCurrency must be a valid Trade2 price currency.");
+    }
+    maxPriceCurrency = candidate.maxPriceCurrency as TradePriceCurrency;
+  }
+
+  let maxPriceAmount: number | null | undefined;
+  if (candidate.maxPriceAmount !== undefined) {
+    maxPriceAmount =
+      candidate.maxPriceAmount === null
+        ? null
+        : assertBoundedNumber(candidate.maxPriceAmount, "maxPriceAmount", 0, MAX_FILTER_PRICE_EX);
+  }
+
+  const maxPriceEquivalent = assertOptionalBoolean(
+    candidate.maxPriceEquivalent,
+    "maxPriceEquivalent"
+  );
+
   const showFirstRaw = candidate.showFirst;
   let showFirst: TradeShowFirst;
   if (showFirstRaw === "price") {
@@ -232,6 +259,9 @@ function assertSlotFilterConfig(value: unknown): SlotFilterConfig {
   return {
     upgradeKey: assertNonEmptyString(candidate.upgradeKey, "upgradeKey"),
     maxPriceEx,
+    ...(maxPriceCurrency !== undefined ? { maxPriceCurrency } : {}),
+    ...(maxPriceAmount !== undefined ? { maxPriceAmount } : {}),
+    ...(maxPriceEquivalent !== undefined ? { maxPriceEquivalent } : {}),
     includeInPerson: assertBoolean(candidate.includeInPerson, "includeInPerson"),
     minItemLevel: assertBoundedNumber(candidate.minItemLevel, "minItemLevel", 0, MAX_FILTER_ITEM_LEVEL),
     minOpenSockets: assertBoundedNumber(candidate.minOpenSockets, "minOpenSockets", 0, MAX_FILTER_SOCKETS),

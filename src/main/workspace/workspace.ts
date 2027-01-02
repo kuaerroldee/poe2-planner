@@ -30,6 +30,7 @@ import {
   matching,
   normalizePriceToExalted,
   orderedMatches,
+  resolveMaxPriceEx,
   type EconomyRatesSnapshot,
   type SlotFilterConfig,
   type SlotTradeSearchResult,
@@ -655,8 +656,8 @@ export function openPlannerWorkspace(options: OpenPlannerWorkspaceOptions): Plan
         continue;
       }
 
-      const eligibleOffers = matching(offers, defaults, effective);
-      const rankedOffers = orderedMatches(offers, defaults, effective);
+      const eligibleOffers = matching(offers, defaults, effective, economyRates);
+      const rankedOffers = orderedMatches(offers, defaults, effective, economyRates);
       const cheapestEligibleEx = eligibleOffers[0]?.normalizedPriceEx ?? null;
       const priceComparison = computePriceComparison(rankedOffers, defaults, effective);
 
@@ -879,11 +880,18 @@ export function openPlannerWorkspace(options: OpenPlannerWorkspaceOptions): Plan
     for (const item of plan.queue) {
       if (item.subKind !== "equipment" && item.subKind !== "jewel") continue;
       const filter = planState.effectiveFilters[item.key];
-      if (!filter?.watchEnabled || !filter.maxPriceEx || item.collected || paused.has(item.key)) continue;
+      if (!filter?.watchEnabled || item.collected || paused.has(item.key)) continue;
+      const currency = filter.maxPriceCurrency ?? "exalted";
+      const budgetAmount = currency === "exalted" ? filter.maxPriceEx : (filter.maxPriceAmount ?? null);
+      const liveBudgetEx = resolveMaxPriceEx(filter, planState.economyRates);
+      const hasBudget =
+        (liveBudgetEx !== null && liveBudgetEx > 0) ||
+        (currency !== "exalted" && budgetAmount !== null && budgetAmount > 0);
+      if (!hasBudget) continue;
       const defaults = deriveSlotTradeDefaults(item, plan.hardDeficits);
       const { payload } = buildTrade2SearchPayload(item, defaults, {
         ...filter, minScore: 0, minStats: { ...filter.minStats, physical: 0 }
-      }, catalog, true);
+      }, catalog, true, planState.economyRates);
       const revision = JSON.stringify([
         scope.profileId, scope.league, scope.snapshotId, payload, filter.weights, filter.minScore,
         filter.minStats, filter.minOpenSockets
@@ -1029,7 +1037,7 @@ export function openPlannerWorkspace(options: OpenPlannerWorkspaceOptions): Plan
         const eligible = eligibleLiveOffer({
           ...offer,
           normalizedPriceEx: normalizePriceToExalted(offer.priceAmount, offer.priceCurrency, planState.economyRates, true)
-        }, defaults, filter);
+        }, defaults, filter, planState.economyRates);
         if (!eligible?.seller.trim()) return [];
         const statChanges = estimateAlertStatChanges(
           equippedText, eligible
@@ -1483,7 +1491,9 @@ export function openPlannerWorkspace(options: OpenPlannerWorkspaceOptions): Plan
         item,
         defaults,
         filter,
-        catalog
+        catalog,
+        false,
+        rates
       );
       const presetRevision = presetImportRevisions.get(profileId);
       const raw = await tradeClient.searchSlot(league, payload, rates);

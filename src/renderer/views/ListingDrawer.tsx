@@ -6,9 +6,13 @@ import { buildOfferRawText } from "../../core/pob/overlay";
 import type { MilestoneBundleStatus, UpgradeQueueItem } from "../../core/pob";
 import { extractOverlayItemStats } from "../../core/pob/diff/stats";
 import {
+  currencyShortLabel,
+  formatMaxPriceLabel,
   formatPointTotal,
   formatTradeModValue,
+  normalizeCurrencyKey,
   preferredStatsForFilter,
+  type EconomyRatesSnapshot,
   type SlotFilterConfig,
   type SlotTradeSearchResult,
   type TradeListingOffer
@@ -24,6 +28,7 @@ export interface ListingDrawerProps {
   item: UpgradeQueueItem | null;
   bundle: MilestoneBundleStatus | null;
   snapshot: SnapshotSummary | null;
+  economyRates?: EconomyRatesSnapshot | null;
   filter: SlotFilterConfig | null;
   searchResult: SlotTradeSearchResult | null;
   searching: boolean;
@@ -156,10 +161,18 @@ export function ListingOfferCard({
         <div className="line spread">
           <strong data-testid="trade-offer-name">{offer.name}</strong>
           {offer.normalizedPriceEx !== null ? (
-            <b>{offer.normalizedPriceEx} ex</b>
+            offer.priceAmount !== null &&
+            offer.priceCurrency &&
+            normalizeCurrencyKey(offer.priceCurrency) !== "exalted" ? (
+              <b>
+                {offer.priceAmount} {currencyShortLabel(offer.priceCurrency)} (≈ {offer.normalizedPriceEx} ex)
+              </b>
+            ) : (
+              <b>{offer.normalizedPriceEx} ex</b>
+            )
           ) : offer.priceAmount !== null && offer.priceCurrency ? (
             <b>
-              {offer.priceAmount} {offer.priceCurrency}
+              {offer.priceAmount} {currencyShortLabel(offer.priceCurrency)}
             </b>
           ) : null}
         </div>
@@ -396,6 +409,7 @@ export function ListingDrawer({
   item,
   bundle,
   snapshot,
+  economyRates = null,
   filter,
   searchResult,
   searching,
@@ -585,9 +599,10 @@ export function ListingDrawer({
             <>
               <p className="muted">
                 {offers.length} {offers.length === 1 ? "match" : "matches"}
-                {filter?.maxPriceEx !== null && filter?.maxPriceEx !== undefined
-                  ? ` · Max ${filter.maxPriceEx} ex`
-                  : ""}
+                {filter ? (() => {
+                  const maxLabel = formatMaxPriceLabel(filter, economyRates);
+                  return maxLabel ? ` · Max ${maxLabel}` : "";
+                })() : ""}
               </p>
               {searchResult.priceComparison.text ? (
                 <p className="order-note">{searchResult.priceComparison.text}</p>

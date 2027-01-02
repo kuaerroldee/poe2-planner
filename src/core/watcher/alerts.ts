@@ -1,14 +1,42 @@
 import { extractOverlayItemStats } from "../pob/diff/stats";
 import { buildOfferRawText } from "../pob/overlay";
-import { computeWeightedScore, matching } from "../trade/scoring";
-import type { SlotFilterConfig, SlotTradeDefaults, TradeListingOffer } from "../trade/types";
+import { normalizeCurrencyKey } from "../trade/client";
+import { computeWeightedScore, matching, resolveMaxPriceEx } from "../trade/scoring";
+import type { EconomyRatesSnapshot, SlotFilterConfig, SlotTradeDefaults, TradeListingOffer } from "../trade/types";
 
 export function eligibleLiveOffer(
-  offer: TradeListingOffer, defaults: SlotTradeDefaults, filter: SlotFilterConfig
+  offer: TradeListingOffer,
+  defaults: SlotTradeDefaults,
+  filter: SlotFilterConfig,
+  rates: EconomyRatesSnapshot | null = null
 ): TradeListingOffer | null {
-  if (filter.maxPriceEx === null || offer.normalizedPriceEx === null ||
-      offer.normalizedPriceEx >= filter.maxPriceEx) return null;
-  const [eligible] = matching([offer], defaults, filter);
+  const currency = filter.maxPriceCurrency ?? "exalted";
+  const amount = currency === "exalted" ? filter.maxPriceEx : (filter.maxPriceAmount ?? null);
+  const equivalent = filter.maxPriceEquivalent !== false;
+  if (amount === null || !Number.isFinite(amount) || amount <= 0) return null;
+  if (equivalent) {
+    const capEx = resolveMaxPriceEx(filter, rates);
+    if (capEx !== null) {
+      if (offer.normalizedPriceEx === null || offer.normalizedPriceEx >= capEx) return null;
+    } else if (currency !== "exalted") {
+      if (
+        normalizeCurrencyKey(offer.priceCurrency) !== currency ||
+        offer.priceAmount === null ||
+        offer.priceAmount >= amount
+      ) {
+        return null;
+      }
+    } else {
+      return null;
+    }
+  } else if (
+    normalizeCurrencyKey(offer.priceCurrency) !== currency ||
+    offer.priceAmount === null ||
+    offer.priceAmount >= amount
+  ) {
+    return null;
+  }
+  const [eligible] = matching([offer], defaults, filter, rates);
   if (!eligible) return null;
   const score = computeWeightedScore(eligible, defaults, filter);
   return score > filter.minScore ? { ...eligible, score } : null;

@@ -924,6 +924,7 @@ export function App({ api, setupApi, guidePresetFiles, liveAlertsApi, pob2Verifi
             verificationRevision={verificationRevision}
             upgradePlan={upgradePlan}
             snapshot={snapshot}
+            economyRates={state?.economyRates ?? null}
             livePausedKeys={liveAlerts?.pausedKeys}
             onResumeWatch={liveAlertsApi ? (key) => {
               void liveAlertsApi.resumeLiveWatch(key).catch(() => setActionError("Could not resume the watch."));
@@ -1055,6 +1056,7 @@ export function App({ api, setupApi, guidePresetFiles, liveAlertsApi, pob2Verifi
         item={drawerItem}
         bundle={drawerBundle}
         snapshot={snapshot}
+        economyRates={state?.economyRates ?? null}
         filter={drawerItem ? (state?.slotFilters[drawerItem.key] ?? null) : null}
         searchResult={drawerItem ? (state?.slotSearchResults[drawerItem.key] ?? null) : null}
         searching={drawerItem !== null && searchingKey === drawerItem.key}

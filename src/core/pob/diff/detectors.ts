@@ -22,6 +22,8 @@ export interface CandidateUpgrade {
   rawTargetText?: string;
   rawCurrentText?: string;
   baseType?: string;
+  targetRarity?: string;
+  targetName?: string;
   materialNames?: string[];
 }
 
@@ -207,7 +209,9 @@ function detectEquipmentUpgrades(ctx: DetectorContext): CandidateUpgrade[] {
       details: targetMods.length > 0 ? targetMods : [`Equip target ${targetLabel} in ${targetItem.slot}.`],
       rawTargetText,
       rawCurrentText,
-      baseType: targetItem.baseType.trim() || undefined
+      baseType: targetItem.baseType.trim() || undefined,
+      targetRarity: targetItem.rarity.trim() || undefined,
+      targetName: targetItem.name.trim() || undefined
     });
   }
 
@@ -542,7 +546,9 @@ function detectJewelUpgrades(ctx: DetectorContext): CandidateUpgrade[] {
       details: extractModSummaryLines(targetJewel.rawText, 4),
       rawTargetText,
       rawCurrentText,
-      baseType: targetJewel.baseType.trim() || undefined
+      baseType: targetJewel.baseType.trim() || undefined,
+      targetRarity: targetJewel.rarity.trim() || undefined,
+      targetName: targetJewel.name.trim() || undefined
     });
   }
 
