@@ -1936,7 +1936,7 @@ it("keeps untouched derived Target PoB2 affixes linked across unrelated saves an
   const catalogClient = {
     ...mock.client,
     syncCatalog: vi.fn(async () => ({
-      fetchedAt: now().toISOString(),
+      fetchedAt: now.toISOString(),
       leagues: ["Dawn of the Hunt", "Standard"],
       stats: [
         { id: "explicit.stat_fire", text: "+#% to Fire Resistance", type: "explicit" },
