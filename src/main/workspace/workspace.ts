@@ -1564,6 +1564,24 @@ export function openPlannerWorkspace(options: OpenPlannerWorkspaceOptions): Plan
             )
           : filter;
 
+      const derivedAffixes = item ? deriveTargetAffixes(item, readCatalog()) : [];
+      const matchesDerived =
+        derivedAffixes.length > 0 &&
+        clamped.customAffixes !== undefined &&
+        clamped.customAffixes.length === derivedAffixes.length &&
+        clamped.customAffixes.every((entry, idx) => {
+          const derived = derivedAffixes[idx]!;
+          return (
+            entry.fromTarget === true &&
+            entry.statId === derived.statId &&
+            entry.text === derived.text &&
+            entry.min === derived.min
+          );
+        });
+      const persistedFilter = matchesDerived
+        ? { ...clamped, customAffixes: undefined }
+        : clamped;
+
       const updatedAt = clock().toISOString();
       const previous = currentState.effectiveFilters[filter.upgradeKey]?.weights ?? readSlotFilters(profileId)[filter.upgradeKey]?.weights ?? {};
       const tuned = new Set(readTunedWeights(profileId, filter.upgradeKey));
@@ -1573,7 +1591,7 @@ export function openPlannerWorkspace(options: OpenPlannerWorkspaceOptions): Plan
           else tuned.add(key);
         }
       }
-      writeSlotFilter(profileId, clamped, updatedAt, [...tuned]);
+      writeSlotFilter(profileId, persistedFilter, updatedAt, [...tuned]);
 
       return readWorkspaceState();
     },

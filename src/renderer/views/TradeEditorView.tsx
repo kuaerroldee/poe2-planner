@@ -740,7 +740,9 @@ export function TradeEditorView({
                               );
                         if (nextMin !== null && !Number.isFinite(nextMin)) return;
                         const nextAffixes = (filter.customAffixes ?? []).map((entry) =>
-                          entry.statId === affix.statId ? { ...entry, min: nextMin } : entry
+                          entry.statId === affix.statId
+                            ? { ...entry, min: nextMin, fromTarget: false }
+                            : entry
                         );
                         updateFilter({ customAffixes: nextAffixes });
                       }}

@@ -30,7 +30,6 @@ export interface CustomAffixFilter {
   statId: string;
   text: string;
   min: number | null;
-  max?: number | null;
   fromTarget?: boolean;
 }
 

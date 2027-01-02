@@ -1928,3 +1928,100 @@ it("lets players search, add, set minimum, and remove custom Trade2 affix filter
     expect(state.slotFilters["gear:Ring 1"]?.customAffixes).toEqual([]);
   });
 });
+
+it("keeps untouched derived Target PoB2 affixes linked across unrelated saves and clears fromTarget on edit", async () => {
+  const user = userEvent.setup();
+  const now = new Date("2027-01-02T00:00:00.000Z");
+  const mock = createMockTradeClient(() => now);
+  const catalogClient = {
+    ...mock.client,
+    syncCatalog: vi.fn(async () => ({
+      fetchedAt: now().toISOString(),
+      leagues: ["Dawn of the Hunt", "Standard"],
+      stats: [
+        { id: "explicit.stat_fire", text: "+#% to Fire Resistance", type: "explicit" },
+        { id: "explicit.stat_str", text: "+# to Strength", type: "explicit" },
+        { id: "explicit.stat_spirit", text: "+# to Spirit", type: "explicit" },
+        {
+          id: "explicit.stat_448592698|279",
+          text: "+# to Level of all Whirling Blades Skills",
+          type: "explicit"
+        }
+      ],
+      itemBases: ["Ruby Ring", "Prismatic Ring", "Sleek Jacket", "Diamond"]
+    }))
+  } as unknown as Trade2Client;
+  const { ws } = createTestWorkspace(() => now, undefined, catalogClient);
+  const profileId = (await ws.getWorkspaceState()).activeProfileId;
+
+  const targetWithPrism = (level: number) =>
+    createTargetBuildPob2Xml().replace(
+      /Rarity: RARE\nImmortal Recoup\nEmerald\nImplicits: 0\n12% of Damage Taken Recouped as Life\n\+10% increased Attack Speed\n\+14% increased Critical Hit Chance/,
+      `Rarity: UNIQUE\nPrism of Belief\nDiamond\nImplicits: 0\n+${level} to Level of all Whirling Blades Skills`
+    );
+
+  await ws.importSnapshot(profileId, createDiffSnapshotPob2Xml({ fireResist: 64, chaosResist: 50, str: 112, reqStr: 114 }));
+  await ws.saveTargetBuild(profileId, {
+    rawInput: targetWithPrism(2),
+    guideUrl: "",
+    guideNotes: ""
+  });
+  await ws.refreshMarketData(profileId, true);
+
+  render(<App api={ws} now={() => now} />);
+  await user.click(await screen.findByRole("button", { name: "Trade" }));
+  await user.selectOptions(screen.getByLabelText("Slot"), "jewel:26725");
+
+  const maxPriceInput = await screen.findByLabelText("Max price in ex");
+  fireEvent.change(maxPriceInput, { target: { value: "50" } });
+  await vi.waitFor(async () => {
+    const state = await ws.getWorkspaceState();
+    expect(state.slotFilters["jewel:26725"]?.maxPriceEx).toBe(50);
+  });
+
+  await ws.saveTargetBuild(profileId, {
+    rawInput: targetWithPrism(3),
+    guideUrl: "",
+    guideNotes: ""
+  });
+  expect((await ws.getWorkspaceState()).slotFilters["jewel:26725"]?.customAffixes).toEqual([
+    {
+      statId: "explicit.stat_448592698|279",
+      text: "+# to Level of all Whirling Blades Skills",
+      min: 3,
+      fromTarget: true
+    }
+  ]);
+
+  cleanup();
+  render(<App api={ws} now={() => now} />);
+  await user.click(await screen.findByRole("button", { name: "Trade" }));
+  await user.selectOptions(screen.getByLabelText("Slot"), "jewel:26725");
+  const minInput = await screen.findByLabelText("Minimum +# to Level of all Whirling Blades Skills");
+  fireEvent.change(minInput, { target: { value: "4" } });
+  await vi.waitFor(async () => {
+    const state = await ws.getWorkspaceState();
+    expect(state.slotFilters["jewel:26725"]?.customAffixes).toEqual([
+      {
+        statId: "explicit.stat_448592698|279",
+        text: "+# to Level of all Whirling Blades Skills",
+        min: 4,
+        fromTarget: false
+      }
+    ]);
+  });
+
+  await ws.saveTargetBuild(profileId, {
+    rawInput: targetWithPrism(1),
+    guideUrl: "",
+    guideNotes: ""
+  });
+  expect((await ws.getWorkspaceState()).slotFilters["jewel:26725"]?.customAffixes).toEqual([
+    {
+      statId: "explicit.stat_448592698|279",
+      text: "+# to Level of all Whirling Blades Skills",
+      min: 4,
+      fromTarget: false
+    }
+  ]);
+});

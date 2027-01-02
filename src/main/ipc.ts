@@ -224,18 +224,11 @@ function assertCustomAffixes(value: unknown): CustomAffixFilter[] {
       obj.min === null || obj.min === undefined
         ? null
         : assertBoundedNumber(obj.min, `customAffixes[${idx}].min`, -MAX_FILTER_STAT_VALUE, MAX_FILTER_STAT_VALUE);
-    const max =
-      obj.max === undefined
-        ? undefined
-        : obj.max === null
-          ? null
-          : assertBoundedNumber(obj.max, `customAffixes[${idx}].max`, -MAX_FILTER_STAT_VALUE, MAX_FILTER_STAT_VALUE);
     const fromTarget = assertOptionalBoolean(obj.fromTarget, `customAffixes[${idx}].fromTarget`);
     return {
       statId,
       text,
       min,
-      ...(max !== undefined ? { max } : {}),
       ...(fromTarget !== undefined ? { fromTarget } : {})
     };
   });
@@ -359,7 +352,14 @@ export function registerPlannerIpcHandlers(
 ): void {
   const handle: IpcMain["handle"] = (channel, listener) => ipcMain.handle(channel, (event, ...args) => {
     const result = listener(event, ...args);
-    if (!afterMutation || channel === IPC_CHANNELS.getWorkspaceState || channel === IPC_CHANNELS.exportGuidePreset) return result;
+    if (
+      !afterMutation ||
+      channel === IPC_CHANNELS.getWorkspaceState ||
+      channel === IPC_CHANNELS.exportGuidePreset ||
+      channel === IPC_CHANNELS.searchTradeStats
+    ) {
+      return result;
+    }
     return Promise.resolve(result).then((state) => {
       afterMutation();
       return state;

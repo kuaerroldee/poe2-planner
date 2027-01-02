@@ -8,6 +8,7 @@ import {
   evaluateOpenSocketCredit,
   formatMaxPriceLabel,
   matching,
+  offerMatchesCustomAffix,
   orderedMatches,
   resolveMaxPriceEx,
   searchCatalogStats
@@ -858,5 +859,97 @@ describe("PoB2 target affix derivation, searchCatalogStats, and customAffixes fi
       type: "explicit"
     });
     expect(searchCatalogStats(AFFIX_CATALOG, "")).toEqual([]);
+  });
+
+  it("averages two-number Adds # to # range mods and captures sign for -# templates", () => {
+    const rangeOffer: TradeListingOffer = {
+      ...RING_OFFERS[0]!,
+      id: "range",
+      modLines: ["Adds 20 to 40 Physical Damage"]
+    };
+    expect(
+      offerMatchesCustomAffix(rangeOffer, {
+        statId: "explicit.stat_phys_range",
+        text: "Adds # to # Physical Damage",
+        min: 25
+      })
+    ).toBe(true);
+    expect(
+      offerMatchesCustomAffix(rangeOffer, {
+        statId: "explicit.stat_phys_range",
+        text: "Adds # to # Physical Damage",
+        min: 35
+      })
+    ).toBe(false);
+
+    const negativeOffer: TradeListingOffer = {
+      ...RING_OFFERS[0]!,
+      id: "neg",
+      modLines: ["-15% to Fire Resistance"]
+    };
+    expect(
+      offerMatchesCustomAffix(negativeOffer, {
+        statId: "explicit.stat_neg_fire",
+        text: "-#% to Fire Resistance",
+        min: -10
+      })
+    ).toBe(false);
+    expect(
+      offerMatchesCustomAffix(negativeOffer, {
+        statId: "explicit.stat_neg_fire",
+        text: "-#% to Fire Resistance",
+        min: -20
+      })
+    ).toBe(true);
+  });
+
+  it("merges stricter min onto existing and filter when custom affix statId overlaps minStats", () => {
+    const ringItem = {
+      ...PRISM_ITEM,
+      key: "gear:Ring 1",
+      subKind: "equipment" as const,
+      slot: "Ring 1",
+      targetRarity: "RARE",
+      targetName: undefined,
+      targetModLines: undefined
+    };
+    const fireStat = AFFIX_CATALOG.stats.find((s) => /\bto fire resistance\b/i.test(s.text));
+    expect(fireStat).toBeDefined();
+
+    const stricterCustom: SlotFilterConfig = {
+      ...RING_DEFAULTS.defaultFilter,
+      minStats: { ...RING_DEFAULTS.defaultFilter.minStats, fire: 30 },
+      customAffixes: [{ statId: fireStat!.id, text: fireStat!.text, min: 50 }]
+    };
+    const stricterPayload = buildTrade2SearchPayload(
+      ringItem,
+      RING_DEFAULTS,
+      stricterCustom,
+      AFFIX_CATALOG
+    );
+    const stricterAnd = (
+      stricterPayload.payload.query.stats as Array<{ type: string; filters: unknown[] }>
+    ).find((g) => g.type === "and");
+    expect(stricterAnd?.filters.filter((f) => (f as { id: string }).id === fireStat!.id)).toEqual([
+      { id: fireStat!.id, value: { min: 50 } }
+    ]);
+
+    const looserCustom: SlotFilterConfig = {
+      ...RING_DEFAULTS.defaultFilter,
+      minStats: { ...RING_DEFAULTS.defaultFilter.minStats, fire: 50 },
+      customAffixes: [{ statId: fireStat!.id, text: fireStat!.text, min: 30 }]
+    };
+    const looserPayload = buildTrade2SearchPayload(
+      ringItem,
+      RING_DEFAULTS,
+      looserCustom,
+      AFFIX_CATALOG
+    );
+    const looserAnd = (
+      looserPayload.payload.query.stats as Array<{ type: string; filters: unknown[] }>
+    ).find((g) => g.type === "and");
+    expect(looserAnd?.filters.filter((f) => (f as { id: string }).id === fireStat!.id)).toEqual([
+      { id: fireStat!.id, value: { min: 50 } }
+    ]);
   });
 });

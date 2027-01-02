@@ -382,11 +382,11 @@ export function offerMatchesCustomAffix(
   offer: TradeListingOffer,
   affix: CustomAffixFilter
 ): boolean {
-  const escaped = affix.text
-    .replace(/\s+/g, " ")
-    .trim()
+  const normalizedText = affix.text.replace(/\s+/g, " ").trim();
+  const isAddsRange = /\badds\s+#\s+to\s+#(?!\w)/i.test(normalizedText);
+  const escaped = normalizedText
     .replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
-    .replace(/\\?\+#/g, "\\+?([+-]?\\d+(?:\\.\\d+)?)")
+    .replace(/(?:\\?\+|-)#/g, "\\+?([+-]?\\d+(?:\\.\\d+)?)")
     .replace(/#/g, "([+-]?\\d+(?:\\.\\d+)?)");
   const pattern = new RegExp(`^${escaped}$`, "i");
 
@@ -394,11 +394,16 @@ export function offerMatchesCustomAffix(
     const clean = rawLine.replace(/\{[^}]+\}/g, " ").replace(/\s+/g, " ").trim();
     const match = pattern.exec(clean);
     if (!match) continue;
-    if (affix.min === null && affix.max == null) return true;
-    const value = match[1] !== undefined ? Number(match[1]) : Number.NaN;
+    if (affix.min === null) return true;
+    const value = isAddsRange
+      ? match[1] !== undefined && match[2] !== undefined
+        ? (Number(match[1]) + Number(match[2])) / 2
+        : Number.NaN
+      : match[1] !== undefined
+        ? Number(match[1])
+        : Number.NaN;
     if (!Number.isFinite(value)) continue;
-    if (affix.min !== null && value < affix.min) continue;
-    if (affix.max != null && value > affix.max) continue;
+    if (value < affix.min) continue;
     return true;
   }
   return false;
@@ -506,32 +511,42 @@ export function buildTrade2SearchPayload(
     }
   }
 
-  const existingAndIds = new Set(
-    andFilters.map((entry) => (typeof entry.id === "string" ? entry.id : ""))
-  );
+  const andById = new Map<string, Record<string, unknown>>();
+  for (const entry of andFilters) {
+    if (typeof entry.id === "string" && entry.id) {
+      andById.set(entry.id, entry);
+    }
+  }
   const activeAffixes =
     effective.customAffixes !== undefined
       ? effective.customAffixes
       : deriveTargetAffixes(item, catalog);
   for (const affix of activeAffixes) {
-    if (!affix.statId || existingAndIds.has(affix.statId)) continue;
-    existingAndIds.add(affix.statId);
-    const hasValue =
-      (affix.min !== null && Number.isFinite(affix.min)) ||
-      (affix.max !== null && affix.max !== undefined && Number.isFinite(affix.max));
-    andFilters.push({
+    if (!affix.statId) continue;
+    const hasMin = affix.min !== null && Number.isFinite(affix.min);
+    const existing = andById.get(affix.statId);
+    if (existing) {
+      if (hasMin) {
+        const existingValue =
+          existing.value && typeof existing.value === "object"
+            ? (existing.value as { min?: number })
+            : undefined;
+        if (
+          existingValue?.min === undefined ||
+          !Number.isFinite(existingValue.min) ||
+          affix.min! > existingValue.min
+        ) {
+          existing.value = { ...existingValue, min: affix.min };
+        }
+      }
+      continue;
+    }
+    const entry: Record<string, unknown> = {
       id: affix.statId,
-      ...(hasValue
-        ? {
-            value: {
-              ...(affix.min !== null && Number.isFinite(affix.min) ? { min: affix.min } : {}),
-              ...(affix.max !== null && affix.max !== undefined && Number.isFinite(affix.max)
-                ? { max: affix.max }
-                : {})
-            }
-          }
-        : {})
-    });
+      ...(hasMin ? { value: { min: affix.min } } : {})
+    };
+    andById.set(affix.statId, entry);
+    andFilters.push(entry);
   }
 
   const statsGroups: Array<Record<string, unknown>> = [];
