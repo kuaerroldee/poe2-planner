@@ -885,13 +885,14 @@ export function openPlannerWorkspace(options: OpenPlannerWorkspaceOptions): Plan
       const budgetAmount = currency === "exalted" ? filter.maxPriceEx : (filter.maxPriceAmount ?? null);
       const liveBudgetEx = resolveMaxPriceEx(filter, planState.economyRates);
       const hasBudget =
-        (liveBudgetEx !== null && liveBudgetEx > 0) ||
-        (currency !== "exalted" && budgetAmount !== null && budgetAmount > 0);
+        liveBudgetEx !== null
+          ? liveBudgetEx > 0
+          : currency !== "exalted" && budgetAmount !== null && budgetAmount > 0;
       if (!hasBudget) continue;
       const defaults = deriveSlotTradeDefaults(item, plan.hardDeficits);
       const { payload } = buildTrade2SearchPayload(item, defaults, {
         ...filter, minScore: 0, minStats: { ...filter.minStats, physical: 0 }
-      }, catalog, true, planState.economyRates);
+      }, catalog, planState.economyRates);
       const revision = JSON.stringify([
         scope.profileId, scope.league, scope.snapshotId, payload, filter.weights, filter.minScore,
         filter.minStats, filter.minOpenSockets
@@ -1264,9 +1265,16 @@ export function openPlannerWorkspace(options: OpenPlannerWorkspaceOptions): Plan
         for (const upgradeKey of keys) {
           const local = currentFilters[upgradeKey] ?? createDefaultSlotFilter(upgradeKey);
           const imported = defaults.get(upgradeKey);
+          const maxPriceEx = imported?.maxPriceEx ?? null;
           const weights = imported?.weights ?? {};
           writeSlotFilter(profileId, {
-            ...local, upgradeKey, maxPriceEx: imported?.maxPriceEx ?? null, weights,
+            ...local,
+            upgradeKey,
+            maxPriceEx,
+            maxPriceCurrency: "exalted",
+            maxPriceAmount: maxPriceEx,
+            maxPriceEquivalent: true,
+            weights,
             rankingMode: !currentFilters[upgradeKey] && Object.keys(weights).length > 0 ? "score" : local.rankingMode
           }, updatedAt, Object.keys(weights));
         }
@@ -1492,7 +1500,6 @@ export function openPlannerWorkspace(options: OpenPlannerWorkspaceOptions): Plan
         defaults,
         filter,
         catalog,
-        false,
         rates
       );
       const presetRevision = presetImportRevisions.get(profileId);

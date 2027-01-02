@@ -5,8 +5,10 @@ import {
   computePriceComparison,
   deriveSlotTradeDefaults,
   evaluateOpenSocketCredit,
+  formatMaxPriceLabel,
   matching,
-  orderedMatches
+  orderedMatches,
+  resolveMaxPriceEx
 } from "../../src/core/trade/scoring";
 import type {
   SlotFilterConfig,
@@ -604,7 +606,7 @@ describe("unique target queries and multi-currency max price", () => {
       maxPriceEx: 170,
       maxPriceEquivalent: true
     });
-    const equivPayload = buildTrade2SearchPayload(ringItem, RING_DEFAULTS, divFilter, CATALOG, false, RATES);
+    const equivPayload = buildTrade2SearchPayload(ringItem, RING_DEFAULTS, divFilter, CATALOG, RATES);
     expect(
       (equivPayload.payload.query.filters as { trade_filters: { filters: { price: { option?: string; max: number } } } })
         .trade_filters.filters.price
@@ -640,7 +642,7 @@ describe("unique target queries and multi-currency max price", () => {
       ...divFilter,
       maxPriceEquivalent: false
     });
-    const exactPayload = buildTrade2SearchPayload(ringItem, RING_DEFAULTS, divOnlyFilter, CATALOG, false, RATES);
+    const exactPayload = buildTrade2SearchPayload(ringItem, RING_DEFAULTS, divOnlyFilter, CATALOG, RATES);
     expect(
       (exactPayload.payload.query.filters as { trade_filters: { filters: { price: { option?: string; max: number } } } })
         .trade_filters.filters.price
@@ -648,5 +650,107 @@ describe("unique target queries and multi-currency max price", () => {
     expect(matching([exOffer, divOffer, overOffer], RING_DEFAULTS, divOnlyFilter, RATES).map((o) => o.id)).toEqual([
       "div-offer"
     ]);
+  });
+
+  it("ignores stale maxPriceEx when rates are unavailable for non-exalted caps", () => {
+    const ringItem = {
+      key: "gear:Ring 2",
+      category: "gear" as const,
+      subKind: "equipment" as const,
+      slot: "Ring 2",
+      title: "Ring 2",
+      summary: "",
+      currentText: "",
+      targetText: "",
+      priorityTier: "cap-fix" as const,
+      priorityScore: 100,
+      bundleId: null,
+      bundleName: null,
+      bundleLocked: false,
+      lockReason: null,
+      addressesDeficits: [],
+      details: []
+    };
+    const staleDivFilter = makeFilter(RING_DEFAULTS, {
+      maxPriceCurrency: "divine",
+      maxPriceAmount: 2,
+      maxPriceEx: 170,
+      maxPriceEquivalent: true
+    });
+    expect(resolveMaxPriceEx(staleDivFilter, null)).toBeNull();
+    expect(formatMaxPriceLabel(staleDivFilter, null)).toBe("2 div");
+
+    const noRatesPayload = buildTrade2SearchPayload(ringItem, RING_DEFAULTS, staleDivFilter, CATALOG, null);
+    expect(
+      (noRatesPayload.payload.query.filters as { trade_filters: { filters: { price: { option?: string; max: number } } } })
+        .trade_filters.filters.price
+    ).toEqual({ option: "divine", max: 2 });
+    expect(noRatesPayload.warnings.some((w) => /economy rates unavailable/i.test(w))).toBe(true);
+
+    const oneDivUnpriced: TradeListingOffer = {
+      ...RING_OFFERS[0]!,
+      id: "one-div",
+      priceAmount: 1,
+      priceCurrency: "divine",
+      normalizedPriceEx: null
+    };
+    const threeDivUnpriced: TradeListingOffer = {
+      ...RING_OFFERS[0]!,
+      id: "three-div",
+      priceAmount: 3,
+      priceCurrency: "divine",
+      normalizedPriceEx: null
+    };
+    const exUnpriced: TradeListingOffer = {
+      ...RING_OFFERS[0]!,
+      id: "ex-unpriced",
+      priceAmount: 100,
+      priceCurrency: "exalted",
+      normalizedPriceEx: null
+    };
+    expect(
+      matching([oneDivUnpriced, threeDivUnpriced, exUnpriced], RING_DEFAULTS, staleDivFilter, null).map((o) => o.id)
+    ).toEqual(["one-div"]);
+  });
+
+  it("treats a 0 non-exalted max price as 0 ex when rates are loaded", () => {
+    const ringItem = {
+      key: "gear:Ring 2",
+      category: "gear" as const,
+      subKind: "equipment" as const,
+      slot: "Ring 2",
+      title: "Ring 2",
+      summary: "",
+      currentText: "",
+      targetText: "",
+      priorityTier: "cap-fix" as const,
+      priorityScore: 100,
+      bundleId: null,
+      bundleName: null,
+      bundleLocked: false,
+      lockReason: null,
+      addressesDeficits: [],
+      details: []
+    };
+    const zeroDivFilter = makeFilter(RING_DEFAULTS, {
+      maxPriceCurrency: "divine",
+      maxPriceAmount: 0,
+      maxPriceEx: 170,
+      maxPriceEquivalent: true
+    });
+    expect(resolveMaxPriceEx(zeroDivFilter, RATES)).toBe(0);
+    expect(formatMaxPriceLabel(zeroDivFilter, RATES)).toBe("0 div (≈ 0 ex)");
+
+    const zeroPayload = buildTrade2SearchPayload(ringItem, RING_DEFAULTS, zeroDivFilter, CATALOG, RATES);
+    expect(
+      (zeroPayload.payload.query.filters as { trade_filters: { filters: { price: { option?: string; max: number } } } })
+        .trade_filters.filters.price
+    ).toEqual({ max: 0 });
+    expect(zeroPayload.warnings.some((w) => /economy rates unavailable/i.test(w))).toBe(false);
+
+    expect(resolveMaxPriceEx(zeroDivFilter, null)).toBeNull();
+    expect(formatMaxPriceLabel(zeroDivFilter, null)).toBe("0 div");
+    const zeroNoRates = buildTrade2SearchPayload(ringItem, RING_DEFAULTS, zeroDivFilter, CATALOG, null);
+    expect(zeroNoRates.warnings.some((w) => /economy rates unavailable/i.test(w))).toBe(true);
   });
 });

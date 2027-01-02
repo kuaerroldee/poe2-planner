@@ -1800,4 +1800,9 @@ it("lets players switch Max price currency to div with equivalent ex conversion 
     const state = await ws.getWorkspaceState();
     expect(state.slotFilters["gear:Ring 1"]?.maxPriceEquivalent).toBe(false);
   });
+
+  await user.click(screen.getByLabelText("Watch Ring 1 for matches"));
+  fireEvent.change(screen.getByLabelText("Max price in div"), { target: { value: "0" } });
+  expect(await screen.findByText(/≈ 0 ex \(1 div = 85 ex\)/)).toBeVisible();
+  expect(await screen.findByText(/Set a max price above 0 div to activate this watch\./)).toBeVisible();
 });

@@ -10,6 +10,7 @@ import {
   formatTradeStatLabel,
   normalizeCurrencyKey,
   normalizePriceToExalted,
+  resolveMaxPriceEx,
   type EconomyRatesSnapshot,
   type SlotFilterConfig,
   type SlotTradeSearchResult,
@@ -674,7 +675,12 @@ export function TradeEditorView({
                     updateFilter({ maxPriceCurrency: "exalted", maxPriceAmount: parsed, maxPriceEx: parsed });
                   } else {
                     const converted =
-                      parsed === null ? null : normalizePriceToExalted(parsed, currency, economyRates);
+                      parsed === null
+                        ? null
+                        : resolveMaxPriceEx(
+                            { maxPriceCurrency: currency, maxPriceAmount: parsed, maxPriceEx: null },
+                            economyRates
+                          );
                     updateFilter({
                       maxPriceCurrency: currency,
                       maxPriceAmount: parsed,
@@ -703,7 +709,10 @@ export function TradeEditorView({
                     const converted =
                       currentAmount === null
                         ? null
-                        : normalizePriceToExalted(currentAmount, nextCurrency, economyRates);
+                        : resolveMaxPriceEx(
+                            { maxPriceCurrency: nextCurrency, maxPriceAmount: currentAmount, maxPriceEx: null },
+                            economyRates
+                          );
                     updateFilter({
                       maxPriceCurrency: nextCurrency,
                       maxPriceAmount: currentAmount,
@@ -725,7 +734,7 @@ export function TradeEditorView({
             const amount = currency === "exalted" ? filter.maxPriceEx : (filter.maxPriceAmount ?? null);
             if (currency === "exalted" || amount === null) return null;
             const unitRate = normalizePriceToExalted(1, currency, economyRates);
-            const eqEx = normalizePriceToExalted(amount, currency, economyRates);
+            const eqEx = resolveMaxPriceEx(filter, economyRates);
             const short = currencyShortLabel(currency);
             return eqEx !== null && unitRate !== null ? (
               <p className="field-hint">
@@ -777,11 +786,16 @@ export function TradeEditorView({
                     }} />
                 </label>
               ) : null}
-              {!filter.maxPriceEx && !filter.maxPriceAmount ? (
-                <p className="field-hint">
-                  Set a max price above 0 {currencyShortLabel(filter.maxPriceCurrency ?? "exalted")} to activate this watch.
-                </p>
-              ) : null}
+              {(() => {
+                const currency: TradePriceCurrency = filter.maxPriceCurrency ?? "exalted";
+                const amount =
+                  currency === "exalted" ? filter.maxPriceEx : (filter.maxPriceAmount ?? null);
+                return !amount ? (
+                  <p className="field-hint">
+                    Set a max price above 0 {currencyShortLabel(currency)} to activate this watch.
+                  </p>
+                ) : null;
+              })()}
               {livePausedKeys?.includes(activeItem.key) && onResumeWatch ? (
                 <div className="line spread">
                   <span className="muted">Watch paused</span>

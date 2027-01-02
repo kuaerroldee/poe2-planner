@@ -88,9 +88,10 @@ export function resolveMaxPriceEx(
     if (filter.maxPriceAmount === null || filter.maxPriceAmount === undefined) {
       return null;
     }
-    const converted = normalizePriceToExalted(filter.maxPriceAmount, currency, rates);
-    if (converted !== null) return converted;
-    return rates === null ? filter.maxPriceEx : null;
+    if (filter.maxPriceAmount === 0) {
+      return normalizePriceToExalted(1, currency, rates) !== null ? 0 : null;
+    }
+    return normalizePriceToExalted(filter.maxPriceAmount, currency, rates);
   }
   return filter.maxPriceEx;
 }
@@ -292,7 +293,6 @@ export function buildTrade2SearchPayload(
   defaults: SlotTradeDefaults,
   filter: SlotFilterConfig,
   catalog: TradeCatalogSnapshot | null,
-  equivalentPrice = false,
   rates: EconomyRatesSnapshot | null = null
 ): { payload: TradeSearchQueryPayload; warnings: string[] } {
   const effective = clampFilterToRequiredFloors(filter, defaults);
@@ -380,7 +380,7 @@ export function buildTrade2SearchPayload(
   const priceCurrency: TradePriceCurrency = effective.maxPriceCurrency ?? "exalted";
   const priceAmount =
     priceCurrency === "exalted" ? effective.maxPriceEx : (effective.maxPriceAmount ?? null);
-  const useEquivalent = equivalentPrice || effective.maxPriceEquivalent !== false;
+  const useEquivalent = effective.maxPriceEquivalent !== false;
   const capEx = resolveMaxPriceEx(effective, rates);
   if (useEquivalent) {
     if (capEx !== null && Number.isFinite(capEx)) {

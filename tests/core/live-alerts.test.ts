@@ -31,6 +31,22 @@ it("requires both thresholds and always scores using weights independent of brow
   expect(eligibleLiveOffer({ ...offer, inPerson: true }, defaults, filter)).toBeNull();
 });
 
+it("falls back to exact-currency matching without using stale maxPriceEx when rates are null", () => {
+  const filter = {
+    ...defaults.defaultFilter,
+    maxPriceCurrency: "divine" as const,
+    maxPriceAmount: 2,
+    maxPriceEx: 170,
+    maxPriceEquivalent: true
+  };
+  const oneDiv: TradeListingOffer = { ...offer, id: "div-1", priceCurrency: "divine", priceAmount: 1, normalizedPriceEx: null };
+  const twoDiv: TradeListingOffer = { ...offer, id: "div-2", priceCurrency: "divine", priceAmount: 2, normalizedPriceEx: null };
+  const exOffer: TradeListingOffer = { ...offer, id: "ex-100", priceCurrency: "exalted", priceAmount: 100, normalizedPriceEx: null };
+  expect(eligibleLiveOffer(oneDiv, defaults, filter, null)?.id).toBe("div-1");
+  expect(eligibleLiveOffer(twoDiv, defaults, filter, null)).toBeNull();
+  expect(eligibleLiveOffer(exOffer, defaults, filter, null)).toBeNull();
+});
+
 it("formats the trade link, mods, normalized price, purchase type and estimated match score", () => {
   const payload = formatDiscordAlert("Ring 2", { ...offer, score: 30 });
   expect(payload).toMatchObject({
