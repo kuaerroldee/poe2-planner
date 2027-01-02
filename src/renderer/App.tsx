@@ -90,6 +90,11 @@ export function App({ api, setupApi, guidePresetFiles, liveAlertsApi, pob2Verifi
     return api.exportGuidePreset(profileId);
   }, [api]);
 
+  const searchTradeStats = useCallback(
+    (query: string) => api.searchTradeStats(query),
+    [api]
+  );
+
   const applyProfileSwitch = useCallback((nextState: WorkspaceState) => {
     profileReqSeqRef.current += 1;
     selectSeqRef.current += 1;
@@ -925,6 +930,7 @@ export function App({ api, setupApi, guidePresetFiles, liveAlertsApi, pob2Verifi
             upgradePlan={upgradePlan}
             snapshot={snapshot}
             economyRates={state?.economyRates ?? null}
+            onSearchTradeStats={searchTradeStats}
             livePausedKeys={liveAlerts?.pausedKeys}
             onResumeWatch={liveAlertsApi ? (key) => {
               void liveAlertsApi.resumeLiveWatch(key).catch(() => setActionError("Could not resume the watch."));

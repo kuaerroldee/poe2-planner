@@ -668,6 +668,7 @@ describe("buildUpgradePlan", () => {
     targetJewel.rarity = "UNIQUE";
     targetJewel.name = "Prism of Belief";
     targetJewel.baseType = "Diamond";
+    targetJewel.rawText = "Rarity: UNIQUE\nPrism of Belief\nDiamond\n--------\n+2 to Level of all Whirling Blades Skills";
 
     const plan = buildUpgradePlan({ snapshot, targetBuild: target });
     const ring = plan.queue.find((i) => i.key === "gear:Ring 1")!;
@@ -677,5 +678,6 @@ describe("buildUpgradePlan", () => {
     const jewel = plan.queue.find((i) => i.key === `jewel:${targetJewel.nodeId}`)!;
     expect(jewel.targetRarity).toBe("UNIQUE");
     expect(jewel.targetName).toBe("Prism of Belief");
+    expect(jewel.targetModLines).toEqual(["+2 to Level of all Whirling Blades Skills"]);
   });
 });

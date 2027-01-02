@@ -56,6 +56,7 @@ describe("registerPlannerIpcHandlers", () => {
       deleteMilestoneBundle: vi.fn(async () => EMPTY_STATE),
       refreshMarketData: vi.fn(async () => EMPTY_STATE),
       searchSlotListings: vi.fn(async () => EMPTY_STATE),
+      searchTradeStats: vi.fn(async () => []),
       saveSlotFilter: vi.fn(async () => EMPTY_STATE),
       resetSlotFilter: vi.fn(async () => EMPTY_STATE),
       markListingBought: vi.fn(async () => EMPTY_STATE),
@@ -308,6 +309,26 @@ describe("registerPlannerIpcHandlers", () => {
     expect(() =>
       handlers.get(IPC_CHANNELS.saveSlotFilter)!(null, "p1", {
         upgradeKey: "gear:Ring 1",
+        maxPriceEx: 10,
+        customAffixes: [{ statId: "", text: "Life", min: 1 }],
+        includeInPerson: false,
+        minItemLevel: 0,
+        minOpenSockets: 0,
+        allowCorrupted: true,
+        showFirst: "price",
+        rankingMode: "",
+        priorities: [],
+        minScore: 0,
+        minStats: {},
+        weights: {},
+        watchEnabled: false
+      })
+    ).toThrow(TypeError);
+    await handlers.get(IPC_CHANNELS.searchTradeStats)!(null, "whirling blades");
+    expect(api.searchTradeStats).toHaveBeenCalledWith("whirling blades");
+    expect(() =>
+      handlers.get(IPC_CHANNELS.saveSlotFilter)!(null, "p1", {
+        upgradeKey: "gear:Ring 1",
         maxPriceEx: null,
         includeInPerson: false,
         minItemLevel: 0,
@@ -373,6 +394,69 @@ describe("registerPlannerIpcHandlers", () => {
         watchEnabled: false
       })
     ).toThrow(TypeError);
+  });
+
+  it("skips afterMutation for read-only searchTradeStats IPC calls", async () => {
+    const handlers = new Map<string, (event: unknown, ...args: unknown[]) => unknown>();
+    const ipcMain = {
+      handle: (channel: string, listener: (event: unknown, ...args: unknown[]) => unknown) => {
+        handlers.set(channel, listener);
+      }
+    };
+    const afterMutation = vi.fn();
+    const api: PlannerApi = {
+      getWorkspaceState: vi.fn(async () => EMPTY_STATE),
+      exportGuidePreset: vi.fn(async () => null),
+      importGuidePreset: vi.fn(async () => ({ ok: false as const, error: "Invalid preset" })),
+      createProfile: vi.fn(async () => EMPTY_STATE),
+      selectProfile: vi.fn(async () => EMPTY_STATE),
+      importSnapshot: vi.fn(async () => ({
+        ok: false as const,
+        error: { code: "EMPTY_INPUT" as const, message: "empty" }
+      })),
+      saveTargetBuild: vi.fn(async () => ({
+        ok: false as const,
+        error: { code: "EMPTY_INPUT" as const, message: "empty" }
+      })),
+      saveMilestoneBundle: vi.fn(async () => EMPTY_STATE),
+      deleteMilestoneBundle: vi.fn(async () => EMPTY_STATE),
+      refreshMarketData: vi.fn(async () => EMPTY_STATE),
+      searchSlotListings: vi.fn(async () => EMPTY_STATE),
+      searchTradeStats: vi.fn(async () => []),
+      saveSlotFilter: vi.fn(async () => EMPTY_STATE),
+      resetSlotFilter: vi.fn(async () => EMPTY_STATE),
+      markListingBought: vi.fn(async () => EMPTY_STATE),
+      pasteItem: vi.fn(async () => ({
+        ok: false as const,
+        error: { code: "EMPTY_INPUT" as const, message: "empty" }
+      })),
+      completeUpgradeStep: vi.fn(async () => EMPTY_STATE),
+      applyMilestoneBundle: vi.fn(async () => EMPTY_STATE),
+      undoLastLocalChange: vi.fn(async () => EMPTY_STATE),
+      revertLocalChanges: vi.fn(async () => EMPTY_STATE)
+    };
+
+    registerPlannerIpcHandlers(ipcMain as never, api, afterMutation);
+    await handlers.get(IPC_CHANNELS.searchTradeStats)!(null, "whirling");
+    expect(api.searchTradeStats).toHaveBeenCalledWith("whirling");
+    expect(afterMutation).not.toHaveBeenCalled();
+
+    await handlers.get(IPC_CHANNELS.saveSlotFilter)!(null, "p1", {
+      upgradeKey: "gear:Ring 1",
+      maxPriceEx: 10,
+      includeInPerson: false,
+      minItemLevel: 0,
+      minOpenSockets: 0,
+      allowCorrupted: true,
+      showFirst: "price",
+      rankingMode: "",
+      priorities: [],
+      minScore: 0,
+      minStats: {},
+      weights: {},
+      watchEnabled: false
+    });
+    expect(afterMutation).toHaveBeenCalledTimes(1);
   });
 });
 

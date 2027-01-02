@@ -35,6 +35,8 @@ const plannerApi: PlannerApi = {
     ipcRenderer.invoke(IPC_CHANNELS.refreshMarketData, profileId, force),
   searchSlotListings: (profileId: string, upgradeKey: string, force?: boolean) =>
     ipcRenderer.invoke(IPC_CHANNELS.searchSlotListings, profileId, upgradeKey, force),
+  searchTradeStats: (query: string) =>
+    ipcRenderer.invoke(IPC_CHANNELS.searchTradeStats, query),
   saveSlotFilter: (profileId: string, filter: SlotFilterConfig) =>
     ipcRenderer.invoke(IPC_CHANNELS.saveSlotFilter, profileId, filter),
   resetSlotFilter: (profileId: string, upgradeKey: string) =>

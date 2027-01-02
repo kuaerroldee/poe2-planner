@@ -10,6 +10,7 @@ export const IPC_CHANNELS = {
   deleteMilestoneBundle: "planner:delete-milestone-bundle",
   refreshMarketData: "planner:refresh-market-data",
   searchSlotListings: "planner:search-slot-listings",
+  searchTradeStats: "planner:search-trade-stats",
   saveSlotFilter: "planner:save-slot-filter",
   resetSlotFilter: "planner:reset-slot-filter",
   markListingBought: "planner:mark-listing-bought",

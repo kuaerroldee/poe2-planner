@@ -12,6 +12,7 @@ import { LIVE_ALERTS_CHANNELS, type LiveAlertsApi } from "../shared/live-alerts-
 import { MAX_WATCH_CAP } from "../core/watcher/watcher";
 import type { MilestoneBundlePrerequisites } from "../core/pob";
 import type {
+  CustomAffixFilter,
   SlotFilterConfig,
   TradePriceCurrency,
   TradeRankingMode,
@@ -20,6 +21,7 @@ import type {
 } from "../core/trade";
 import {
   MAX_BUNDLE_MEMBERS,
+  MAX_CUSTOM_AFFIXES,
   MAX_FILTER_ITEM_LEVEL,
   MAX_FILTER_PRICE_EX,
   MAX_FILTER_PRIORITIES,
@@ -29,6 +31,8 @@ import {
   MAX_PASTE_ITEM_LENGTH,
   MAX_POB2_INPUT_BYTES,
   MAX_PREREQ_VALUE,
+  MAX_STAT_ID_LENGTH,
+  MAX_STAT_TEXT_LENGTH,
   MAX_TEXT_LENGTH,
   MAX_TITLE_LENGTH,
   MAX_URL_LENGTH,
@@ -203,6 +207,33 @@ function assertStatNumberMap(
   return out;
 }
 
+function assertCustomAffixes(value: unknown): CustomAffixFilter[] {
+  if (!Array.isArray(value)) {
+    throw new TypeError("customAffixes must be an array.");
+  }
+  if (value.length > MAX_CUSTOM_AFFIXES) {
+    throw new RangeError(`customAffixes cannot exceed ${MAX_CUSTOM_AFFIXES} entries.`);
+  }
+  return value.map((entry, idx) => {
+    const obj = assertObject(entry, `customAffixes[${idx}]`);
+    const statId = assertString(obj.statId, `customAffixes[${idx}].statId`, MAX_STAT_ID_LENGTH).trim();
+    if (!statId) throw new TypeError(`customAffixes[${idx}].statId must not be empty.`);
+    const text = assertString(obj.text, `customAffixes[${idx}].text`, MAX_STAT_TEXT_LENGTH).trim();
+    if (!text) throw new TypeError(`customAffixes[${idx}].text must not be empty.`);
+    const min =
+      obj.min === null || obj.min === undefined
+        ? null
+        : assertBoundedNumber(obj.min, `customAffixes[${idx}].min`, -MAX_FILTER_STAT_VALUE, MAX_FILTER_STAT_VALUE);
+    const fromTarget = assertOptionalBoolean(obj.fromTarget, `customAffixes[${idx}].fromTarget`);
+    return {
+      statId,
+      text,
+      min,
+      ...(fromTarget !== undefined ? { fromTarget } : {})
+    };
+  });
+}
+
 function assertSlotFilterConfig(value: unknown): SlotFilterConfig {
   const candidate = assertObject(value, "Slot filter config");
   const maxPriceEx =
@@ -234,6 +265,11 @@ function assertSlotFilterConfig(value: unknown): SlotFilterConfig {
     "maxPriceEquivalent"
   );
 
+  const customAffixes =
+    candidate.customAffixes === undefined
+      ? undefined
+      : assertCustomAffixes(candidate.customAffixes);
+
   const showFirstRaw = candidate.showFirst;
   let showFirst: TradeShowFirst;
   if (showFirstRaw === "price") {
@@ -262,6 +298,7 @@ function assertSlotFilterConfig(value: unknown): SlotFilterConfig {
     ...(maxPriceCurrency !== undefined ? { maxPriceCurrency } : {}),
     ...(maxPriceAmount !== undefined ? { maxPriceAmount } : {}),
     ...(maxPriceEquivalent !== undefined ? { maxPriceEquivalent } : {}),
+    ...(customAffixes !== undefined ? { customAffixes } : {}),
     includeInPerson: assertBoolean(candidate.includeInPerson, "includeInPerson"),
     minItemLevel: assertBoundedNumber(candidate.minItemLevel, "minItemLevel", 0, MAX_FILTER_ITEM_LEVEL),
     minOpenSockets: assertBoundedNumber(candidate.minOpenSockets, "minOpenSockets", 0, MAX_FILTER_SOCKETS),
@@ -315,7 +352,14 @@ export function registerPlannerIpcHandlers(
 ): void {
   const handle: IpcMain["handle"] = (channel, listener) => ipcMain.handle(channel, (event, ...args) => {
     const result = listener(event, ...args);
-    if (!afterMutation || channel === IPC_CHANNELS.getWorkspaceState || channel === IPC_CHANNELS.exportGuidePreset) return result;
+    if (
+      !afterMutation ||
+      channel === IPC_CHANNELS.getWorkspaceState ||
+      channel === IPC_CHANNELS.exportGuidePreset ||
+      channel === IPC_CHANNELS.searchTradeStats
+    ) {
+      return result;
+    }
     return Promise.resolve(result).then((state) => {
       afterMutation();
       return state;
@@ -388,6 +432,11 @@ export function registerPlannerIpcHandlers(
         assertNonEmptyString(upgradeKey, "Upgrade key"),
         assertOptionalBoolean(force, "force")
       )
+  );
+  handle(
+    IPC_CHANNELS.searchTradeStats,
+    (_event, query: unknown) =>
+      workspace.searchTradeStats(assertString(query, "Trade stat search query", MAX_TITLE_LENGTH))
   );
   handle(
     IPC_CHANNELS.saveSlotFilter,

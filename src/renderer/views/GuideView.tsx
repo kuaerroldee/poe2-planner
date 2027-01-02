@@ -30,8 +30,9 @@ export function GuideView({
         <section className="empty-state">
           <h2>Add a Target Build</h2>
           <p>
-            Pair a Target Build PoB2 share code or XML with your guide URL and progression notes to
-            unlock the upgrade plan and Milestone Bundles.
+            Load your Target Build PoB2 share code or XML as the source of truth for gear, jewels,
+            affixes, skills, and passives, and optionally add a guide URL and progression notes
+            as supplemental reference.
           </p>
           <button type="button" className="action" onClick={onEditTarget}>
             Load Target Build <Icon name="arrow" />
@@ -77,8 +78,8 @@ export function GuideView({
         Guide Preset
       </button>
 
-      <h3 className="callout">Progression notes</h3>
-      <p>{targetBuild.guideNotes || "No progression notes saved for this Target Build."}</p>
+      <h3 className="callout">Guide notes (supplemental reference)</h3>
+      <p>{targetBuild.guideNotes || "No supplemental guide notes saved for this Target Build. PoB2 remains the source of truth for items and affixes."}</p>
 
       {targetBuild.notes ? (
         <details>

@@ -27,10 +27,12 @@ import {
   computePriceComparison,
   createDefaultSlotFilter,
   deriveSlotTradeDefaults,
+  deriveTargetAffixes,
   matching,
   normalizePriceToExalted,
   orderedMatches,
   resolveMaxPriceEx,
+  searchCatalogStats,
   type EconomyRatesSnapshot,
   type SlotFilterConfig,
   type SlotTradeSearchResult,
@@ -628,14 +630,23 @@ export function openPlannerWorkspace(options: OpenPlannerWorkspaceOptions): Plan
     }
 
     const rawByKey = new Map(rawResults.map((row) => [row.upgrade_key, row]));
+    const catalog = readCatalog();
 
     for (const item of basePlan.queue) {
       if (item.subKind !== "equipment" && item.subKind !== "jewel") continue;
       const defaults = deriveSlotTradeDefaults(item, basePlan.hardDeficits);
       const saved = storedFilters[item.key];
-      const effective = saved
+      const baseEffective = saved
         ? clampFilterToRequiredFloors(saved, defaults)
         : defaults.defaultFilter;
+      const derivedAffixes =
+        baseEffective.customAffixes === undefined
+          ? deriveTargetAffixes(item, catalog)
+          : undefined;
+      const effective =
+        derivedAffixes && derivedAffixes.length > 0
+          ? { ...baseEffective, customAffixes: derivedAffixes }
+          : baseEffective;
       effectiveFilters[item.key] = effective;
 
       const raw = rawByKey.get(item.key);
@@ -895,7 +906,7 @@ export function openPlannerWorkspace(options: OpenPlannerWorkspaceOptions): Plan
       }, catalog, planState.economyRates);
       const revision = JSON.stringify([
         scope.profileId, scope.league, scope.snapshotId, payload, filter.weights, filter.minScore,
-        filter.minStats, filter.minOpenSockets
+        filter.minStats, filter.minOpenSockets, filter.customAffixes
       ]);
       targets.push({ ...scope, key: item.key, revision, payload, rates: planState.economyRates });
     }
@@ -1274,6 +1285,7 @@ export function openPlannerWorkspace(options: OpenPlannerWorkspaceOptions): Plan
             maxPriceCurrency: "exalted",
             maxPriceAmount: maxPriceEx,
             maxPriceEquivalent: true,
+            customAffixes: undefined,
             weights,
             rankingMode: !currentFilters[upgradeKey] && Object.keys(weights).length > 0 ? "score" : local.rankingMode
           }, updatedAt, Object.keys(weights));
@@ -1536,6 +1548,10 @@ export function openPlannerWorkspace(options: OpenPlannerWorkspaceOptions): Plan
       return readWorkspaceState();
     },
 
+    async searchTradeStats(query: string) {
+      return searchCatalogStats(readCatalog(), query, 25);
+    },
+
     async saveSlotFilter(profileId: string, filter: SlotFilterConfig): Promise<WorkspaceState> {
       assertProfileExists(profileId);
       const currentState = readProfilePlanState(profileId);
@@ -1548,6 +1564,24 @@ export function openPlannerWorkspace(options: OpenPlannerWorkspaceOptions): Plan
             )
           : filter;
 
+      const derivedAffixes = item ? deriveTargetAffixes(item, readCatalog()) : [];
+      const matchesDerived =
+        derivedAffixes.length > 0 &&
+        clamped.customAffixes !== undefined &&
+        clamped.customAffixes.length === derivedAffixes.length &&
+        clamped.customAffixes.every((entry, idx) => {
+          const derived = derivedAffixes[idx]!;
+          return (
+            entry.fromTarget === true &&
+            entry.statId === derived.statId &&
+            entry.text === derived.text &&
+            entry.min === derived.min
+          );
+        });
+      const persistedFilter = matchesDerived
+        ? { ...clamped, customAffixes: undefined }
+        : clamped;
+
       const updatedAt = clock().toISOString();
       const previous = currentState.effectiveFilters[filter.upgradeKey]?.weights ?? readSlotFilters(profileId)[filter.upgradeKey]?.weights ?? {};
       const tuned = new Set(readTunedWeights(profileId, filter.upgradeKey));
@@ -1557,7 +1591,7 @@ export function openPlannerWorkspace(options: OpenPlannerWorkspaceOptions): Plan
           else tuned.add(key);
         }
       }
-      writeSlotFilter(profileId, clamped, updatedAt, [...tuned]);
+      writeSlotFilter(profileId, persistedFilter, updatedAt, [...tuned]);
 
       return readWorkspaceState();
     },
