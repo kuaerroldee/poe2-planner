@@ -925,6 +925,7 @@ export function App({ api, setupApi, guidePresetFiles, liveAlertsApi, pob2Verifi
             upgradePlan={upgradePlan}
             snapshot={snapshot}
             economyRates={state?.economyRates ?? null}
+            onSearchTradeStats={(query) => api.searchTradeStats(query)}
             livePausedKeys={liveAlerts?.pausedKeys}
             onResumeWatch={liveAlertsApi ? (key) => {
               void liveAlertsApi.resumeLiveWatch(key).catch(() => setActionError("Could not resume the watch."));

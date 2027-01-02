@@ -26,12 +26,21 @@ export interface TradeCatalogSnapshot {
   itemBases: string[];
 }
 
+export interface CustomAffixFilter {
+  statId: string;
+  text: string;
+  min: number | null;
+  max?: number | null;
+  fromTarget?: boolean;
+}
+
 export interface SlotFilterConfig {
   upgradeKey: string;
   maxPriceEx: number | null;
   maxPriceCurrency?: TradePriceCurrency;
   maxPriceAmount?: number | null;
   maxPriceEquivalent?: boolean;
+  customAffixes?: CustomAffixFilter[];
   includeInPerson: boolean;
   minItemLevel: number;
   minOpenSockets: number;

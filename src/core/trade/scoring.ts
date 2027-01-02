@@ -3,11 +3,13 @@ import { normalizeCurrencyKey, normalizePriceToExalted } from "./client";
 import {
   TRADE_STAT_META,
   type CreditedRuneDeficit,
+  type CustomAffixFilter,
   type EconomyRatesSnapshot,
   type RuneCreditInfo,
   type SlotFilterConfig,
   type SlotTradeDefaults,
   type TradeCatalogSnapshot,
+  type TradeCatalogStatEntry,
   type TradeListingOffer,
   type TradePriceCurrency,
   type TradeSearchQueryPayload,
@@ -252,6 +254,156 @@ export function clampFilterToRequiredFloors(
   };
 }
 
+const STAT_TYPE_PRIORITY: Record<string, number> = {
+  explicit: 0,
+  implicit: 1,
+  enchant: 2,
+  fractured: 3,
+  crafted: 4,
+  desecrated: 5,
+  augment: 6,
+  pseudo: 9
+};
+
+function statTypeRank(type: string): number {
+  return STAT_TYPE_PRIORITY[type.toLowerCase()] ?? 7;
+}
+
+function normalizeModTemplate(raw: string): { template: string; numbers: number[] } {
+  const cleaned = raw.replace(/\{[^}]+\}/g, " ").replace(/\s+/g, " ").trim();
+  const numbers: number[] = [];
+  const template = cleaned
+    .replace(/([+-]?\d+(?:\.\d+)?)/g, (match) => {
+      const n = Number(match);
+      if (Number.isFinite(n)) numbers.push(n);
+      return "#";
+    })
+    .replace(/^\+#/, "#")
+    .toLowerCase();
+  return { template, numbers };
+}
+
+function normalizeCatalogTemplate(text: string): string {
+  return text
+    .replace(/\s+/g, " ")
+    .trim()
+    .replace(/^\+#/, "#")
+    .toLowerCase();
+}
+
+export function matchTargetModLineToCatalog(
+  modLine: string,
+  catalog: TradeCatalogSnapshot | null
+): CustomAffixFilter | null {
+  if (!catalog || !modLine.trim()) return null;
+  const { template, numbers } = normalizeModTemplate(modLine);
+  if (!template) return null;
+
+  let best: TradeCatalogStatEntry | null = null;
+  let bestRank = Number.POSITIVE_INFINITY;
+  for (const entry of catalog.stats) {
+    if (normalizeCatalogTemplate(entry.text) !== template) continue;
+    const rank = statTypeRank(entry.type);
+    if (rank < bestRank) {
+      best = entry;
+      bestRank = rank;
+      if (rank === 0) break;
+    }
+  }
+  if (!best) return null;
+
+  return {
+    statId: best.id,
+    text: best.text,
+    min: numbers.length > 0 ? numbers[0]! : null,
+    fromTarget: true
+  };
+}
+
+export function deriveTargetAffixes(
+  item: Pick<UpgradeQueueItem, "targetRarity" | "targetName" | "targetModLines">,
+  catalog: TradeCatalogSnapshot | null
+): CustomAffixFilter[] {
+  if (!isUniqueTargetItem(item) || !item.targetModLines?.length || !catalog) {
+    return [];
+  }
+  const seen = new Set<string>();
+  const out: CustomAffixFilter[] = [];
+  for (const modLine of item.targetModLines) {
+    const matched = matchTargetModLineToCatalog(modLine, catalog);
+    if (!matched || seen.has(matched.statId)) continue;
+    seen.add(matched.statId);
+    const keepRollMin = /to level of all .*skills/i.test(matched.text);
+    out.push({
+      statId: matched.statId,
+      text: matched.text,
+      min: keepRollMin ? matched.min : null,
+      fromTarget: true
+    });
+  }
+  return out;
+}
+
+export function searchCatalogStats(
+  catalog: TradeCatalogSnapshot | null,
+  query: string,
+  limit = 25
+): TradeCatalogStatEntry[] {
+  if (!catalog) return [];
+  const tokens = query
+    .trim()
+    .toLowerCase()
+    .split(/\s+/)
+    .filter(Boolean);
+  if (tokens.length === 0) return [];
+
+  const matches: TradeCatalogStatEntry[] = [];
+  const seen = new Set<string>();
+  for (const entry of catalog.stats) {
+    if (seen.has(entry.id)) continue;
+    const haystack = entry.text.toLowerCase();
+    if (!tokens.every((token) => haystack.includes(token))) continue;
+    seen.add(entry.id);
+    matches.push(entry);
+  }
+
+  matches.sort((a, b) => {
+    const rankDiff = statTypeRank(a.type) - statTypeRank(b.type);
+    if (rankDiff !== 0) return rankDiff;
+    const lenDiff = a.text.length - b.text.length;
+    if (lenDiff !== 0) return lenDiff;
+    return a.text.localeCompare(b.text);
+  });
+
+  return matches.slice(0, Math.max(1, limit));
+}
+
+export function offerMatchesCustomAffix(
+  offer: TradeListingOffer,
+  affix: CustomAffixFilter
+): boolean {
+  const escaped = affix.text
+    .replace(/\s+/g, " ")
+    .trim()
+    .replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
+    .replace(/\\?\+#/g, "\\+?([+-]?\\d+(?:\\.\\d+)?)")
+    .replace(/#/g, "([+-]?\\d+(?:\\.\\d+)?)");
+  const pattern = new RegExp(`^${escaped}$`, "i");
+
+  for (const rawLine of offer.modLines) {
+    const clean = rawLine.replace(/\{[^}]+\}/g, " ").replace(/\s+/g, " ").trim();
+    const match = pattern.exec(clean);
+    if (!match) continue;
+    if (affix.min === null && affix.max == null) return true;
+    const value = match[1] !== undefined ? Number(match[1]) : Number.NaN;
+    if (!Number.isFinite(value)) continue;
+    if (affix.min !== null && value < affix.min) continue;
+    if (affix.max != null && value > affix.max) continue;
+    return true;
+  }
+  return false;
+}
+
 function findTradeStatId(
   statKey: TradeStatKey,
   catalog: TradeCatalogSnapshot | null
@@ -352,6 +504,34 @@ export function buildTrade2SearchPayload(
     if (weightVal > 0) {
       weightFilters.push({ id: statId, value: { weight: weightVal } });
     }
+  }
+
+  const existingAndIds = new Set(
+    andFilters.map((entry) => (typeof entry.id === "string" ? entry.id : ""))
+  );
+  const activeAffixes =
+    effective.customAffixes !== undefined
+      ? effective.customAffixes
+      : deriveTargetAffixes(item, catalog);
+  for (const affix of activeAffixes) {
+    if (!affix.statId || existingAndIds.has(affix.statId)) continue;
+    existingAndIds.add(affix.statId);
+    const hasValue =
+      (affix.min !== null && Number.isFinite(affix.min)) ||
+      (affix.max !== null && affix.max !== undefined && Number.isFinite(affix.max));
+    andFilters.push({
+      id: affix.statId,
+      ...(hasValue
+        ? {
+            value: {
+              ...(affix.min !== null && Number.isFinite(affix.min) ? { min: affix.min } : {}),
+              ...(affix.max !== null && affix.max !== undefined && Number.isFinite(affix.max)
+                ? { max: affix.max }
+                : {})
+            }
+          }
+        : {})
+    });
   }
 
   const statsGroups: Array<Record<string, unknown>> = [];
@@ -554,6 +734,11 @@ export function matching(
 
   for (const offer of offers) {
     if (uniqueNameLower && offer.name.trim().toLowerCase() !== uniqueNameLower) continue;
+    if (effective.customAffixes?.length) {
+      if (!effective.customAffixes.every((affix) => offerMatchesCustomAffix(offer, affix))) {
+        continue;
+      }
+    }
     if (offer.inPerson && !effective.includeInPerson) continue;
     if (!effective.allowCorrupted && offer.corrupted) continue;
     if (offer.itemLevel < effective.minItemLevel) continue;

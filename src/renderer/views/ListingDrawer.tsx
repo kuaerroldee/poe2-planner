@@ -604,6 +604,16 @@ export function ListingDrawer({
                   return maxLabel ? ` · Max ${maxLabel}` : "";
                 })() : ""}
               </p>
+              {filter?.customAffixes?.length ? (
+                <p className="muted">
+                  Affixes:{" "}
+                  {filter.customAffixes
+                    .map((affix) =>
+                      affix.min !== null ? `${affix.text} (min ${affix.min})` : affix.text
+                    )
+                    .join(" · ")}
+                </p>
+              ) : null}
               {searchResult.priceComparison.text ? (
                 <p className="order-note">{searchResult.priceComparison.text}</p>
               ) : null}

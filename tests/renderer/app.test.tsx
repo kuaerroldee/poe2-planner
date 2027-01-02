@@ -1873,3 +1873,58 @@ it("lets players switch Max price currency to div with equivalent ex conversion 
     });
   });
 });
+
+it("lets players search, add, set minimum, and remove custom Trade2 affix filters", async () => {
+  const user = userEvent.setup();
+  const now = new Date("2027-01-02T00:00:00.000Z");
+  const mock = createMockTradeClient(() => now);
+  const { ws } = createTestWorkspace(() => now, undefined, mock.client);
+  const profileId = (await ws.getWorkspaceState()).activeProfileId;
+
+  await ws.importSnapshot(profileId, createDiffSnapshotPob2Xml({ fireResist: 64, chaosResist: 50, str: 112, reqStr: 114 }));
+  await ws.saveTargetBuild(profileId, {
+    rawInput: createTargetBuildPob2Xml(),
+    guideUrl: "",
+    guideNotes: ""
+  });
+  await ws.refreshMarketData(profileId, true);
+
+  const wrappedApi = {
+    ...ws,
+    searchTradeStats: vi.fn(async (query: string) =>
+      query.toLowerCase().includes("whirling")
+        ? [{ id: "explicit.stat_448592698|279", text: "+# to Level of all Whirling Blades Skills", type: "explicit" }]
+        : []
+    )
+  };
+
+  render(<App api={wrappedApi} now={() => now} />);
+  await user.click(await screen.findByRole("button", { name: "Trade" }));
+  await user.selectOptions(screen.getByLabelText("Slot"), "gear:Ring 1");
+
+  await user.type(screen.getByLabelText("Add affix filter"), "whirling");
+  const suggestion = await screen.findByRole("button", {
+    name: "+ +# to Level of all Whirling Blades Skills"
+  });
+  await user.click(suggestion);
+
+  const minInput = await screen.findByLabelText("Minimum +# to Level of all Whirling Blades Skills");
+  fireEvent.change(minInput, { target: { value: "2" } });
+  await vi.waitFor(async () => {
+    const state = await ws.getWorkspaceState();
+    expect(state.slotFilters["gear:Ring 1"]?.customAffixes).toEqual([
+      {
+        statId: "explicit.stat_448592698|279",
+        text: "+# to Level of all Whirling Blades Skills",
+        min: 2,
+        fromTarget: false
+      }
+    ]);
+  });
+
+  await user.click(screen.getByRole("button", { name: "Remove +# to Level of all Whirling Blades Skills" }));
+  await vi.waitFor(async () => {
+    const state = await ws.getWorkspaceState();
+    expect(state.slotFilters["gear:Ring 1"]?.customAffixes).toEqual([]);
+  });
+});

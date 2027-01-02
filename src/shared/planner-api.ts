@@ -17,6 +17,7 @@ import type {
   EconomyRatesSnapshot,
   SlotFilterConfig,
   SlotTradeSearchResult,
+  TradeCatalogStatEntry,
   TradeCatalogStatus
 } from "../core/trade";
 
@@ -166,6 +167,7 @@ export interface PlannerApi {
     upgradeKey: string,
     force?: boolean
   ): Promise<WorkspaceState>;
+  searchTradeStats(query: string): Promise<TradeCatalogStatEntry[]>;
   saveSlotFilter(profileId: string, filter: SlotFilterConfig): Promise<WorkspaceState>;
   resetSlotFilter(profileId: string, upgradeKey: string): Promise<WorkspaceState>;
   markListingBought(profileId: string, input: MarkListingBoughtInput): Promise<WorkspaceState>;

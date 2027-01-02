@@ -24,6 +24,7 @@ export interface CandidateUpgrade {
   baseType?: string;
   targetRarity?: string;
   targetName?: string;
+  targetModLines?: string[];
   materialNames?: string[];
 }
 
@@ -110,6 +111,26 @@ function extractModSummaryLines(rawText: string, limit = 5): string[] {
   return out.slice(-limit);
 }
 
+function extractAllTargetModLines(
+  rawText: string,
+  name = "",
+  baseType = ""
+): string[] {
+  const skip = new Set(
+    [name.trim().toLowerCase(), baseType.trim().toLowerCase()].filter(Boolean)
+  );
+  const out: string[] = [];
+  for (const rawLine of rawText.split(/\r?\n/)) {
+    const trimmed = rawLine.trim();
+    if (!trimmed || trimmed.startsWith("--------")) continue;
+    if (METADATA_IGNORE_RE.test(trimmed)) continue;
+    const clean = normalizeTextLine(trimmed);
+    if (!clean || skip.has(clean.toLowerCase())) continue;
+    out.push(clean);
+  }
+  return out;
+}
+
 function isEmptyEntry(item: { name: string; baseType: string; rawText: string }): boolean {
   return !item.name.trim() && !item.baseType.trim() && !item.rawText.trim();
 }
@@ -191,6 +212,11 @@ function detectEquipmentUpgrades(ctx: DetectorContext): CandidateUpgrade[] {
     const currentLabel = formatItemLabel(currentItem);
     const targetLabel = formatItemLabel(targetItem);
     const targetMods = extractModSummaryLines(targetItem.rawText, 4);
+    const allTargetMods = extractAllTargetModLines(
+      rawTargetText,
+      targetItem.name,
+      targetItem.baseType
+    );
 
     results.push({
       key,
@@ -211,7 +237,8 @@ function detectEquipmentUpgrades(ctx: DetectorContext): CandidateUpgrade[] {
       rawCurrentText,
       baseType: targetItem.baseType.trim() || undefined,
       targetRarity: targetItem.rarity.trim() || undefined,
-      targetName: targetItem.name.trim() || undefined
+      targetName: targetItem.name.trim() || undefined,
+      ...(allTargetMods.length > 0 ? { targetModLines: allTargetMods } : {})
     });
   }
 
@@ -529,6 +556,12 @@ function detectJewelUpgrades(ctx: DetectorContext): CandidateUpgrade[] {
     const currentLabel = formatItemLabel(currentJewel);
     const targetLabel = formatItemLabel(targetJewel);
 
+    const allTargetMods = extractAllTargetModLines(
+      rawTargetText,
+      targetJewel.name,
+      targetJewel.baseType
+    );
+
     results.push({
       key,
       category: "anoint",
@@ -548,7 +581,8 @@ function detectJewelUpgrades(ctx: DetectorContext): CandidateUpgrade[] {
       rawCurrentText,
       baseType: targetJewel.baseType.trim() || undefined,
       targetRarity: targetJewel.rarity.trim() || undefined,
-      targetName: targetJewel.name.trim() || undefined
+      targetName: targetJewel.name.trim() || undefined,
+      ...(allTargetMods.length > 0 ? { targetModLines: allTargetMods } : {})
     });
   }
 

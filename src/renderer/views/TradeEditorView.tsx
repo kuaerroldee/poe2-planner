@@ -11,9 +11,11 @@ import {
   normalizeCurrencyKey,
   normalizePriceToExalted,
   resolveMaxPriceEx,
+  type CustomAffixFilter,
   type EconomyRatesSnapshot,
   type SlotFilterConfig,
   type SlotTradeSearchResult,
+  type TradeCatalogStatEntry,
   type TradePriceCurrency,
   type TradeRankingMode,
   type TradeShowFirst,
@@ -79,6 +81,7 @@ export interface TradeEditorViewProps {
   onMarkBought: (upgradeKey: string, offerId: string) => void;
   onVerifyFinalists?: VerifyListingSlot;
   verificationRevision?: number;
+  onSearchTradeStats?: (query: string) => Promise<TradeCatalogStatEntry[]>;
   onBackToPlan: () => void;
 }
 
@@ -102,12 +105,16 @@ export function TradeEditorView({
   onMarkBought,
   onVerifyFinalists,
   verificationRevision,
+  onSearchTradeStats,
   onBackToPlan
 }: TradeEditorViewProps) {
   const [draggingIndex, setDraggingIndex] = useState<number | null>(null);
   const [hoverExampleStat, setHoverExampleStat] = useState<TradeStatKey | null>(null);
   const [minDrafts, setMinDrafts] = useState<Partial<Record<TradeStatKey, string>>>({});
   const [selectedOfferId, setSelectedOfferId] = useState<string>("");
+  const [affixQuery, setAffixQuery] = useState<string>("");
+  const [affixSuggestions, setAffixSuggestions] = useState<TradeCatalogStatEntry[]>([]);
+  const affixSearchSeqRef = useRef(0);
   const listRef = useRef<HTMLOListElement | null>(null);
   const filtersHeadingRef = useRef<HTMLHeadingElement | null>(null);
   const resultsHeadingRef = useRef<HTMLHeadingElement | null>(null);
@@ -121,7 +128,32 @@ export function TradeEditorView({
     setMinDrafts({});
     setHoverExampleStat(null);
     setSelectedOfferId("");
+    setAffixQuery("");
+    setAffixSuggestions([]);
+    affixSearchSeqRef.current += 1;
   }, [activeKey]);
+
+  useEffect(() => {
+    if (!onSearchTradeStats || !affixQuery.trim()) {
+      setAffixSuggestions([]);
+      return;
+    }
+    const seq = ++affixSearchSeqRef.current;
+    const timer = window.setTimeout(() => {
+      void onSearchTradeStats(affixQuery)
+        .then((results) => {
+          if (affixSearchSeqRef.current === seq) {
+            setAffixSuggestions(results);
+          }
+        })
+        .catch(() => {
+          if (affixSearchSeqRef.current === seq) {
+            setAffixSuggestions([]);
+          }
+        });
+    }, 120);
+    return () => window.clearTimeout(timer);
+  }, [affixQuery, onSearchTradeStats]);
 
   const collectedSelected = findActiveCollectedPiece(
     localOverlay?.collectedByKey,
@@ -668,6 +700,116 @@ export function TradeEditorView({
           </div>
 
           <p className="muted">{defaults.hint}</p>
+
+          {activeItem.targetModLines?.length ? (
+            <details>
+              <summary>Target PoB2 modifiers</summary>
+              <ul>
+                {activeItem.targetModLines.map((line, index) => (
+                  <li key={`${index}-${line}`}>{line}</li>
+                ))}
+              </ul>
+            </details>
+          ) : null}
+
+          <div className="stat-filters" role="group" aria-label="Affix filters">
+            {(filter.customAffixes ?? []).length > 0 ? (
+              (filter.customAffixes ?? []).map((affix) => (
+                <div key={affix.statId} className="line spread">
+                  <span>
+                    {affix.text}
+                    {affix.fromTarget ? " (Target PoB)" : ""}
+                  </span>
+                  <span className="line">
+                    <input
+                      type="number"
+                      min={-MAX_FILTER_STAT_VALUE}
+                      max={MAX_FILTER_STAT_VALUE}
+                      step="any"
+                      aria-label={`Minimum ${affix.text}`}
+                      placeholder="Any"
+                      value={affix.min ?? ""}
+                      onChange={(event) => {
+                        const raw = event.target.value;
+                        const nextMin =
+                          raw === ""
+                            ? null
+                            : Math.max(
+                                -MAX_FILTER_STAT_VALUE,
+                                Math.min(MAX_FILTER_STAT_VALUE, Number(raw))
+                              );
+                        if (nextMin !== null && !Number.isFinite(nextMin)) return;
+                        const nextAffixes = (filter.customAffixes ?? []).map((entry) =>
+                          entry.statId === affix.statId ? { ...entry, min: nextMin } : entry
+                        );
+                        updateFilter({ customAffixes: nextAffixes });
+                      }}
+                    />
+                    <button
+                      type="button"
+                      className="text"
+                      aria-label={`Remove ${affix.text}`}
+                      onClick={() => {
+                        const nextAffixes = (filter.customAffixes ?? []).filter(
+                          (entry) => entry.statId !== affix.statId
+                        );
+                        updateFilter({ customAffixes: nextAffixes });
+                      }}
+                    >
+                      ×
+                    </button>
+                  </span>
+                </div>
+              ))
+            ) : null}
+
+            {onSearchTradeStats ? (
+              <div className="option">
+                <label htmlFor="add-affix-search">Add affix filter</label>
+                <input
+                  id="add-affix-search"
+                  type="search"
+                  aria-label="Add affix filter"
+                  placeholder="Search PoE 2 affixes (e.g. Whirling Blades)…"
+                  value={affixQuery}
+                  onChange={(event) => setAffixQuery(event.target.value)}
+                />
+                {affixSuggestions.length > 0 ? (
+                  <ul aria-label="Matching affix suggestions">
+                    {affixSuggestions.map((entry) => {
+                      const alreadyAdded = (filter.customAffixes ?? []).some(
+                        (a) => a.statId === entry.id
+                      );
+                      return (
+                        <li key={entry.id}>
+                          <button
+                            type="button"
+                            className="text"
+                            disabled={alreadyAdded}
+                            onClick={() => {
+                              const nextEntry: CustomAffixFilter = {
+                                statId: entry.id,
+                                text: entry.text,
+                                min: null,
+                                fromTarget: false
+                              };
+                              updateFilter({
+                                customAffixes: [...(filter.customAffixes ?? []), nextEntry]
+                              });
+                              setAffixQuery("");
+                              setAffixSuggestions([]);
+                            }}
+                          >
+                            + {entry.text}
+                          </button>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                ) : null}
+              </div>
+            ) : null}
+          </div>
 
           <div className="option">
             <label htmlFor="max-price-input">

@@ -4,11 +4,13 @@ import {
   buildTrade2SearchPayload,
   computePriceComparison,
   deriveSlotTradeDefaults,
+  deriveTargetAffixes,
   evaluateOpenSocketCredit,
   formatMaxPriceLabel,
   matching,
   orderedMatches,
-  resolveMaxPriceEx
+  resolveMaxPriceEx,
+  searchCatalogStats
 } from "../../src/core/trade/scoring";
 import type {
   SlotFilterConfig,
@@ -752,5 +754,109 @@ describe("unique target queries and multi-currency max price", () => {
     expect(formatMaxPriceLabel(zeroDivFilter, null)).toBe("0 div");
     const zeroNoRates = buildTrade2SearchPayload(ringItem, RING_DEFAULTS, zeroDivFilter, CATALOG, null);
     expect(zeroNoRates.warnings.some((w) => /economy rates unavailable/i.test(w))).toBe(true);
+  });
+});
+
+describe("PoB2 target affix derivation, searchCatalogStats, and customAffixes filtering", () => {
+  const AFFIX_CATALOG: TradeCatalogSnapshot = {
+    ...CATALOG,
+    stats: [
+      ...CATALOG.stats,
+      {
+        id: "explicit.stat_448592698|279",
+        text: "+# to Level of all Whirling Blades Skills",
+        type: "explicit"
+      },
+      {
+        id: "explicit.stat_448592698|99",
+        text: "+# to Level of all Lightning Arrow Skills",
+        type: "explicit"
+      },
+      {
+        id: "implicit.stat_448592698|279",
+        text: "+# to Level of all Whirling Blades Skills",
+        type: "implicit"
+      }
+    ]
+  };
+
+  const PRISM_ITEM = {
+    key: "jewel:22613",
+    category: "anoint" as const,
+    subKind: "jewel" as const,
+    slot: "Jewel 22613",
+    title: "Jewel (Node 22613) — Prism of Belief",
+    summary: "Replace Blight Splinter (Sapphire) with Prism of Belief (Diamond)",
+    currentText: "Blight Splinter (Sapphire)",
+    targetText: "Prism of Belief (Diamond)",
+    baseType: "Diamond",
+    targetRarity: "UNIQUE",
+    targetName: "Prism of Belief",
+    targetModLines: ["+2 to Level of all Whirling Blades Skills"],
+    priorityTier: "general" as const,
+    priorityScore: 58,
+    bundleId: null,
+    bundleName: null,
+    bundleLocked: false,
+    lockReason: null,
+    addressesDeficits: [],
+    details: []
+  };
+
+  it("derives exact Whirling Blades +2 affix from Target PoB2, sends it in Trade2 query, and filters offers locally", () => {
+    const derived = deriveTargetAffixes(PRISM_ITEM, AFFIX_CATALOG);
+    expect(derived).toEqual([
+      {
+        statId: "explicit.stat_448592698|279",
+        text: "+# to Level of all Whirling Blades Skills",
+        min: 2,
+        fromTarget: true
+      }
+    ]);
+
+    const defaults = deriveSlotTradeDefaults(PRISM_ITEM, []);
+    const { payload } = buildTrade2SearchPayload(PRISM_ITEM, defaults, defaults.defaultFilter, AFFIX_CATALOG);
+    const andGroup = (payload.query.stats as Array<{ type: string; filters: unknown[] }>).find(
+      (g) => g.type === "and"
+    );
+    expect(andGroup?.filters).toContainEqual({
+      id: "explicit.stat_448592698|279",
+      value: { min: 2 }
+    });
+
+    const filterWithTarget = { ...defaults.defaultFilter, customAffixes: derived };
+    const wrongSkill: TradeListingOffer = {
+      ...RING_OFFERS[0]!,
+      id: "la",
+      name: "Prism of Belief",
+      baseType: "Diamond",
+      modLines: ["+2 to Level of all Lightning Arrow Skills"]
+    };
+    const lowRoll: TradeListingOffer = {
+      ...RING_OFFERS[0]!,
+      id: "wb-1",
+      name: "Prism of Belief",
+      baseType: "Diamond",
+      modLines: ["+1 to Level of all Whirling Blades Skills"]
+    };
+    const exactMatch: TradeListingOffer = {
+      ...RING_OFFERS[0]!,
+      id: "wb-2",
+      name: "Prism of Belief",
+      baseType: "Diamond",
+      modLines: ["+2 to Level of all Whirling Blades Skills"]
+    };
+    expect(
+      matching([wrongSkill, lowRoll, exactMatch], defaults, filterWithTarget).map((o) => o.id)
+    ).toEqual(["wb-2"]);
+  });
+
+  it("searches catalog stats by tokens and prefers explicit stats over duplicates", () => {
+    const results = searchCatalogStats(AFFIX_CATALOG, "whirling blades");
+    expect(results[0]).toMatchObject({
+      id: "explicit.stat_448592698|279",
+      type: "explicit"
+    });
+    expect(searchCatalogStats(AFFIX_CATALOG, "")).toEqual([]);
   });
 });
