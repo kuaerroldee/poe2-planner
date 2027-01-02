@@ -1,5 +1,6 @@
 import { CopyPob2ItemButton } from "./Pob2ListingControls";
 import { useId, useRef, useState } from "react";
+import { currencyShortLabel } from "../../core/trade";
 import { MAX_WATCH_CAP } from "../../core/watcher/watcher";
 import type { LiveAlert, LiveAlertsApi, LiveAlertsState } from "../../shared/live-alerts-api";
 import { ModalDialog } from "../ModalDialog";
@@ -72,6 +73,12 @@ export function LiveAlertsDrawer({
   function renderAlert({ id, upgradeKey, slot, offer, statChanges }: LiveAlert) {
     const waiting = waitingKeys.includes(upgradeKey);
     const art = resolveItemArt(offer.baseType, offer.iconUrl);
+    const priceLabel =
+      offer.normalizedPriceEx !== null
+        ? `${offer.normalizedPriceEx} ex`
+        : offer.priceAmount !== null && offer.priceCurrency
+          ? `${offer.priceAmount} ${currencyShortLabel(offer.priceCurrency)}`
+          : "Unpriced";
     return (
       <article key={id} className="live-alert-card">
         <div className="line">
@@ -81,7 +88,7 @@ export function LiveAlertsDrawer({
             <h3>{offer.name}</h3>
           </div>
         </div>
-        <p>{offer.normalizedPriceEx} ex · {offer.score} estimated points</p>
+        <p>{priceLabel} · {offer.score} estimated points</p>
         {offer.modLines.length || statChanges.length ? <details><summary>Item modifiers</summary>
           <ul>{offer.modLines.map((mod, index) => <li key={index}>{mod}</li>)}</ul>
           {statChanges.length ? <p>Estimated change: {statChanges.join(", ")}</p> : null}

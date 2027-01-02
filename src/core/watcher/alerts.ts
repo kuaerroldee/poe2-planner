@@ -1,7 +1,7 @@
 import { extractOverlayItemStats } from "../pob/diff/stats";
 import { buildOfferRawText } from "../pob/overlay";
 import { normalizeCurrencyKey } from "../trade/client";
-import { computeWeightedScore, matching, resolveMaxPriceEx } from "../trade/scoring";
+import { computeWeightedScore, currencyShortLabel, matching, resolveMaxPriceEx } from "../trade/scoring";
 import type { EconomyRatesSnapshot, SlotFilterConfig, SlotTradeDefaults, TradeListingOffer } from "../trade/types";
 
 export function eligibleLiveOffer(
@@ -59,8 +59,14 @@ export function estimateAlertStatChanges(equippedText: string | undefined, offer
 }
 
 export function formatDiscordAlert(slotLabel: string, offer: TradeListingOffer, statChanges: string[] = []) {
+  const priceLabel =
+    offer.normalizedPriceEx !== null
+      ? `${offer.normalizedPriceEx} ex`
+      : offer.priceAmount !== null && offer.priceCurrency
+        ? `${offer.priceAmount} ${currencyShortLabel(offer.priceCurrency)}`
+        : "Unpriced";
   const fields = [
-    { name: "Normalized price", value: `${offer.normalizedPriceEx} ex`, inline: true },
+    { name: "Normalized price", value: priceLabel, inline: true },
     { name: "Trade method", value: offer.inPerson ? "In Person" : "Instant Buyout", inline: true },
     { name: "Upgrade score", value: `${offer.score} points (estimated)`, inline: true }
   ];

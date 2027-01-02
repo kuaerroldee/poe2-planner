@@ -1591,6 +1591,43 @@ it("shows connecting count and lastError in LiveAlertsDrawer and hides them when
   });
   expect(drawer.getByText("1 of 6 watches active")).toBeVisible();
   expect(drawer.queryByRole("alert")).not.toBeInTheDocument();
+
+  act(() => {
+    state = {
+      ...state,
+      alerts: [{
+        id: "alert-div-1",
+        upgradeKey: "gear:Ring 1",
+        slot: "Ring 1",
+        createdAt: new Date().toISOString(),
+        statChanges: [],
+        unread: true,
+        offer: {
+          id: "div-listing",
+          name: "Divine Band",
+          baseType: "Ruby Ring",
+          seller: "seller#1",
+          priceAmount: 1,
+          priceCurrency: "divine",
+          normalizedPriceEx: null,
+          itemLevel: 80,
+          openSockets: 0,
+          corrupted: false,
+          inPerson: false,
+          iconUrl: null,
+          mods: { life: 60 },
+          modLines: ["+60 to maximum Life"],
+          dpsDelta: null,
+          ehpDelta: null,
+          score: 30,
+          whisper: "",
+          tradeUrl: "https://www.pathofexile.com/trade2/search/poe2/Standard/search-id"
+        }
+      }]
+    };
+    receive?.({ state });
+  });
+  expect(drawer.getByText("1 div · 30 estimated points")).toBeVisible();
 });
 
 it("strips Electron IPC invocation prefix from Trade2 search errors", async () => {
@@ -1805,4 +1842,34 @@ it("lets players switch Max price currency to div with equivalent ex conversion 
   fireEvent.change(screen.getByLabelText("Max price in div"), { target: { value: "0" } });
   expect(await screen.findByText(/≈ 0 ex \(1 div = 85 ex\)/)).toBeVisible();
   expect(await screen.findByText(/Set a max price above 0 div to activate this watch\./)).toBeVisible();
+
+  fireEvent.change(screen.getByLabelText("Max price in div"), { target: { value: "20000" } });
+  await vi.waitFor(async () => {
+    const state = await ws.getWorkspaceState();
+    expect(state.slotFilters["gear:Ring 1"]).toMatchObject({
+      maxPriceCurrency: "divine",
+      maxPriceAmount: 11764.7,
+      maxPriceEx: 999999.5
+    });
+  });
+
+  await user.selectOptions(screen.getByLabelText("Max price currency"), "exalted");
+  fireEvent.change(screen.getByLabelText("Max price in ex"), { target: { value: "50000" } });
+  await vi.waitFor(async () => {
+    const state = await ws.getWorkspaceState();
+    expect(state.slotFilters["gear:Ring 1"]).toMatchObject({
+      maxPriceCurrency: "exalted",
+      maxPriceAmount: 50000,
+      maxPriceEx: 50000
+    });
+  });
+  await user.selectOptions(screen.getByLabelText("Max price currency"), "divine");
+  await vi.waitFor(async () => {
+    const state = await ws.getWorkspaceState();
+    expect(state.slotFilters["gear:Ring 1"]).toMatchObject({
+      maxPriceCurrency: "divine",
+      maxPriceAmount: 11764.7,
+      maxPriceEx: 999999.5
+    });
+  });
 });

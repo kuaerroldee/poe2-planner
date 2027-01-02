@@ -31,6 +31,30 @@ import { Icon } from "../icons";
 import { findActiveCollectedPiece, formatUpgradeSlotLabel } from "../ui-helpers";
 import { OfferSelectionPanel } from "./ListingDrawer";
 
+function buildMaxPricePatch(
+  currency: TradePriceCurrency,
+  rawAmount: number | null,
+  rates: EconomyRatesSnapshot | null
+): Pick<SlotFilterConfig, "maxPriceCurrency" | "maxPriceAmount" | "maxPriceEx"> {
+  if (rawAmount === null) {
+    return { maxPriceCurrency: currency, maxPriceAmount: null, maxPriceEx: null };
+  }
+  const bounded = Math.min(MAX_FILTER_PRICE_EX, Math.max(0, rawAmount));
+  if (currency === "exalted") {
+    return { maxPriceCurrency: "exalted", maxPriceAmount: bounded, maxPriceEx: bounded };
+  }
+  const unitRate = normalizePriceToExalted(1, currency, rates);
+  const maxPriceAmount =
+    unitRate !== null
+      ? Math.min(bounded, Math.floor((MAX_FILTER_PRICE_EX / unitRate) * 100) / 100)
+      : bounded;
+  const maxPriceEx = resolveMaxPriceEx(
+    { maxPriceCurrency: currency, maxPriceAmount, maxPriceEx: null },
+    rates
+  );
+  return { maxPriceCurrency: currency, maxPriceAmount, maxPriceEx };
+}
+
 export interface TradeEditorViewProps {
   upgradePlan: UpgradePlan | null;
   snapshot: SnapshotSummary | null;
@@ -666,27 +690,9 @@ export function TradeEditorView({
                 onChange={(event) => {
                   const currency: TradePriceCurrency = filter.maxPriceCurrency ?? "exalted";
                   const raw = event.target.value;
-                  const parsed =
-                    raw === ""
-                      ? null
-                      : Math.min(MAX_FILTER_PRICE_EX, Math.max(0, Number(raw)));
+                  const parsed = raw === "" ? null : Number(raw);
                   if (parsed !== null && !Number.isFinite(parsed)) return;
-                  if (currency === "exalted") {
-                    updateFilter({ maxPriceCurrency: "exalted", maxPriceAmount: parsed, maxPriceEx: parsed });
-                  } else {
-                    const converted =
-                      parsed === null
-                        ? null
-                        : resolveMaxPriceEx(
-                            { maxPriceCurrency: currency, maxPriceAmount: parsed, maxPriceEx: null },
-                            economyRates
-                          );
-                    updateFilter({
-                      maxPriceCurrency: currency,
-                      maxPriceAmount: parsed,
-                      maxPriceEx: converted
-                    });
-                  }
+                  updateFilter(buildMaxPricePatch(currency, parsed, economyRates));
                 }}
               />
               <select
@@ -699,26 +705,7 @@ export function TradeEditorView({
                     currentCurrency === "exalted"
                       ? filter.maxPriceEx
                       : (filter.maxPriceAmount ?? null);
-                  if (nextCurrency === "exalted") {
-                    updateFilter({
-                      maxPriceCurrency: "exalted",
-                      maxPriceAmount: currentAmount,
-                      maxPriceEx: currentAmount
-                    });
-                  } else {
-                    const converted =
-                      currentAmount === null
-                        ? null
-                        : resolveMaxPriceEx(
-                            { maxPriceCurrency: nextCurrency, maxPriceAmount: currentAmount, maxPriceEx: null },
-                            economyRates
-                          );
-                    updateFilter({
-                      maxPriceCurrency: nextCurrency,
-                      maxPriceAmount: currentAmount,
-                      maxPriceEx: converted
-                    });
-                  }
+                  updateFilter(buildMaxPricePatch(nextCurrency, currentAmount, economyRates));
                 }}
               >
                 {TRADE_PRICE_CURRENCIES.map((currency) => (

@@ -55,4 +55,22 @@ it("formats the trade link, mods, normalized price, purchase type and estimated 
   });
   expect(payload.embeds[0]?.fields.map((field) => field.value))
     .toEqual(["28 ex", "Instant Buyout", "30 points (estimated)"]);
+
+  const unnormalized = formatDiscordAlert("Ring 2", {
+    ...offer,
+    normalizedPriceEx: null,
+    priceAmount: 1,
+    priceCurrency: "divine",
+    score: 30
+  });
+  expect(unnormalized.embeds[0]?.fields[0]).toEqual({ name: "Normalized price", value: "1 div", inline: true });
+
+  const unpriced = formatDiscordAlert("Ring 2", {
+    ...offer,
+    normalizedPriceEx: null,
+    priceAmount: null,
+    priceCurrency: "",
+    score: 30
+  });
+  expect(unpriced.embeds[0]?.fields[0]).toEqual({ name: "Normalized price", value: "Unpriced", inline: true });
 });
